@@ -50,6 +50,28 @@ PAGE_REFERENCE = 4
 PAGE_FPP = 5
 
 
+def sync_form_row_enabled(
+    form: QFormLayout,
+    field: QWidget,
+    enabled: bool,
+    *,
+    disabled_reason: str = "",
+) -> None:
+    """Enable/disable a form field together with its QFormLayout label and helpful tooltip."""
+    field.setEnabled(enabled)
+    label = form.labelForField(field)
+    if label is not None:
+        label.setEnabled(enabled)
+    if disabled_reason:
+        if field.property("_origToolTip") is None:
+            field.setProperty("_origToolTip", field.toolTip())
+        orig = str(field.property("_origToolTip") or "")
+        tip = orig if enabled else disabled_reason
+        field.setToolTip(tip)
+        if label is not None:
+            label.setToolTip("" if enabled else disabled_reason)
+
+
 class CollapsibleSection(QWidget):
     """Collapsible inspector section with clickable ▾/▸ disclosure header."""
 
@@ -282,6 +304,7 @@ class PropertiesPanelWidget(QWidget):
         self.grid_section = CollapsibleSection("Grid Properties", expanded=True)
         form = QFormLayout(self.grid_section.body)
         form.setContentsMargins(6, 6, 6, 6)
+        self._grid_form = form
 
         self.grid_fit_canvas_check = QCheckBox("Fit to Quilt Canvas (Constrained)")
         self.grid_fit_canvas_check.setChecked(True)
@@ -336,6 +359,7 @@ class PropertiesPanelWidget(QWidget):
         self.grid_sashing_group = self.grid_sashing_section.body
         sash_form = QFormLayout(self.grid_sashing_group)
         sash_form.setContentsMargins(6, 6, 6, 6)
+        self._sash_form = sash_form
 
         self.grid_sashing_width_spin = self._make_inch_spin(0.0, 12.0, 0.0)
         self.grid_sashing_width_spin.setToolTip(
@@ -391,6 +415,7 @@ class PropertiesPanelWidget(QWidget):
         self.border_section = CollapsibleSection("Border Properties", expanded=True)
         form = QFormLayout(self.border_section.body)
         form.setContentsMargins(6, 6, 6, 6)
+        self._border_form = form
 
         self.border_fit_canvas_check = QCheckBox("Fit Inside Quilt Canvas (Constrained)")
         self.border_fit_canvas_check.setChecked(True)
@@ -492,6 +517,7 @@ class PropertiesPanelWidget(QWidget):
         self.freeform_section = CollapsibleSection("Freeform Items", expanded=True)
         form = QFormLayout(self.freeform_section.body)
         form.setContentsMargins(6, 6, 6, 6)
+        self._freeform_form = form
 
         self.freeform_item_combo = QComboBox()
         self.freeform_name_edit = QLineEdit()
@@ -542,6 +568,7 @@ class PropertiesPanelWidget(QWidget):
         self.reference_section = CollapsibleSection("Reference Image", expanded=True)
         form = QFormLayout(self.reference_section.body)
         form.setContentsMargins(6, 6, 6, 6)
+        self._ref_form = form
 
         img_row = QHBoxLayout()
         self.ref_image_edit = QLineEdit()
@@ -763,12 +790,14 @@ class PropertiesPanelWidget(QWidget):
                 self.ref_w_spin.set_inches(layer.width_in)
                 self.ref_h_spin.set_inches(layer.height_in)
                 self.ref_rot_spin.setValue(layer.rotation_deg)
+                self._sync_reference_enabled_fields()
             elif isinstance(layer, FPPLayer):
                 self.type_stack.setCurrentIndex(PAGE_FPP)
                 self.fpp_show_numbers_check.setChecked(layer.show_numbers)
                 self._populate_fpp_sections(layer)
             else:
                 self.type_stack.setCurrentIndex(PAGE_EMPTY)
+            self._sync_locked_layer_state(layer.locked)
         finally:
             self._syncing = False
 
@@ -839,6 +868,32 @@ class PropertiesPanelWidget(QWidget):
                     self.grid_sashing_corner_fabric_combo.setCurrentIndex(idx)
                     break
 
+    def _sync_locked_layer_state(self, locked: bool) -> None:
+        """Disable editable piecing/layout forms when locked (Reference layers stay adjustable)."""
+        editable = not locked
+        for body in (
+            self.grid_section.body,
+            self.grid_sashing_section.body,
+            self.border_section.body,
+            self.freeform_section.body,
+            self.fpp_section.body,
+            self.fpp_order_section.body,
+        ):
+            body.setEnabled(editable)
+
+    def _sync_reference_enabled_fields(self) -> None:
+        has_img = bool(self.ref_image_edit.text().strip())
+        reason = "Choose a reference image first"
+        for field in (
+            self.ref_x_spin,
+            self.ref_y_spin,
+            self.ref_w_spin,
+            self.ref_h_spin,
+            self.ref_rot_spin,
+            self.ref_fit_btn,
+        ):
+            sync_form_row_enabled(self._ref_form, field, has_img, disabled_reason=reason)
+
     def _sync_grid_enabled_fields(
         self,
         grid_type: str,
@@ -849,18 +904,85 @@ class PropertiesPanelWidget(QWidget):
     ) -> None:
         is_square = grid_type == "square"
         is_modular = grid_type == "modular"
-        self.grid_cols_spin.setEnabled(is_square)
-        self.grid_rows_spin.setEnabled(is_square)
-        self.grid_cell_w_spin.setEnabled((not is_square and not is_modular) or (not fit_to_canvas))
+        gf = self._grid_form
+
+        sync_form_row_enabled(
+            gf,
+            self.grid_cols_spin,
+            is_square,
+            disabled_reason="Columns are computed automatically for non-Square grid types",
+        )
+        sync_form_row_enabled(
+            gf,
+            self.grid_rows_spin,
+            is_square,
+            disabled_reason="Rows are computed automatically for non-Square grid types",
+        )
+
+        cell_w_enabled = (not is_modular) and ((not is_square) or (not fit_to_canvas))
+        cell_w_reason = (
+            "Modular blocks each have their own individual size"
+            if is_modular
+            else "Uncheck 'Fit to Quilt Canvas' to set block width independently"
+        )
+        sync_form_row_enabled(
+            gf, self.grid_cell_w_spin, cell_w_enabled, disabled_reason=cell_w_reason
+        )
+
         uses_height = grid_type in ("square", "diamond", "triangle")
-        self.grid_cell_h_spin.setEnabled(uses_height and ((not is_square) or (not fit_to_canvas)))
-        self.grid_fill_w_spin.setEnabled((not is_square) and (not fit_to_canvas))
-        self.grid_fill_h_spin.setEnabled((not is_square) and (not fit_to_canvas))
-        self.grid_origin_x_spin.setEnabled(not fit_to_canvas)
-        self.grid_origin_y_spin.setEnabled(not fit_to_canvas)
-        self.grid_snap_together_check.setEnabled(is_modular)
-        self.grid_snap_inc_spin.setEnabled(is_modular and self.grid_snap_together_check.isChecked())
-        self.fit_quilt_btn.setEnabled(not fit_to_canvas)
+        cell_h_enabled = (
+            uses_height and (not is_modular) and ((not is_square) or (not fit_to_canvas))
+        )
+        if is_modular:
+            cell_h_reason = "Modular blocks each have their own individual size"
+        elif not uses_height:
+            cell_h_reason = "Cell height is tied to Cell Width for this geometry"
+        else:
+            cell_h_reason = "Uncheck 'Fit to Quilt Canvas' to set block height independently"
+        sync_form_row_enabled(
+            gf, self.grid_cell_h_spin, cell_h_enabled, disabled_reason=cell_h_reason
+        )
+
+        fill_enabled = (not is_square) and (not fit_to_canvas)
+        fill_reason = (
+            "Square grid dimensions come from Columns × Cell Width"
+            if is_square
+            else "Uncheck 'Fit to Quilt Canvas' to edit independent Fill Width/Height"
+        )
+        sync_form_row_enabled(
+            gf, self.grid_fill_w_spin, fill_enabled, disabled_reason=fill_reason
+        )
+        sync_form_row_enabled(
+            gf, self.grid_fill_h_spin, fill_enabled, disabled_reason=fill_reason
+        )
+
+        origin_reason = "Uncheck 'Fit to Quilt Canvas' to unlock custom Origin X/Y"
+        sync_form_row_enabled(
+            gf, self.grid_origin_x_spin, not fit_to_canvas, disabled_reason=origin_reason
+        )
+        sync_form_row_enabled(
+            gf, self.grid_origin_y_spin, not fit_to_canvas, disabled_reason=origin_reason
+        )
+
+        modular_reason = "Only applies to Modular / Mixed-Size grids"
+        sync_form_row_enabled(
+            gf, self.grid_snap_together_check, is_modular, disabled_reason=modular_reason
+        )
+        snap_inc_enabled = is_modular and self.grid_snap_together_check.isChecked()
+        snap_inc_reason = (
+            modular_reason
+            if not is_modular
+            else "Enable 'Snap Blocks Together' to configure snap increment"
+        )
+        sync_form_row_enabled(
+            gf, self.grid_snap_inc_spin, snap_inc_enabled, disabled_reason=snap_inc_reason
+        )
+        sync_form_row_enabled(
+            gf,
+            self.fit_quilt_btn,
+            not fit_to_canvas,
+            disabled_reason="Already fitted to the quilt canvas",
+        )
 
         sw = (
             sashing_width_in
@@ -875,29 +997,61 @@ class PropertiesPanelWidget(QWidget):
         has_sash = is_square and sw > 1e-6
         self.grid_sashing_section.setVisible(is_square)
         self.grid_sashing_section.setEnabled(is_square)
-        self.grid_sashing_group.setEnabled(is_square)
+        self.grid_sashing_group.setEnabled(
+            is_square and not (self._current_layer is not None and self._current_layer.locked)
+        )
         if has_sash and not self.grid_sashing_section.is_expanded():
             self.grid_sashing_section.set_expanded(True)
-        self.grid_sashing_outer_check.setEnabled(has_sash)
-        self.grid_sashing_cornerstones_check.setEnabled(has_sash)
-        self.grid_sashing_fabric_combo.setEnabled(has_sash)
-        self.grid_sashing_corner_fabric_combo.setEnabled(has_sash and cs)
+
+        sf = self._sash_form
+        sash_reason = "Set Sashing Width > 0 to configure sashing strips"
+        sync_form_row_enabled(
+            sf, self.grid_sashing_outer_check, has_sash, disabled_reason=sash_reason
+        )
+        sync_form_row_enabled(
+            sf, self.grid_sashing_cornerstones_check, has_sash, disabled_reason=sash_reason
+        )
+        sync_form_row_enabled(
+            sf, self.grid_sashing_fabric_combo, has_sash, disabled_reason=sash_reason
+        )
+        sync_form_row_enabled(
+            sf,
+            self.grid_sashing_corner_fabric_combo,
+            has_sash and cs,
+            disabled_reason=(
+                sash_reason if not has_sash else "Enable Cornerstones to choose a corner fabric"
+            ),
+        )
 
     def _sync_border_enabled_fields(self) -> None:
         is_pieced = self.border_fill_combo.currentData() == "pieced"
         is_cornerstone = self.border_corner_combo.currentData() == "cornerstone"
         is_constrained = self.border_fit_canvas_check.isChecked()
-        self.border_pieced_block_combo.setEnabled(is_pieced)
-        self.border_pieced_unit_spin.setEnabled(is_pieced)
-        self.border_secondary_fabric_combo.setEnabled(is_pieced or is_cornerstone)
+        bf = self._border_form
+        pieced_reason = "Switch Fill Mode to 'Pieced Border' to configure pieced border units"
+        sync_form_row_enabled(
+            bf, self.border_pieced_block_combo, is_pieced, disabled_reason=pieced_reason
+        )
+        sync_form_row_enabled(
+            bf, self.border_pieced_unit_spin, is_pieced, disabled_reason=pieced_reason
+        )
+        sync_form_row_enabled(
+            bf,
+            self.border_secondary_fabric_combo,
+            is_pieced or is_cornerstone,
+            disabled_reason="Applies to Cornerstone corners or Pieced Borders",
+        )
+        inner_reason = "Uncheck 'Fit Inside Quilt Canvas' to edit inner bounds manually"
         for spin in (
             self.border_inner_x_spin,
             self.border_inner_y_spin,
             self.border_inner_w_spin,
             self.border_inner_h_spin,
         ):
-            spin.setEnabled(not is_constrained)
-        self.wrap_border_btn.setEnabled(not is_constrained)
+            sync_form_row_enabled(bf, spin, not is_constrained, disabled_reason=inner_reason)
+        sync_form_row_enabled(
+            bf, self.wrap_border_btn, not is_constrained, disabled_reason=inner_reason
+        )
 
     # ------------------------------------------------------------------
     # Internal change emitters
@@ -926,6 +1080,7 @@ class PropertiesPanelWidget(QWidget):
     def _on_locked_toggled(self, checked: bool) -> None:
         if self._syncing or self._current_layer_id is None:
             return
+        self._sync_locked_layer_state(checked)
         self.layer_lock_changed.emit(self._current_layer_id, checked)
 
     def _on_opacity_slider_changed(self, value: int) -> None:
@@ -1107,6 +1262,12 @@ class PropertiesPanelWidget(QWidget):
             self.freeform_item_combo.addItem(label, f"block:{fb.id}")
 
         has_items = self.freeform_item_combo.count() > 0
+        sync_form_row_enabled(
+            self._freeform_form,
+            self.freeform_item_combo,
+            has_items,
+            disabled_reason="Add an appliqué shape or floating block to this layer first",
+        )
         for widget in (
             self.freeform_name_edit,
             self.freeform_x_spin,
@@ -1115,7 +1276,12 @@ class PropertiesPanelWidget(QWidget):
             self.freeform_rot_spin,
             self.freeform_delete_item_btn,
         ):
-            widget.setEnabled(has_items)
+            sync_form_row_enabled(
+                self._freeform_form,
+                widget,
+                has_items,
+                disabled_reason="Add an appliqué shape or floating block to this layer first",
+            )
 
         if has_items:
             idx = self.freeform_item_combo.findData(prev_data)
@@ -1225,6 +1391,7 @@ class PropertiesPanelWidget(QWidget):
     def _on_reference_changed(self) -> None:
         if self._syncing or self._current_layer_id is None:
             return
+        self._sync_reference_enabled_fields()
         self.reference_spec_changed.emit(
             self._current_layer_id,
             self.ref_image_edit.text().strip(),
@@ -1248,6 +1415,7 @@ class PropertiesPanelWidget(QWidget):
         self.fpp_section = CollapsibleSection("FPP Section (Paper Piecing)", expanded=True)
         form = QFormLayout(self.fpp_section.body)
         form.setContentsMargins(6, 6, 6, 6)
+        self._fpp_form = form
 
         self.fpp_show_numbers_check = QCheckBox("Show Sewing Numbers on Canvas")
         self.fpp_show_numbers_check.setChecked(True)
@@ -1353,6 +1521,7 @@ class PropertiesPanelWidget(QWidget):
                 sec.id,
             )
         has_sections = len(layer.sections) > 0
+        fpp_reason = "Add or place an FPP section on this layer first"
         for widget in (
             self.fpp_section_combo,
             self.fpp_label_edit,
@@ -1361,6 +1530,9 @@ class PropertiesPanelWidget(QWidget):
             self.fpp_w_spin,
             self.fpp_h_spin,
             self.fpp_rot_spin,
+        ):
+            sync_form_row_enabled(self._fpp_form, widget, has_sections, disabled_reason=fpp_reason)
+        for widget in (
             self.fpp_piece_list,
             self.fpp_move_up_btn,
             self.fpp_move_down_btn,

@@ -134,6 +134,7 @@ class PhotoToQuiltDialog(QDialog):
         self.mosaic_style_combo = QComboBox()
         self.mosaic_style_combo.addItem("Solid Squares (Postage Stamp)", "square")
         self.mosaic_style_combo.addItem("Squares + Half-Square Triangles", "hst")
+        self.mosaic_style_combo.currentIndexChanged.connect(self._sync_mosaic_style_ui)
         self.mosaic_dither_check = QCheckBox("Error-Diffusion Dithering (Squares)")
         self.mosaic_dither_check.setToolTip(
             "Blend transitions across limited fabric palettes using Floyd-Steinberg dithering"
@@ -419,8 +420,20 @@ class PhotoToQuiltDialog(QDialog):
             self.fpp_sec_cols_spin.setValue(int(dims[0]))
             self.fpp_sec_rows_spin.setValue(int(dims[1]))
 
+    def _sync_mosaic_style_ui(self) -> None:
+        is_squares = self.mosaic_style_combo.currentData() == "square"
+        self.mosaic_dither_check.setEnabled(is_squares)
+        self.mosaic_dither_check.setToolTip(
+            "Blend transitions across limited fabric palettes using Floyd-Steinberg dithering"
+            if is_squares
+            else "Error-diffusion dithering only applies to Solid Squares piece style"
+        )
+
     def _on_fpp_auto_toggled(self, checked: bool) -> None:
         self.fpp_pieces_spin.setEnabled(not checked)
+        lbl = self._fpp_form.labelForField(self.fpp_pieces_spin)
+        if lbl is not None:
+            lbl.setEnabled(not checked)
 
     def _sync_mode_buttons(self) -> None:
         fpp_mode = self.is_fpp_mode()

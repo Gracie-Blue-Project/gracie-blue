@@ -426,6 +426,8 @@ class QuiltingOverlayDialog(QDialog):
         op_row.addWidget(self.opacity_label)
 
         form = QFormLayout()
+        self._form = form
+        self._op_row = op_row
         form.addRow("Stitch Pattern:", self.pattern_combo)
         form.addRow("Stitch Spacing:", self.spacing_spin)
         form.addRow("Line Angle:", self.angle_spin)
@@ -458,8 +460,24 @@ class QuiltingOverlayDialog(QDialog):
             self._emit_live()
 
     def _sync_enabled_controls(self) -> None:
+        on = self.enabled_check.isChecked()
         pat = str(self.pattern_combo.currentData() or "crosshatch")
-        self.angle_spin.setEnabled(pat in ("matchstick", "crosshatch"))
+        angle_on = on and pat in ("matchstick", "crosshatch")
+        for field, enabled in (
+            (self.pattern_combo, on),
+            (self.spacing_spin, on),
+            (self.angle_spin, angle_on),
+            (self.thread_color_btn, on),
+        ):
+            field.setEnabled(enabled)
+            lbl = self._form.labelForField(field)
+            if lbl is not None:
+                lbl.setEnabled(enabled)
+        self.opacity_slider.setEnabled(on)
+        self.opacity_label.setEnabled(on)
+        op_lbl = self._form.labelForField(self._op_row)
+        if op_lbl is not None:
+            op_lbl.setEnabled(on)
         self.opacity_label.setText(f"{self.opacity_slider.value()}%")
 
     def build_spec(self) -> QuiltingOverlaySpec:

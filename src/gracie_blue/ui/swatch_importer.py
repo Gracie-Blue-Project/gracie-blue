@@ -473,19 +473,23 @@ class SwatchImportDialog(QDialog):
             "Known physical distance for Scale Ruler or side length for 4-Corner Flatten"
         )
 
+        self._ruler_known_label = QLabel("Known:")
         ruler_row = QHBoxLayout()
         ruler_row.addWidget(self.ruler_mode_btn)
-        ruler_row.addWidget(QLabel("Known:"))
+        ruler_row.addWidget(self._ruler_known_label)
         ruler_row.addWidget(self.ruler_known_in_spin)
+        self._ruler_row = ruler_row
 
         photo_tools_row = QHBoxLayout()
         photo_tools_row.addWidget(self.perspective_btn)
         photo_tools_row.addWidget(self.wb_eyedropper_btn)
         photo_tools_row.addWidget(self.reset_edits_btn)
+        self._photo_tools_row = photo_tools_row
 
         # Optional: Also Add to Personal Stash right on import
         stash_group = QGroupBox("Also Add to Personal Stash (Optional)")
         stash_form = QFormLayout(stash_group)
+        self._stash_form = stash_form
         self.add_to_stash_check = QCheckBox("Add this fabric to my stash inventory on import")
         self.stash_preset_combo = QComboBox()
         for label, kind, w_in, l_in in STASH_CUT_PRESETS:
@@ -496,23 +500,20 @@ class SwatchImportDialog(QDialog):
         self.stash_qty_spin.setValue(1)
         self.stash_bin_edit = QLineEdit()
         self.stash_bin_edit.setPlaceholderText("e.g. Bin B / Shelf 2")
-        for w in (self.stash_preset_combo, self.stash_qty_spin, self.stash_bin_edit):
-            w.setEnabled(False)
-        self.add_to_stash_check.toggled.connect(
-            lambda checked: [
-                w.setEnabled(checked)
-                for w in (self.stash_preset_combo, self.stash_qty_spin, self.stash_bin_edit)
-            ]
-        )
+        self._stash_qty_label = QLabel("Qty:")
         stash_row = QHBoxLayout()
         stash_row.addWidget(self.stash_preset_combo, 1)
-        stash_row.addWidget(QLabel("Qty:"))
+        stash_row.addWidget(self._stash_qty_label)
         stash_row.addWidget(self.stash_qty_spin)
+        self._stash_row = stash_row
         stash_form.addRow("", self.add_to_stash_check)
         stash_form.addRow("Cut:", stash_row)
         stash_form.addRow("Bin / Loc:", self.stash_bin_edit)
+        self.add_to_stash_check.toggled.connect(self._sync_stash_fields_enabled)
+        self._sync_stash_fields_enabled(False)
 
         form = QFormLayout()
+        self._main_form = form
         form.addRow("Name:", self.name_edit)
         form.addRow("Manufacturer:", self.manufacturer_edit)
         form.addRow("Collection:", self.collection_edit)
@@ -562,6 +563,7 @@ class SwatchImportDialog(QDialog):
 
         QShortcut(QKeySequence.StandardKey.Paste, self, activated=self.paste_from_clipboard)
         self._update_color_button()
+        self._sync_photo_controls_enabled()
 
     def _update_color_button(self) -> None:
         hex_str = self._color.name().upper()
@@ -580,6 +582,7 @@ class SwatchImportDialog(QDialog):
         if chosen.isValid():
             self._color = chosen
             self._update_color_button()
+        self._sync_photo_controls_enabled()
 
     def dragEnterEvent(self, event: QDragEnterEvent) -> None:
         if event.mimeData().hasUrls() or event.mimeData().hasImage():
@@ -703,7 +706,40 @@ class SwatchImportDialog(QDialog):
         ny = (1.0 - nh) / 2.0
         return (nx, ny, nw, nh)
 
+    def _sync_stash_fields_enabled(self, checked: bool) -> None:
+        for w in (
+            self.stash_preset_combo,
+            self._stash_qty_label,
+            self.stash_qty_spin,
+            self.stash_bin_edit,
+        ):
+            w.setEnabled(checked)
+        for field in (self._stash_row, self.stash_bin_edit):
+            lbl = self._stash_form.labelForField(field)
+            if lbl is not None:
+                lbl.setEnabled(checked)
+
+    def _sync_photo_controls_enabled(self) -> None:
+        has_img = self._source_image is not None
+        for w in (
+            self.crop_size_slider,
+            self.auto_trim_check,
+            self.level_lighting_check,
+            self.ruler_mode_btn,
+            self._ruler_known_label,
+            self.ruler_known_in_spin,
+            self.perspective_btn,
+            self.wb_eyedropper_btn,
+            self.reset_edits_btn,
+        ):
+            w.setEnabled(has_img)
+        for field in (self.crop_size_slider, self._ruler_row, self._photo_tools_row):
+            lbl = self._main_form.labelForField(field)
+            if lbl is not None:
+                lbl.setEnabled(has_img)
+
     def _refresh_image_preview(self) -> None:
+        self._sync_photo_controls_enabled()
         if self._source_image is None:
             self._processed_preview = None
             self.tile_preview.set_tile_image(None, solid_hex=self._color.name().upper())
@@ -726,6 +762,7 @@ class SwatchImportDialog(QDialog):
         hex_str, _hue, _val = analyze_image_color(processed)
         self._color = QColor(hex_str)
         self._update_color_button()
+        self._sync_photo_controls_enabled()
         self.tile_preview.set_tile_image(processed, solid_hex=hex_str)
 
     def _on_ruler_toggled(self, checked: bool) -> None:

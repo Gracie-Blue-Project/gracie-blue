@@ -272,7 +272,8 @@ class SettingsDialog(QDialog):
         self.autosave_interval_spin.setRange(15, 600)
         self.autosave_interval_spin.setSingleStep(15)
         self.autosave_interval_spin.setSuffix(" sec")
-        self.autosave_enabled_check.toggled.connect(self.autosave_interval_spin.setEnabled)
+        self._perf_form = form
+        self.autosave_enabled_check.toggled.connect(self._sync_autosave_enabled)
 
         self.undo_steps_spin = QSpinBox()
         self.undo_steps_spin.setRange(20, 500)
@@ -332,9 +333,15 @@ class SettingsDialog(QDialog):
 
         self.autosave_enabled_check.setChecked(prefs.autosave_enabled)
         self.autosave_interval_spin.setValue(prefs.autosave_interval_sec)
-        self.autosave_interval_spin.setEnabled(prefs.autosave_enabled)
+        self._sync_autosave_enabled(prefs.autosave_enabled)
         self.undo_steps_spin.setValue(prefs.undo_history_max_steps)
         self.swatch_inbox_edit.setText(prefs.swatch_inbox_dir)
+
+    def _sync_autosave_enabled(self, enabled: bool) -> None:
+        self.autosave_interval_spin.setEnabled(enabled)
+        lbl = self._perf_form.labelForField(self.autosave_interval_spin)
+        if lbl is not None:
+            lbl.setEnabled(enabled)
 
     def _on_browse_inbox(self) -> None:
         chosen = QFileDialog.getExistingDirectory(

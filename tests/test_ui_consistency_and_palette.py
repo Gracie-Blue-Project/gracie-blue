@@ -357,3 +357,103 @@ def test_no_unescaped_ampersands_in_any_dialog_or_widget(qt_app, tmp_path) -> No
         win._is_modified = False
         win.close()
         repo.close()
+
+
+def test_disabled_fields_and_labels_reflect_grid_and_layer_modes(qt_app, tmp_path) -> None:
+    """Inapplicable controls and their QFormLayout labels grey out cleanly across modes."""
+    _ = qt_app
+    from gracie_blue.models import GridLayer, GridSpec, QuiltingOverlaySpec
+    from gracie_blue.ui import (
+        PhotoToQuiltDialog,
+        QuiltingOverlayDialog,
+        SwatchImportDialog,
+        build_studio_stylesheet,
+    )
+
+    for theme in ("light", "dark"):
+        qss = build_studio_stylesheet(theme)
+        assert "QLineEdit:disabled, QComboBox:disabled, QSpinBox:disabled" in qss
+        assert "QLabel:disabled, QCheckBox:disabled, QRadioButton:disabled" in qss
+
+    repo = LibraryRepository(db_path=tmp_path / "lib.db")
+    win = MainWindow(library_repo=repo)
+    try:
+        props = win.properties_panel
+        gf = props._grid_form
+
+        # 1. Square + fit_to_canvas: Cols/Rows enabled; Cell W/H, Fill W/H, Origin, Modular disabled
+        sq_layer = win.document.layers[0]
+        assert isinstance(sq_layer, GridLayer)
+        props.set_layer(sq_layer, document=win.document)
+        assert props.grid_cols_spin.isEnabled()
+        assert gf.labelForField(props.grid_cols_spin).isEnabled()
+        for f in (
+            props.grid_cell_w_spin,
+            props.grid_cell_h_spin,
+            props.grid_fill_w_spin,
+            props.grid_origin_x_spin,
+            props.grid_snap_inc_spin,
+        ):
+            assert not f.isEnabled()
+            lbl = gf.labelForField(f)
+            assert lbl is not None and not lbl.isEnabled()
+
+        # 2. Hexagon grid: Cols, Rows, Cell Height, Modular disabled; Cell Width enabled
+        hex_layer = GridLayer(
+            id="hex-1",
+            name="Hex Grid",
+            grid_spec=GridSpec(grid_type="hexagon", cell_width_in=2.0, fit_to_canvas=True),
+        )
+        props.set_layer(hex_layer, document=win.document)
+        assert props.grid_cell_w_spin.isEnabled()
+        assert not props.grid_cols_spin.isEnabled()
+        assert not props.grid_cell_h_spin.isEnabled()
+        assert not gf.labelForField(props.grid_cell_h_spin).isEnabled()
+
+        # 3. Modular grid: Cols, Rows, Cell W/H disabled even unconstrained; Snap controls enabled
+        mod_layer = GridLayer(
+            id="mod-1",
+            name="Modular Grid",
+            grid_spec=GridSpec(grid_type="modular", fit_to_canvas=False),
+        )
+        props.set_layer(mod_layer, document=win.document)
+        assert not props.grid_cell_w_spin.isEnabled()
+        assert not props.grid_cell_h_spin.isEnabled()
+        assert props.grid_snap_together_check.isEnabled()
+        assert props.grid_snap_inc_spin.isEnabled()
+
+        # 4. Locked layer disables type-specific editor body while keeping unlock editable
+        sq_layer.locked = True
+        props.set_layer(sq_layer, document=win.document)
+        assert not props.grid_section.body.isEnabled()
+        assert props.locked_check.isEnabled()
+        sq_layer.locked = False
+
+        # 5. QuiltingOverlayDialog greys out all controls when disabled, and Angle on Stipple
+        qdlg = QuiltingOverlayDialog(QuiltingOverlaySpec(enabled=False), parent=win)
+        assert not qdlg.pattern_combo.isEnabled()
+        assert not qdlg.angle_spin.isEnabled()
+        qdlg.enabled_check.setChecked(True)
+        assert qdlg.pattern_combo.isEnabled()
+        stipple_idx = qdlg.pattern_combo.findData("stipple")
+        qdlg.pattern_combo.setCurrentIndex(stipple_idx)
+        assert not qdlg.angle_spin.isEnabled()
+        qdlg.close()
+
+        # 6. PhotoToQuiltDialog disables Squares dithering on HST style
+        pdlg = PhotoToQuiltDialog(library_fabrics=repo.list_fabrics(), parent=win)
+        assert pdlg.mosaic_dither_check.isEnabled()
+        pdlg.mosaic_style_combo.setCurrentIndex(pdlg.mosaic_style_combo.findData("hst"))
+        assert not pdlg.mosaic_dither_check.isEnabled()
+        pdlg.close()
+
+        # 7. SwatchImportDialog disables photo calibration and stash fields initially
+        sdlg = SwatchImportDialog(parent=win)
+        assert not sdlg.crop_size_slider.isEnabled()
+        assert not sdlg.ruler_mode_btn.isEnabled()
+        assert not sdlg.stash_preset_combo.isEnabled()
+        sdlg.close()
+    finally:
+        win._is_modified = False
+        win.close()
+        repo.close()

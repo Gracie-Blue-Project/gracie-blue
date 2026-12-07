@@ -162,6 +162,7 @@ class NewQuiltDialog(QDialog):
 
         form = QFormLayout()
         form.addRow("Quilt Name:", self.name_edit)
+        self._form = form
         form.addRow("Grid Geometry:", self.grid_type_combo)
         form.addRow("Columns:", self.cols_spin)
         form.addRow("Rows:", self.rows_spin)
@@ -193,6 +194,9 @@ class NewQuiltDialog(QDialog):
         gtype = str(self.grid_type_combo.currentData())
         uses_height = gtype in ("square", "diamond", "triangle")
         self.cell_height_spin.setEnabled(uses_height)
+        h_lbl = self._form.labelForField(self.cell_height_spin)
+        if h_lbl is not None:
+            h_lbl.setEnabled(uses_height)
         w = self.cols_spin.value() * self.cell_width_spin.value()
         h = self.rows_spin.value() * self.cell_height_spin.value()
         self.size_preview.setText(f'{w:.1f}" × {h:.1f}"')
@@ -368,7 +372,9 @@ class AddGridLayerDialog(QDialog):
         self.cell_height_spin.setValue(6.0)
 
         form = QFormLayout()
+        self._grid_form = form
         form.addRow("Layer Name:", self.name_edit)
+        self._form = form
         form.addRow("Grid Geometry:", self.grid_type_combo)
         form.addRow("Columns:", self.cols_spin)
         form.addRow("Rows:", self.rows_spin)
@@ -390,7 +396,18 @@ class AddGridLayerDialog(QDialog):
 
     def _sync_height_enabled(self) -> None:
         gtype = str(self.grid_type_combo.currentData())
-        self.cell_height_spin.setEnabled(gtype in ("square", "diamond", "triangle"))
+        is_modular = gtype == "modular"
+        uses_height = gtype in ("square", "diamond", "triangle")
+        for field, enabled in (
+            (self.cols_spin, not is_modular),
+            (self.rows_spin, not is_modular),
+            (self.cell_width_spin, not is_modular),
+            (self.cell_height_spin, uses_height and not is_modular),
+        ):
+            field.setEnabled(enabled)
+            lbl = self._grid_form.labelForField(field)
+            if lbl is not None:
+                lbl.setEnabled(enabled)
 
     def build_name_and_spec(self) -> tuple[str, GridSpec]:
         return (
@@ -480,6 +497,7 @@ class AddBorderDialog(QDialog):
             self.secondary_fabric_combo.setCurrentIndex(1)
 
         form = QFormLayout()
+        self._border_form = form
         form.addRow("Border Name:", self.name_edit)
         form.addRow("", self.keep_quilt_size_check)
         form.addRow("", self.link_widths_check)
@@ -530,9 +548,15 @@ class AddBorderDialog(QDialog):
     def _sync_mode_fields(self) -> None:
         is_pieced = self.fill_mode_combo.currentData() == "pieced"
         is_cornerstone = self.corner_style_combo.currentData() == "cornerstone"
-        self.pieced_block_combo.setEnabled(is_pieced)
-        self.pieced_unit_spin.setEnabled(is_pieced)
-        self.secondary_fabric_combo.setEnabled(is_pieced or is_cornerstone)
+        for field, enabled in (
+            (self.pieced_block_combo, is_pieced),
+            (self.pieced_unit_spin, is_pieced),
+            (self.secondary_fabric_combo, is_pieced or is_cornerstone),
+        ):
+            field.setEnabled(enabled)
+            lbl = self._border_form.labelForField(field)
+            if lbl is not None:
+                lbl.setEnabled(enabled)
 
     def build_config(self) -> dict[str, object]:
         corner_style: CornerStyle = self.corner_style_combo.currentData()
@@ -591,6 +615,7 @@ class AddFPPSectionDialog(QDialog):
         self.height_spin.setValue(12.0)
 
         form = QFormLayout()
+        self._grid_form = form
         form.addRow("Layer Name:", self.name_edit)
         form.addRow("Source Block:", self.block_combo)
         form.addRow("Section Label:", self.label_edit)

@@ -93,7 +93,10 @@ def build_studio_stylesheet(theme: ThemeName) -> str:
     """Return cohesive Light Studio or Dark Studio Qt StyleSheet (QSS)."""
     p = get_studio_palette(theme)
     checkbox_border = "#9CA3AF" if theme == "dark" else "#4B5563"
-    checkbox_disabled_fill = "#2E323B" if theme == "dark" else "#E5E7EB"
+    checkbox_disabled_fill = "#20232A" if theme == "dark" else "#E5E7EB"
+    disabled_bg = "#20232A" if theme == "dark" else "#EAECEF"
+    disabled_text = "#5C6370" if theme == "dark" else "#9CA3AF"
+    disabled_border = "#2C303A" if theme == "dark" else "#D5DAE0"
     checkmark_url = CHECKMARK_SVG_PATH.as_posix()
     chev_up_url = CHEVRON_PATHS[("up", theme)].as_posix()
     chev_down_url = CHEVRON_PATHS[("down", theme)].as_posix()
@@ -134,6 +137,10 @@ QMenu::item {{
 QMenu::item:selected {{
     background-color: {p.accent};
     color: #FFFFFF;
+}}
+QMenu::item:disabled {{
+    color: {disabled_text};
+    background-color: transparent;
 }}
 QMenu::right-arrow {{
     image: url("{chev_right_url}");
@@ -263,9 +270,12 @@ QPushButton[iconOnly="true"]:checked {{
     border-color: {p.accent};
 }}
 QPushButton:disabled {{
-    color: {p.text_secondary};
-    border-color: {p.border};
-    background-color: {p.window_bg};
+    color: {disabled_text};
+    border-color: {disabled_border};
+    background-color: {disabled_bg};
+}}
+QLabel:disabled, QCheckBox:disabled, QRadioButton:disabled {{
+    color: {disabled_text};
 }}
 QToolTip {{
     background-color: {p.surface_bg};
@@ -323,6 +333,17 @@ QSpinBox::down-arrow, QDoubleSpinBox::down-arrow {{
 }}
 QLineEdit:focus, QComboBox:focus, QSpinBox:focus, QDoubleSpinBox:focus {{
     border-color: {p.accent};
+}}
+QLineEdit:disabled, QComboBox:disabled, QSpinBox:disabled, QDoubleSpinBox:disabled {{
+    background-color: {disabled_bg};
+    color: {disabled_text};
+    border-color: {disabled_border};
+}}
+QSpinBox::up-button:disabled, QDoubleSpinBox::up-button:disabled,
+QSpinBox::down-button:disabled, QDoubleSpinBox::down-button:disabled,
+QComboBox::drop-down:disabled {{
+    background-color: {disabled_bg};
+    border-color: {disabled_border};
 }}
 QCheckBox {{
     spacing: 6px;
@@ -432,6 +453,12 @@ QGroupBox::title {{
     padding: 0 4px;
     color: {p.text_primary};
 }}
+QGroupBox:disabled {{
+    border-color: {disabled_border};
+}}
+QGroupBox::title:disabled {{
+    color: {disabled_text};
+}}
 
 QSlider::groove:horizontal {{
     height: 4px;
@@ -445,9 +472,15 @@ QSlider::handle:horizontal {{
     margin: -4px 0;
     border-radius: 6px;
 }}
+QSlider::handle:horizontal:disabled {{
+    background: {disabled_text};
+}}
 QSlider::sub-page:horizontal {{
     background: {p.accent};
     border-radius: 2px;
+}}
+QSlider::sub-page:horizontal:disabled {{
+    background: {disabled_border};
 }}
 
 QSplitter::handle {{
