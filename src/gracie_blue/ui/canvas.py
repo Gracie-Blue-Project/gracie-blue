@@ -1,0 +1,2178 @@
+from __future__ import annotations
+
+import math
+from enum import StrEnum
+
+from PySide6.QtCore import QPoint, QPointF, QRectF, Qt, Signal
+from PySide6.QtGui import (
+    QBrush,
+    QColor,
+    QFont,
+    QKeyEvent,
+    QMouseEvent,
+    QPainter,
+    QPainterPath,
+    QPen,
+    QPolygonF,
+    QResizeEvent,
+    QShowEvent,
+    QWheelEvent,
+)
+from PySide6.QtWidgets import (
+    QGraphicsEllipseItem,
+    QGraphicsLineItem,
+    QGraphicsPathItem,
+    QGraphicsPixmapItem,
+    QGraphicsPolygonItem,
+    QGraphicsRectItem,
+    QGraphicsScene,
+    QGraphicsSimpleTextItem,
+    QGraphicsView,
+    QWidget,
+)
+
+from gracie_blue.geometry import (
+    GridGeometry,
+    build_border_pieces,
+    build_quilting_paths,
+    build_sashing_pieces,
+    create_grid_geometry,
+    is_fabric_only_grid,
+    is_modular_grid,
+    map_patch_to_cell,
+    polygon_interior_point,
+    snap_modular_block_position,
+    snap_modular_block_size,
+    transform_normalized_polygon,
+    world_fpp_piece_polygons,
+)
+from gracie_blue.models import (
+    BorderLayer,
+    FPPLayer,
+    FreeformLayer,
+    FussyCutTransform,
+    GridLayer,
+    Point,
+    QuiltDocument,
+    RectBounds,
+    ReferenceLayer,
+)
+from gracie_blue.operations import resolve_floating_patch_fabric, resolve_patch_fabric
+from gracie_blue.ui.textures import (
+    build_fabric_brush,
+    load_swatch_pixmap,
+    polygon_bounds_center,
+)
+
+SCENE_UNITS_PER_INCH = 24.0
+MIN_ZOOM = 0.1
+MAX_ZOOM = 20.0
+
+
+class CanvasTool(StrEnum):
+    PLACE_BLOCK = "place_block"
+    ROTATE = "rotate"
+    RECOLOR = "recolor"
+    CLEAR_CELL = "clear_cell"
+    SELECT_CELLS = "select_cells"
+    DRAW_FREEFORM = "draw_freeform"
+    EYEDROPPER = "eyedropper"
+
+
+class PatchGraphicsItem(QGraphicsPolygonItem):
+    """Graphics item representing a single quilt patch polygon."""
+
+    def __init__(
+        self,
+        polygon: QPolygonF,
+        *,
+        layer_id: str,
+        cell_key: str,
+        patch_index: int,
+    ) -> None:
+        super().__init__(polygon)
+        self.layer_id = layer_id
+        self.cell_key = cell_key
+        self.patch_index = patch_index
+
+
+class BorderGraphicsItem(QGraphicsPolygonItem):
+    """Graphics item representing a border edge strip, pieced unit, or cornerstone."""
+
+    def __init__(
+        self,
+        polygon: QPolygonF,
+        *,
+        layer_id: str,
+        region_kind: str,
+        region_name: str,
+        color_slot: int | None = None,
+    ) -> None:
+        super().__init__(polygon)
+        self.layer_id = layer_id
+        self.region_kind = region_kind
+        self.region_name = region_name
+        self.color_slot = color_slot
+
+
+class FreeformPolygonGraphicsItem(QGraphicsPolygonItem):
+    """Graphics item representing a freely placed appliqué/improv polygon."""
+
+    def __init__(self, polygon: QPolygonF, *, layer_id: str, item_id: str) -> None:
+        super().__init__(polygon)
+        self.layer_id = layer_id
+        self.item_id = item_id
+
+
+class FloatingBlockPatchGraphicsItem(QGraphicsPolygonItem):
+    """Graphics item representing one patch of a floating block on a FreeformLayer."""
+
+    def __init__(
+        self,
+        polygon: QPolygonF,
+        *,
+        layer_id: str,
+        item_id: str,
+        patch_index: int,
+    ) -> None:
+        super().__init__(polygon)
+        self.layer_id = layer_id
+        self.item_id = item_id
+        self.patch_index = patch_index
+
+
+class FPPPieceGraphicsItem(QGraphicsPolygonItem):
+    """Graphics item representing a numbered Foundation Paper Piecing piece."""
+
+    def __init__(
+        self,
+        polygon: QPolygonF,
+        *,
+        layer_id: str,
+        section_id: str,
+        piece_number: int,
+    ) -> None:
+        super().__init__(polygon)
+        self.layer_id = layer_id
+        self.section_id = section_id
+        self.piece_number = piece_number
+
+
+class SashingGraphicsItem(QGraphicsPolygonItem):
+    """Graphics item representing a SquareGrid sashing strip or cornerstone."""
+
+    def __init__(
+        self,
+        polygon: QPolygonF,
+        *,
+        layer_id: str,
+        part: str,
+    ) -> None:
+        super().__init__(polygon)
+        self.layer_id = layer_id
+        self.part = part  # "strip" | "cornerstone"
+
+
+class QuiltCanvasView(QGraphicsView):
+    """Interactive 2D quilt canvas with smooth zoom/pan and grid/patch hit-testing."""
+
+    cell_clicked = Signal(str, object, object)  # cell_key, Qt.MouseButton, Qt.KeyboardModifiers
+    cell_painted = Signal(str)  # cell_key painted during a fabric paint stroke
+    paint_stroke_finished = Signal()
+    patch_clicked = Signal(
+        str, str, int, object, object
+    )  # layer_id, cell_key, patch_index, button, modifiers
+    border_clicked = Signal(
+        str, str, str, object, object, object
+    )  # layer_id, region_kind, region_name, color_slot, button, modifiers
+    freeform_item_clicked = Signal(
+        str, str, str, object, object, object
+    )  # layer_id, item_kind ("polygon"|"block"), item_id, patch_index|None, button, modifiers
+    fpp_piece_clicked = Signal(
+        str, str, int, object, object
+    )  # layer_id, section_id, piece_number, button, modifiers
+    sashing_clicked = Signal(
+        str, str, object, object
+    )  # layer_id, part ("strip"|"cornerstone"), button, modifiers
+    freeform_item_selected = Signal(str, str, str)  # layer_id, item_kind, item_id (empty = none)
+    freeform_item_transformed = Signal(
+        str, str, str, float, float, float, float
+    )  # layer_id, item_kind, item_id, x_in, y_in, scale, rotation_deg
+    freeform_drag_finished = Signal()
+    freeform_item_delete_requested = Signal(str, str, str)  # layer_id, item_kind, item_id
+    canvas_point_clicked = Signal(
+        float, float, object, object
+    )  # x_in, y_in, button, modifiers
+    freeform_polygon_finished = Signal(list)  # list[Point] in quilt inches
+    cursor_moved_in = Signal(float, float, str)  # x_in, y_in, cell_key (or "")
+    zoom_changed = Signal(float)
+    selection_changed = Signal(list)  # list[str] selected cell keys
+    eyedropper_sampled = Signal(str, str)  # fabric_key (or ""), block_key (or "")
+    viewport_changed = Signal()
+
+    def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self._scene = QGraphicsScene(self)
+        self.setScene(self._scene)
+
+        self._document: QuiltDocument | None = None
+        self._active_layer_id: str | None = None
+        self._active_geometry: GridGeometry | None = None
+        self._active_tool: CanvasTool = CanvasTool.PLACE_BLOCK
+        self._show_grid_lines: bool = True
+        self._grayscale_mode: bool = False
+        self._show_seam_lines: bool = True
+
+        self._space_pressed: bool = False
+        self._is_panning: bool = False
+        self._pan_start_pos: QPoint = QPoint()
+        self._pending_fit: bool = False
+
+        self._hover_item: QGraphicsPolygonItem | None = None
+        self._patch_items: list[PatchGraphicsItem] = []
+        self._border_items: list[BorderGraphicsItem] = []
+        self._freeform_items: list[
+            FreeformPolygonGraphicsItem | FloatingBlockPatchGraphicsItem
+        ] = []
+        self._fpp_items: list[FPPPieceGraphicsItem] = []
+        self._sashing_items: list[SashingGraphicsItem] = []
+        self._reference_items: list[QGraphicsPixmapItem] = []
+        self._quilting_items: list[QGraphicsPathItem] = []
+        self._selected_cells: list[str] = []
+        self._selection_items: list[QGraphicsPolygonItem] = []
+        self._select_anchor_cell: str | None = None
+        self._is_selecting_cells: bool = False
+        self._is_painting_cells: bool = False
+        self._last_painted_cell: str | None = None
+        self._paint_stroke_any: bool = False
+        self._paint_drag_on_recolor: bool = True
+        self._polygon_draw_mode: bool = False
+        self._draft_polygon_pts: list[Point] = []
+        self._draft_preview_items: list[object] = []
+
+        # Selected freeform item & direct-manipulation handle state
+        self._selected_freeform: tuple[str, str, str] | None = None
+        self._freeform_overlay_items: list[object] = []
+        self._freeform_handles_in: dict[str, Point] = {}
+        self._ff_drag_mode: str | None = None  # "move" | "scale" | "rotate"
+        self._ff_drag_start_in: Point = (0.0, 0.0)
+        self._ff_drag_orig: tuple[float, float, float, float] = (0.0, 0.0, 1.0, 0.0)
+        self._fpp_last_scale: float = 1.0
+        self._snap_guides_enabled: bool = True
+        self._snap_guide_items: list[QGraphicsLineItem] = []
+        self._active_snap_guides: list[tuple[str, float]] = []
+
+        self.setRenderHints(
+            QPainter.RenderHint.Antialiasing | QPainter.RenderHint.SmoothPixmapTransform
+        )
+        self.setTransformationAnchor(QGraphicsView.ViewportAnchor.AnchorUnderMouse)
+        self.setResizeAnchor(QGraphicsView.ViewportAnchor.AnchorViewCenter)
+        self.setViewportUpdateMode(QGraphicsView.ViewportUpdateMode.FullViewportUpdate)
+        self.setBackgroundBrush(QBrush(QColor("#D8DCE3")))
+        self.setMouseTracking(True)
+        self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+        self.horizontalScrollBar().valueChanged.connect(
+            lambda _val=0: self.viewport_changed.emit()
+        )
+        self.verticalScrollBar().valueChanged.connect(
+            lambda _val=0: self.viewport_changed.emit()
+        )
+
+    # ------------------------------------------------------------------
+    # Properties & document binding
+    # ------------------------------------------------------------------
+
+    @property
+    def document(self) -> QuiltDocument | None:
+        return self._document
+
+    @property
+    def active_layer_id(self) -> str | None:
+        return self._active_layer_id
+
+    @property
+    def active_tool(self) -> CanvasTool:
+        return self._active_tool
+
+    @property
+    def show_grid_lines(self) -> bool:
+        return self._show_grid_lines
+
+    @property
+    def grayscale_mode(self) -> bool:
+        return self._grayscale_mode
+
+    @property
+    def show_seam_lines(self) -> bool:
+        return self._show_seam_lines
+
+    def set_grayscale_mode(self, enabled: bool) -> None:
+        if self._grayscale_mode != enabled:
+            self._grayscale_mode = enabled
+            self.rebuild_scene()
+
+    def set_show_seam_lines(self, visible: bool) -> None:
+        if self._show_seam_lines != visible:
+            self._show_seam_lines = visible
+            self.rebuild_scene()
+
+    def set_canvas_surround_color(self, color_hex: str) -> None:
+        """Update the neutral viewport surround behind the quilt canvas."""
+        self.setBackgroundBrush(QBrush(QColor(color_hex)))
+
+    @property
+    def snap_guides_enabled(self) -> bool:
+        return self._snap_guides_enabled
+
+    def set_snap_guides_enabled(self, enabled: bool) -> None:
+        self._snap_guides_enabled = bool(enabled)
+        if not self._snap_guides_enabled:
+            self._clear_snap_guides()
+
+    def active_snap_guides(self) -> list[tuple[str, float]]:
+        """Return currently displayed alignment snap guides as ('v'|'h', pos_in)."""
+        return list(self._active_snap_guides)
+
+    def _clear_snap_guides(self) -> None:
+        for item in self._snap_guide_items:
+            if item.scene() is self._scene:
+                self._scene.removeItem(item)
+        self._snap_guide_items.clear()
+        self._active_snap_guides.clear()
+
+    def _apply_alignment_snap(
+        self,
+        new_x: float,
+        new_y: float,
+        *,
+        exclude_item_id: str,
+        tolerance_in: float = 0.6,
+    ) -> tuple[float, float]:
+        doc = self._document
+        if doc is None or not self._snap_guides_enabled:
+            self._clear_snap_guides()
+            return (new_x, new_y)
+
+        x_targets: list[float] = [0.0, doc.width_in / 2.0, doc.width_in]
+        y_targets: list[float] = [0.0, doc.height_in / 2.0, doc.height_in]
+        for layer in doc.layers:
+            if not layer.visible:
+                continue
+            if isinstance(layer, FreeformLayer):
+                for poly in layer.polygons:
+                    if poly.id != exclude_item_id:
+                        x_targets.append(poly.x_in)
+                        y_targets.append(poly.y_in)
+                for fb in layer.blocks:
+                    if fb.id != exclude_item_id:
+                        x_targets.append(fb.x_in)
+                        y_targets.append(fb.y_in)
+            elif isinstance(layer, FPPLayer):
+                for sec in layer.sections:
+                    x_targets.append(sec.x_in + sec.width_in / 2.0)
+                    y_targets.append(sec.y_in + sec.height_in / 2.0)
+
+        snapped_x = new_x
+        snapped_y = new_y
+        guides: list[tuple[str, float]] = []
+
+        best_x = min(x_targets, key=lambda t: abs(new_x - t))
+        if abs(new_x - best_x) <= tolerance_in:
+            snapped_x = best_x
+            guides.append(("v", best_x))
+
+        best_y = min(y_targets, key=lambda t: abs(new_y - t))
+        if abs(new_y - best_y) <= tolerance_in:
+            snapped_y = best_y
+            guides.append(("h", best_y))
+
+        self._render_snap_guides(guides)
+        return (snapped_x, snapped_y)
+
+    def _render_snap_guides(self, guides: list[tuple[str, float]]) -> None:
+        self._clear_snap_guides()
+        doc = self._document
+        if doc is None or not guides:
+            return
+        self._active_snap_guides = list(guides)
+        pen = QPen(QColor("#EC4899"), 1.5, Qt.PenStyle.DashLine)
+        pen.setCosmetic(True)
+        w = doc.width_in * SCENE_UNITS_PER_INCH
+        h = doc.height_in * SCENE_UNITS_PER_INCH
+        for axis, pos_in in guides:
+            coord = pos_in * SCENE_UNITS_PER_INCH
+            if axis == "v":
+                line = QGraphicsLineItem(coord, -12.0, coord, h + 12.0)
+            else:
+                line = QGraphicsLineItem(-12.0, coord, w + 12.0, coord)
+            line.setPen(pen)
+            line.setZValue(995.0)
+            self._scene.addItem(line)
+            self._snap_guide_items.append(line)
+
+    def set_tool(self, tool: CanvasTool) -> None:
+        self._active_tool = tool
+        if tool != CanvasTool.DRAW_FREEFORM:
+            self.cancel_draft_polygon()
+        self._clear_hover()
+        self._update_cursor()
+
+    def set_paint_drag_on_recolor(self, enabled: bool) -> None:
+        """Enable click-and-drag fabric painting with RECOLOR tool (typically Patch scope)."""
+        self._paint_drag_on_recolor = enabled
+
+    def _is_active_fabric_grid(self) -> bool:
+        layer = self.active_grid_layer()
+        return layer is not None and is_fabric_only_grid(layer.grid_spec.grid_type)
+
+    def _should_start_paint_stroke(
+        self,
+        scene_pos: QPointF,
+        button: Qt.MouseButton,
+        modifiers: Qt.KeyboardModifiers,
+    ) -> bool:
+        if (
+            button != Qt.MouseButton.LeftButton
+            or self._space_pressed
+            or bool(modifiers & Qt.KeyboardModifier.AltModifier)
+            or self._active_geometry is None
+        ):
+            return False
+        layer = self.active_grid_layer()
+        if layer is None or layer.locked or not is_fabric_only_grid(layer.grid_spec.grid_type):
+            return False
+        if self._active_tool == CanvasTool.PLACE_BLOCK:
+            return True
+        if self._active_tool == CanvasTool.RECOLOR:
+            target = self._recolor_item_at_scene_pos(scene_pos)
+            if self._paint_drag_on_recolor:
+                return target is None or (
+                    isinstance(target, PatchGraphicsItem) and target.layer_id == layer.id
+                )
+            return target is None
+        return False
+
+    def _paint_cell_at(self, x_in: float, y_in: float) -> None:
+        if self._active_geometry is None:
+            return
+        cell_key = self._active_geometry.cell_at_point(x_in, y_in)
+        if cell_key is not None and cell_key != self._last_painted_cell:
+            self._last_painted_cell = cell_key
+            self._paint_stroke_any = True
+            self.cell_painted.emit(cell_key)
+
+    def set_polygon_draw_mode(self, enabled: bool) -> None:
+        self._polygon_draw_mode = enabled
+        if not enabled:
+            self.cancel_draft_polygon()
+
+    def cancel_draft_polygon(self) -> None:
+        self._draft_polygon_pts.clear()
+        self._rebuild_draft_polygon_preview()
+
+    def finish_draft_polygon(self) -> bool:
+        if len(self._draft_polygon_pts) < 3:
+            self.cancel_draft_polygon()
+            return False
+        pts = list(self._draft_polygon_pts)
+        self._draft_polygon_pts.clear()
+        self._rebuild_draft_polygon_preview()
+        self.freeform_polygon_finished.emit(pts)
+        return True
+
+    def _rebuild_draft_polygon_preview(self) -> None:
+        for item in self._draft_preview_items:
+            if hasattr(item, "scene") and item.scene() is self._scene:  # type: ignore[union-attr]
+                self._scene.removeItem(item)  # type: ignore[arg-type]
+        self._draft_preview_items.clear()
+        if not self._draft_polygon_pts:
+            return
+        line_pen = QPen(QColor("#2563EB"), 2.0, Qt.PenStyle.DashLine)
+        line_pen.setCosmetic(True)
+        for i in range(len(self._draft_polygon_pts) - 1):
+            p0 = self.inches_to_scene(*self._draft_polygon_pts[i])
+            p1 = self.inches_to_scene(*self._draft_polygon_pts[i + 1])
+            seg = QGraphicsLineItem(p0.x(), p0.y(), p1.x(), p1.y())
+            seg.setPen(line_pen)
+            seg.setZValue(980.0)
+            self._scene.addItem(seg)
+            self._draft_preview_items.append(seg)
+        dot_pen = QPen(QColor("#1D4ED8"), 1.5)
+        dot_pen.setCosmetic(True)
+        dot_brush = QBrush(QColor("#FFFFFF"))
+        for idx, pt in enumerate(self._draft_polygon_pts):
+            sp = self.inches_to_scene(*pt)
+            r = 5.0 if idx == 0 else 3.5
+            dot = QGraphicsEllipseItem(sp.x() - r, sp.y() - r, r * 2, r * 2)
+            dot.setPen(dot_pen)
+            dot.setBrush(dot_brush)
+            dot.setZValue(985.0)
+            self._scene.addItem(dot)
+            self._draft_preview_items.append(dot)
+
+    def set_show_grid_lines(self, visible: bool) -> None:
+        if self._show_grid_lines != visible:
+            self._show_grid_lines = visible
+            self.rebuild_scene()
+
+    def set_document(
+        self,
+        document: QuiltDocument,
+        *,
+        active_layer_id: str | None = None,
+        fit_view: bool = True,
+    ) -> None:
+        self._document = document
+        if active_layer_id is not None:
+            self._active_layer_id = active_layer_id
+        else:
+            first_grid = next(
+                (layer.id for layer in reversed(document.layers) if isinstance(layer, GridLayer)),
+                None,
+            )
+            self._active_layer_id = first_grid
+        self.rebuild_scene()
+        if fit_view:
+            self.fit_quilt_in_view()
+
+    def set_active_layer(self, layer_id: str | None) -> None:
+        """Select the active layer for editing and grid guides without altering zoom/pan."""
+        if self._active_layer_id != layer_id:
+            self._active_layer_id = layer_id
+            self._clear_hover()
+            self.rebuild_scene()
+
+    def active_grid_layer(self) -> GridLayer | None:
+        if self._document is None or self._active_layer_id is None:
+            return None
+        try:
+            layer = self._document.get_layer(self._active_layer_id)
+        except KeyError:
+            return None
+        return layer if isinstance(layer, GridLayer) else None
+
+    def patch_items(self) -> list[PatchGraphicsItem]:
+        """Return currently rendered PatchGraphicsItems (useful for inspection/tests)."""
+        return list(self._patch_items)
+
+    def border_items(self) -> list[BorderGraphicsItem]:
+        """Return currently rendered BorderGraphicsItems (useful for inspection/tests)."""
+        return list(self._border_items)
+
+    def freeform_items(
+        self,
+    ) -> list[FreeformPolygonGraphicsItem | FloatingBlockPatchGraphicsItem]:
+        """Return currently rendered freeform polygons and floating block patches."""
+        return list(self._freeform_items)
+
+    def reference_items(self) -> list[QGraphicsPixmapItem]:
+        """Return currently rendered ReferenceLayer pixmap items."""
+        return list(self._reference_items)
+
+    def fpp_items(self) -> list[FPPPieceGraphicsItem]:
+        """Return currently rendered FPPPieceGraphicsItems."""
+        return list(self._fpp_items)
+
+    def sashing_items(self) -> list[SashingGraphicsItem]:
+        """Return currently rendered SquareGrid SashingGraphicsItems."""
+        return list(self._sashing_items)
+
+    def quilting_overlay_items(self) -> list[QGraphicsPathItem]:
+        """Return currently rendered non-destructive quilting stitch overlay items."""
+        return list(self._quilting_items)
+
+    @property
+    def selected_cells(self) -> list[str]:
+        return list(self._selected_cells)
+
+    def set_selected_cells(self, cell_keys: list[str]) -> None:
+        unique = list(dict.fromkeys(cell_keys))
+        if unique == self._selected_cells:
+            return
+        self._selected_cells = unique
+        self._rebuild_selection_overlay()
+        self.selection_changed.emit(list(self._selected_cells))
+
+    @property
+    def selected_freeform_item(self) -> tuple[str, str, str] | None:
+        return self._selected_freeform
+
+    def freeform_handle_positions_in(self) -> dict[str, Point]:
+        """Return active manipulation handle positions in quilt inches."""
+        return dict(self._freeform_handles_in)
+
+    def set_selected_freeform_item(
+        self,
+        layer_id: str | None,
+        item_kind: str | None = None,
+        item_id: str | None = None,
+        *,
+        emit_signal: bool = True,
+    ) -> None:
+        new_sel = (
+            (layer_id, item_kind, item_id)
+            if (layer_id and item_kind and item_id)
+            else None
+        )
+        if new_sel == self._selected_freeform:
+            self._rebuild_freeform_selection_overlay()
+            return
+        self._selected_freeform = new_sel
+        self._rebuild_freeform_selection_overlay()
+        if emit_signal:
+            if new_sel is None:
+                self.freeform_item_selected.emit("", "", "")
+            else:
+                self.freeform_item_selected.emit(*new_sel)
+
+    def clear_freeform_selection(self, *, emit_signal: bool = True) -> None:
+        self.set_selected_freeform_item(None, emit_signal=emit_signal)
+
+    def _get_selected_freeform_model(
+        self,
+    ) -> (
+        tuple[
+            FreeformLayer | GridLayer | FPPLayer,
+            str,
+            str,
+            float,
+            float,
+            float,
+            float,
+            list[Point],
+        ]
+        | None
+    ):
+        if self._document is None or self._selected_freeform is None:
+            return None
+        layer_id, item_kind, item_id = self._selected_freeform
+        try:
+            layer = self._document.get_layer(layer_id)
+        except KeyError:
+            return None
+        if not layer.visible:
+            return None
+        if isinstance(layer, FPPLayer) and item_kind == "fpp_layer":
+            if not layer.sections:
+                return None
+            all_pts: list[Point] = []
+            for sec in layer.sections:
+                all_pts.extend(sec.section_quad_in())
+            if not all_pts:
+                return None
+            xs = [pt[0] for pt in all_pts]
+            ys = [pt[1] for pt in all_pts]
+            cx = (min(xs) + max(xs)) * 0.5
+            cy = (min(ys) + max(ys)) * 0.5
+            rot = layer.sections[0].rotation_deg
+            return (layer, item_kind, item_id, cx, cy, 1.0, rot, all_pts)
+        if isinstance(layer, GridLayer) and item_kind == "block":
+            try:
+                fb = layer.get_modular_block(item_id)
+            except KeyError:
+                return None
+            return (
+                layer,
+                item_kind,
+                item_id,
+                fb.x_in,
+                fb.y_in,
+                fb.scale,
+                fb.rotation_deg,
+                fb.cell_polygon(),
+            )
+        if not isinstance(layer, FreeformLayer):
+            return None
+        try:
+            if item_kind == "polygon":
+                poly = layer.get_polygon(item_id)
+                return (
+                    layer,
+                    item_kind,
+                    item_id,
+                    poly.x_in,
+                    poly.y_in,
+                    poly.scale,
+                    poly.rotation_deg,
+                    poly.world_points(),
+                )
+            fb = layer.get_block(item_id)
+            return (
+                layer,
+                item_kind,
+                item_id,
+                fb.x_in,
+                fb.y_in,
+                fb.scale,
+                fb.rotation_deg,
+                fb.cell_polygon(),
+            )
+        except KeyError:
+            return None
+
+    def _rebuild_freeform_selection_overlay(self) -> None:
+        for item in self._freeform_overlay_items:
+            if hasattr(item, "scene") and item.scene() is self._scene:  # type: ignore[union-attr]
+                self._scene.removeItem(item)  # type: ignore[arg-type]
+        self._freeform_overlay_items.clear()
+        self._freeform_handles_in.clear()
+
+        info = self._get_selected_freeform_model()
+        if info is None:
+            return
+        layer, _kind, _item_id, _cx, _cy, _scale, _rot, world_pts = info
+        if not world_pts:
+            return
+
+        xs = [pt[0] for pt in world_pts]
+        ys = [pt[1] for pt in world_pts]
+        min_x, max_x = min(xs), max(xs)
+        min_y, max_y = min(ys), max(ys)
+        mid_x = (min_x + max_x) / 2.0
+
+        box_pen = QPen(QColor("#2563EB"), 1.6, Qt.PenStyle.DashLine)
+        box_pen.setCosmetic(True)
+        box_rect = QRectF(
+            self.inches_to_scene(min_x, min_y),
+            self.inches_to_scene(max_x, max_y),
+        )
+        box_item = QGraphicsRectItem(box_rect)
+        box_item.setPen(box_pen)
+        box_item.setBrush(Qt.BrushStyle.NoBrush)
+        box_item.setZValue(960.0)
+        self._scene.addItem(box_item)
+        self._freeform_overlay_items.append(box_item)
+
+        if layer.locked:
+            return
+
+        # Stem + rotate handle above top center
+        zoom = max(0.15, self.current_zoom())
+        stem_len_in = max(1.2, 24.0 / (SCENE_UNITS_PER_INCH * zoom))
+        rot_pt = (mid_x, min_y - stem_len_in)
+
+        stem_pen = QPen(QColor("#2563EB"), 1.5)
+        stem_pen.setCosmetic(True)
+        p_top = self.inches_to_scene(mid_x, min_y)
+        p_rot = self.inches_to_scene(*rot_pt)
+        stem = QGraphicsLineItem(p_top.x(), p_top.y(), p_rot.x(), p_rot.y())
+        stem.setPen(stem_pen)
+        stem.setZValue(962.0)
+        self._scene.addItem(stem)
+        self._freeform_overlay_items.append(stem)
+
+        # Corner scale handles + top rotate handle (fixed crisp screen size)
+        handle_pen = QPen(QColor("#2563EB"), 1.8)
+        handle_brush = QBrush(QColor("#FFFFFF"))
+        corners = {
+            "tl": (min_x, min_y),
+            "tr": (max_x, min_y),
+            "br": (max_x, max_y),
+            "bl": (min_x, max_y),
+        }
+        for name, pt in corners.items():
+            self._freeform_handles_in[name] = pt
+            sp = self.inches_to_scene(*pt)
+            h_item = QGraphicsRectItem(-5.0, -5.0, 10.0, 10.0)
+            h_item.setFlag(QGraphicsRectItem.GraphicsItemFlag.ItemIgnoresTransformations, True)
+            h_item.setPos(sp)
+            h_item.setPen(handle_pen)
+            h_item.setBrush(handle_brush)
+            h_item.setZValue(970.0)
+            self._scene.addItem(h_item)
+            self._freeform_overlay_items.append(h_item)
+
+        self._freeform_handles_in["rotate"] = rot_pt
+        rot_item = QGraphicsEllipseItem(-5.5, -5.5, 11.0, 11.0)
+        rot_item.setFlag(
+            QGraphicsEllipseItem.GraphicsItemFlag.ItemIgnoresTransformations, True
+        )
+        rot_item.setPos(p_rot)
+        rot_item.setPen(handle_pen)
+        rot_item.setBrush(QBrush(QColor("#DBEAFE")))
+        rot_item.setZValue(972.0)
+        self._scene.addItem(rot_item)
+        self._freeform_overlay_items.append(rot_item)
+
+    def _hit_freeform_handle(self, x_in: float, y_in: float) -> str | None:
+        if not self._freeform_handles_in:
+            return None
+        zoom = max(0.15, self.current_zoom())
+        tol_in = max(0.6, 12.0 / (SCENE_UNITS_PER_INCH * zoom))
+        best_name: str | None = None
+        best_dist = tol_in
+        for name, (hx, hy) in self._freeform_handles_in.items():
+            d = math.hypot(x_in - hx, y_in - hy)
+            if d <= best_dist:
+                best_dist = d
+                best_name = name
+        return best_name
+
+    def _freeform_item_at_scene_pos(
+        self,
+        scene_pos: QPointF,
+    ) -> (
+        FreeformPolygonGraphicsItem
+        | FloatingBlockPatchGraphicsItem
+        | FPPPieceGraphicsItem
+        | None
+    ):
+        for item in self._scene.items(scene_pos):
+            if isinstance(
+                item,
+                (
+                    FreeformPolygonGraphicsItem,
+                    FloatingBlockPatchGraphicsItem,
+                    FPPPieceGraphicsItem,
+                ),
+            ):
+                return item
+        return None
+
+    def clear_selection(self) -> None:
+        self.set_selected_cells([])
+        self.clear_freeform_selection()
+
+    def _rect_cells_between(self, key_a: str, key_b: str) -> list[str]:
+        try:
+            c0, r0 = (int(v) for v in key_a.split(","))
+            c1, r1 = (int(v) for v in key_b.split(","))
+        except ValueError:
+            return [key_a]
+        min_c, max_c = min(c0, c1), max(c0, c1)
+        min_r, max_r = min(r0, r1), max(r0, r1)
+        return [
+            f"{c},{r}"
+            for r in range(min_r, max_r + 1)
+            for c in range(min_c, max_c + 1)
+        ]
+
+    def _rebuild_selection_overlay(self) -> None:
+        for item in self._selection_items:
+            if item.scene() is self._scene:
+                self._scene.removeItem(item)
+        self._selection_items.clear()
+
+        if self._active_geometry is None or not self._selected_cells:
+            return
+
+        sel_pen = QPen(QColor("#2563EB"), 2.2)
+        sel_pen.setCosmetic(True)
+        sel_brush = QBrush(QColor(37, 99, 235, 52))
+
+        for cell_key in self._selected_cells:
+            try:
+                poly_in = self._active_geometry.cell_polygon(cell_key)
+            except KeyError:
+                continue
+            item = QGraphicsPolygonItem(self._polygon_from_inches(poly_in))
+            item.setPen(sel_pen)
+            item.setBrush(sel_brush)
+            item.setZValue(950.0)
+            self._scene.addItem(item)
+            self._selection_items.append(item)
+
+    # ------------------------------------------------------------------
+    # Coordinate helpers
+    # ------------------------------------------------------------------
+
+    @staticmethod
+    def inches_to_scene(x_in: float, y_in: float) -> QPointF:
+        return QPointF(x_in * SCENE_UNITS_PER_INCH, y_in * SCENE_UNITS_PER_INCH)
+
+    @staticmethod
+    def scene_to_inches(pos: QPointF) -> Point:
+        return (pos.x() / SCENE_UNITS_PER_INCH, pos.y() / SCENE_UNITS_PER_INCH)
+
+    @classmethod
+    def _polygon_from_inches(cls, points: list[Point]) -> QPolygonF:
+        return QPolygonF([cls.inches_to_scene(x, y) for x, y in points])
+
+    # ------------------------------------------------------------------
+    # Scene rendering
+    # ------------------------------------------------------------------
+
+    def _brush_for_fabric(
+        self,
+        doc: QuiltDocument,
+        fabric_id: str | None,
+        *,
+        fussy_cut: FussyCutTransform | None = None,
+        anchor_in: Point | None = None,
+    ) -> QBrush:
+        if fussy_cut is None:
+            cached = self._brush_cache.get(fabric_id)
+            if cached is not None:
+                return cached
+            fabric = doc.fabrics.get(fabric_id) if fabric_id is not None else None
+            brush = build_fabric_brush(
+                fabric,
+                units_per_inch=SCENE_UNITS_PER_INCH,
+                grayscale=self._grayscale_mode,
+            )
+            self._brush_cache[fabric_id] = brush
+            return brush
+        fabric = doc.fabrics.get(fabric_id) if fabric_id is not None else None
+        return build_fabric_brush(
+            fabric,
+            units_per_inch=SCENE_UNITS_PER_INCH,
+            grayscale=self._grayscale_mode,
+            fussy_cut=fussy_cut,
+            anchor_in=anchor_in,
+        )
+
+    def rebuild_scene(self) -> None:
+        self.setUpdatesEnabled(False)
+        try:
+            self._rebuild_scene_inner()
+        finally:
+            self.setUpdatesEnabled(True)
+
+    def _rebuild_scene_inner(self) -> None:
+        self._scene.clear()
+        self._brush_cache: dict[str | None, QBrush] = {}
+        self._hover_item = None
+        self._patch_items.clear()
+        self._border_items.clear()
+        self._freeform_items.clear()
+        self._fpp_items.clear()
+        self._sashing_items.clear()
+        self._reference_items.clear()
+        self._quilting_items.clear()
+        self._selection_items.clear()
+        self._freeform_overlay_items.clear()
+        self._draft_preview_items.clear()
+        self._snap_guide_items.clear()
+        self._active_snap_guides.clear()
+        self._active_geometry = None
+
+        doc = self._document
+        if doc is None:
+            return
+
+        quilt_w = doc.width_in * SCENE_UNITS_PER_INCH
+        quilt_h = doc.height_in * SCENE_UNITS_PER_INCH
+        pad = 12.0 * SCENE_UNITS_PER_INCH
+        self._scene.setSceneRect(QRectF(-pad, -pad, quilt_w + 2 * pad, quilt_h + 2 * pad))
+
+        # Subtle drop shadow behind the quilt backing
+        shadow = QGraphicsRectItem(QRectF(6.0, 6.0, quilt_w, quilt_h))
+        shadow.setBrush(QBrush(QColor(0, 0, 0, 38)))
+        shadow.setPen(Qt.PenStyle.NoPen)
+        shadow.setZValue(-20.0)
+        self._scene.addItem(shadow)
+
+        # Quilt backing canvas
+        backing = QGraphicsRectItem(QRectF(0.0, 0.0, quilt_w, quilt_h))
+        backing.setBrush(QBrush(QColor("#FCFCFA")))
+        backing_pen = QPen(QColor("#5C6370"), 1.5)
+        backing_pen.setCosmetic(True)
+        backing.setPen(backing_pen)
+        backing.setZValue(-10.0)
+        self._scene.addItem(backing)
+
+        # Render layers in stack order
+        for layer_index, layer in enumerate(doc.layers):
+            if not layer.visible:
+                continue
+            z_base = float(layer_index * 10)
+            if isinstance(layer, GridLayer):
+                self._render_grid_layer(doc, layer, z_base)
+            elif isinstance(layer, BorderLayer):
+                self._render_border_layer(doc, layer, z_base)
+            elif isinstance(layer, FreeformLayer):
+                self._render_freeform_layer(doc, layer, z_base)
+            elif isinstance(layer, ReferenceLayer):
+                self._render_reference_layer(layer, z_base)
+            elif isinstance(layer, FPPLayer):
+                self._render_fpp_layer(doc, layer, z_base)
+
+        # Render non-destructive Quilting / Stitching Preview Overlay above all fabric layers
+        self._render_quilting_overlay(doc)
+
+        # Prepare reusable hover highlight polygon
+        self._hover_item = QGraphicsPolygonItem()
+        hover_pen = QPen(QColor("#2563EB"), 2.0)
+        hover_pen.setCosmetic(True)
+        self._hover_item.setPen(hover_pen)
+        self._hover_item.setBrush(QBrush(QColor(37, 99, 235, 36)))
+        self._hover_item.setZValue(1000.0)
+        self._hover_item.setVisible(False)
+        self._scene.addItem(self._hover_item)
+        self._rebuild_selection_overlay()
+        self._rebuild_freeform_selection_overlay()
+        self._rebuild_draft_polygon_preview()
+
+    def _render_quilting_overlay(self, doc: QuiltDocument) -> None:
+        spec = doc.quilting_overlay
+        paths = build_quilting_paths(doc.width_in, doc.height_in, spec)
+        if not paths:
+            return
+        thread_col = QColor(spec.thread_color_hex)
+        if not thread_col.isValid():
+            thread_col = QColor("#FFFFFF")
+        pen = QPen(thread_col, 1.25, Qt.PenStyle.DashLine)
+        pen.setDashPattern([4.0, 3.0])
+        pen.setCosmetic(True)
+
+        qpath = QPainterPath()
+        for poly in paths:
+            if len(poly) < 2:
+                continue
+            qpath.moveTo(self.inches_to_scene(*poly[0]))
+            for pt in poly[1:]:
+                qpath.lineTo(self.inches_to_scene(*pt))
+
+        item = QGraphicsPathItem(qpath)
+        item.setPen(pen)
+        item.setBrush(Qt.BrushStyle.NoBrush)
+        item.setOpacity(spec.opacity)
+        item.setZValue(900.0)
+        self._scene.addItem(item)
+        self._quilting_items.append(item)
+
+    def _seam_pen(self, width: float = 1.0, color_hex: str = "#24272B") -> QPen:
+        if not self._show_seam_lines:
+            return QPen(Qt.PenStyle.NoPen)
+        pen = QPen(QColor(color_hex), width)
+        pen.setCosmetic(True)
+        pen.setJoinStyle(Qt.PenJoinStyle.MiterJoin)
+        return pen
+
+    def _render_grid_layer(self, doc: QuiltDocument, layer: GridLayer, z_base: float) -> None:
+        canvas_bounds = RectBounds(0.0, 0.0, doc.width_in, doc.height_in)
+        geom = create_grid_geometry(layer.grid_spec, canvas_bounds=canvas_bounds)
+        is_active = layer.id == self._active_layer_id
+        if is_active:
+            self._active_geometry = geom
+
+        clip_poly = geom.clip_polygon() if hasattr(geom, "clip_polygon") else None
+
+        seam_pen = self._seam_pen(1.0)
+
+        # Render SquareGrid sashing strips & cornerstones cleanly behind/between blocks
+        for sp in build_sashing_pieces(layer.grid_spec):
+            if len(sp.points) < 3:
+                continue
+            s_brush = self._brush_for_fabric(doc, sp.fabric_id)
+            s_item = SashingGraphicsItem(
+                self._polygon_from_inches(sp.points),
+                layer_id=layer.id,
+                part=sp.part,
+            )
+            s_item.setBrush(s_brush)
+            s_item.setPen(seam_pen)
+            s_item.setOpacity(layer.opacity)
+            s_item.setZValue(z_base + (0.8 if sp.part == "strip" else 0.9))
+            self._scene.addItem(s_item)
+            self._sashing_items.append(s_item)
+
+        empty_grid_pen = QPen(QColor("#B4BAC4"), 1.0, Qt.PenStyle.DashLine)
+        empty_grid_pen.setCosmetic(True)
+
+        occupied_grid_pen = QPen(QColor(36, 39, 43, 85), 1.0)
+        occupied_grid_pen.setCosmetic(True)
+
+        if is_modular_grid(layer.grid_spec.grid_type):
+            if self._show_grid_lines and is_active and hasattr(geom, "bounds_in"):
+                b = geom.bounds_in()  # type: ignore[union-attr]
+                step = max(1.0, float(layer.grid_spec.snap_increment_in))
+                if step < 2.0 and max(b.width, b.height) > 36.0:
+                    step = 2.0
+                mod_pen = QPen(QColor(180, 186, 196, 130), 0.9, Qt.PenStyle.DotLine)
+                mod_pen.setCosmetic(True)
+                x_cur = b.x + step
+                while x_cur < b.x + b.width - 1e-6:
+                    p0 = self.inches_to_scene(x_cur, b.y)
+                    p1 = self.inches_to_scene(x_cur, b.y + b.height)
+                    ln = QGraphicsLineItem(p0.x(), p0.y(), p1.x(), p1.y())
+                    ln.setPen(mod_pen)
+                    ln.setOpacity(layer.opacity)
+                    ln.setZValue(z_base + 0.5)
+                    self._scene.addItem(ln)
+                    x_cur += step
+                y_cur = b.y + step
+                while y_cur < b.y + b.height - 1e-6:
+                    p0 = self.inches_to_scene(b.x, y_cur)
+                    p1 = self.inches_to_scene(b.x + b.width, y_cur)
+                    ln = QGraphicsLineItem(p0.x(), p0.y(), p1.x(), p1.y())
+                    ln.setPen(mod_pen)
+                    ln.setOpacity(layer.opacity)
+                    ln.setZValue(z_base + 0.5)
+                    self._scene.addItem(ln)
+                    y_cur += step
+
+            for b_idx, fb in enumerate(layer.modular_blocks):
+                block = doc.blocks.get(fb.block_key)
+                if block is None:
+                    continue
+                cell_poly = fb.cell_polygon()
+                for patch in block.patches:
+                    patch_poly = map_patch_to_cell(
+                        patch.points,
+                        cell_poly,
+                        flip_h=fb.flip_h,
+                        flip_v=fb.flip_v,
+                    )
+                    if len(patch_poly) < 3:
+                        continue
+                    fab_id = resolve_floating_patch_fabric(doc, layer, fb.id, patch.patch_index)
+                    fabric = doc.fabrics.get(fab_id) if fab_id is not None else None
+                    fc = fb.fussy_cuts.get(patch.patch_index)
+                    brush = build_fabric_brush(
+                        fabric,
+                        units_per_inch=SCENE_UNITS_PER_INCH,
+                        grayscale=self._grayscale_mode,
+                        fussy_cut=fc,
+                        anchor_in=polygon_bounds_center(patch_poly) if fc is not None else None,
+                    )
+                    p_item = FloatingBlockPatchGraphicsItem(
+                        self._polygon_from_inches(patch_poly),
+                        layer_id=layer.id,
+                        item_id=fb.id,
+                        patch_index=patch.patch_index,
+                    )
+                    p_item.setBrush(brush)
+                    p_item.setPen(seam_pen)
+                    p_item.setOpacity(layer.opacity)
+                    p_item.setZValue(z_base + 2.0 + b_idx * 0.01)
+                    self._scene.addItem(p_item)
+                    self._freeform_items.append(p_item)
+            return
+
+        is_fast_square = layer.grid_spec.grid_type == "square" and clip_poly is None
+        unit_patch_cache: dict[
+            tuple[str, int, bool, bool], list[tuple[int, list[Point]]]
+        ] = {}
+        empty_outline_path = QPainterPath() if self._show_grid_lines else None
+        occupied_outline_path = QPainterPath() if self._show_grid_lines else None
+        has_empty_outlines = False
+        has_occupied_outlines = False
+        upi = SCENE_UNITS_PER_INCH
+
+        for cell_key in geom.all_cell_keys():
+            cell_poly_in = geom.cell_polygon(cell_key)
+            placement = layer.cells.get(cell_key)
+
+            if placement is not None and placement.block_key in doc.blocks:
+                block = doc.blocks[placement.block_key]
+                if is_fast_square:
+                    u_key = (
+                        placement.block_key,
+                        placement.rotation_deg,
+                        placement.flip_h,
+                        placement.flip_v,
+                    )
+                    transformed_patches = unit_patch_cache.get(u_key)
+                    if transformed_patches is None:
+                        transformed_patches = [
+                            (
+                                patch.patch_index,
+                                transform_normalized_polygon(
+                                    patch.points,
+                                    rotation_deg=placement.rotation_deg,
+                                    flip_h=placement.flip_h,
+                                    flip_v=placement.flip_v,
+                                ),
+                            )
+                            for patch in block.patches
+                        ]
+                        unit_patch_cache[u_key] = transformed_patches
+
+                    x0_in, y0_in = cell_poly_in[0]
+                    x1_in, y1_in = cell_poly_in[2]
+                    cw_in = x1_in - x0_in
+                    ch_in = y1_in - y0_in
+                    x0_sc = x0_in * upi
+                    y0_sc = y0_in * upi
+                    cw_sc = cw_in * upi
+                    ch_sc = ch_in * upi
+                    fussy_map = placement.fussy_cuts
+
+                    for pidx, norm_pts in transformed_patches:
+                        if len(norm_pts) < 3:
+                            continue
+                        fabric_id = resolve_patch_fabric(doc, layer, cell_key, pidx)
+                        fc = fussy_map.get(pidx) if fussy_map else None
+                        if fc is not None:
+                            patch_poly_in = [
+                                (x0_in + u * cw_in, y0_in + v * ch_in) for u, v in norm_pts
+                            ]
+                            brush = self._brush_for_fabric(
+                                doc,
+                                fabric_id,
+                                fussy_cut=fc,
+                                anchor_in=polygon_bounds_center(patch_poly_in),
+                            )
+                        else:
+                            brush = self._brush_for_fabric(doc, fabric_id)
+                        qpoly = QPolygonF(
+                            [QPointF(x0_sc + u * cw_sc, y0_sc + v * ch_sc) for u, v in norm_pts]
+                        )
+                        item = PatchGraphicsItem(
+                            qpoly,
+                            layer_id=layer.id,
+                            cell_key=cell_key,
+                            patch_index=pidx,
+                        )
+                        item.setBrush(brush)
+                        item.setPen(seam_pen)
+                        item.setOpacity(layer.opacity)
+                        item.setZValue(z_base + 1.0)
+                        self._scene.addItem(item)
+                        self._patch_items.append(item)
+                else:
+                    unclipped_poly_in = (
+                        geom.unclipped_cell_polygon(cell_key)
+                        if hasattr(geom, "unclipped_cell_polygon")
+                        else cell_poly_in
+                    )
+                    for patch in block.patches:
+                        patch_poly_in = map_patch_to_cell(
+                            patch.points,
+                            unclipped_poly_in,
+                            rotation_deg=placement.rotation_deg,
+                            flip_h=placement.flip_h,
+                            flip_v=placement.flip_v,
+                            clip_polygon=clip_poly,
+                        )
+                        if len(patch_poly_in) < 3:
+                            continue
+                        fabric_id = resolve_patch_fabric(doc, layer, cell_key, patch.patch_index)
+                        fc = placement.fussy_cuts.get(patch.patch_index)
+                        brush = self._brush_for_fabric(
+                            doc,
+                            fabric_id,
+                            fussy_cut=fc,
+                            anchor_in=(
+                                polygon_bounds_center(patch_poly_in) if fc is not None else None
+                            ),
+                        )
+
+                        item = PatchGraphicsItem(
+                            self._polygon_from_inches(patch_poly_in),
+                            layer_id=layer.id,
+                            cell_key=cell_key,
+                            patch_index=patch.patch_index,
+                        )
+                        item.setBrush(brush)
+                        item.setPen(seam_pen)
+                        item.setOpacity(layer.opacity)
+                        item.setZValue(z_base + 1.0)
+                        self._scene.addItem(item)
+                        self._patch_items.append(item)
+
+            if self._show_grid_lines and (is_active or placement is not None):
+                qpoly = self._polygon_from_inches(cell_poly_in)
+                if placement is not None and occupied_outline_path is not None:
+                    occupied_outline_path.addPolygon(qpoly)
+                    occupied_outline_path.closeSubpath()
+                    has_occupied_outlines = True
+                elif empty_outline_path is not None:
+                    empty_outline_path.addPolygon(qpoly)
+                    empty_outline_path.closeSubpath()
+                    has_empty_outlines = True
+
+        if has_empty_outlines and empty_outline_path is not None:
+            empty_item = QGraphicsPathItem(empty_outline_path)
+            empty_item.setBrush(Qt.BrushStyle.NoBrush)
+            empty_item.setPen(empty_grid_pen)
+            empty_item.setOpacity(layer.opacity)
+            empty_item.setZValue(z_base + 2.0)
+            self._scene.addItem(empty_item)
+        if has_occupied_outlines and occupied_outline_path is not None:
+            occ_item = QGraphicsPathItem(occupied_outline_path)
+            occ_item.setBrush(Qt.BrushStyle.NoBrush)
+            occ_item.setPen(occupied_grid_pen)
+            occ_item.setOpacity(layer.opacity)
+            occ_item.setZValue(z_base + 2.05)
+            self._scene.addItem(occ_item)
+
+    def _render_border_layer(
+        self,
+        doc: QuiltDocument,
+        layer: BorderLayer,
+        z_base: float,
+    ) -> None:
+        seam_pen = self._seam_pen(1.0)
+
+        pieces = build_border_pieces(layer.border_spec, doc)
+        for piece in pieces:
+            if len(piece.points) < 3:
+                continue
+            fabric = doc.fabrics.get(piece.fabric_id) if piece.fabric_id is not None else None
+            brush = build_fabric_brush(
+                fabric,
+                units_per_inch=SCENE_UNITS_PER_INCH,
+                grayscale=self._grayscale_mode,
+            )
+            item = BorderGraphicsItem(
+                self._polygon_from_inches(piece.points),
+                layer_id=layer.id,
+                region_kind=piece.region_kind,
+                region_name=piece.region_name,
+                color_slot=piece.color_slot,
+            )
+            item.setBrush(brush)
+            item.setPen(seam_pen)
+            item.setOpacity(layer.opacity)
+            item.setZValue(z_base + 1.0)
+            self._scene.addItem(item)
+            self._border_items.append(item)
+
+    def _render_freeform_layer(
+        self,
+        doc: QuiltDocument,
+        layer: FreeformLayer,
+        z_base: float,
+    ) -> None:
+        seam_pen = self._seam_pen(1.2)
+
+        # Render appliqué/improv polygons
+        for idx, poly in enumerate(layer.polygons):
+            world_pts = poly.world_points()
+            if len(world_pts) < 3:
+                continue
+            fabric = doc.fabrics.get(poly.fabric_id) if poly.fabric_id is not None else None
+            fc = poly.fussy_cut
+            brush = build_fabric_brush(
+                fabric,
+                units_per_inch=SCENE_UNITS_PER_INCH,
+                grayscale=self._grayscale_mode,
+                fussy_cut=fc,
+                anchor_in=polygon_bounds_center(world_pts) if fc is not None else None,
+            )
+            item = FreeformPolygonGraphicsItem(
+                self._polygon_from_inches(world_pts),
+                layer_id=layer.id,
+                item_id=poly.id,
+            )
+            item.setBrush(brush)
+            item.setPen(seam_pen)
+            item.setOpacity(layer.opacity)
+            item.setZValue(z_base + 1.0 + idx * 0.001)
+            self._scene.addItem(item)
+            self._freeform_items.append(item)
+
+        # Render floating blocks
+        for b_idx, fb in enumerate(layer.blocks):
+            block = doc.blocks.get(fb.block_key)
+            if block is None:
+                continue
+            cell_poly = fb.cell_polygon()
+            for patch in block.patches:
+                patch_poly = map_patch_to_cell(
+                    patch.points,
+                    cell_poly,
+                    flip_h=fb.flip_h,
+                    flip_v=fb.flip_v,
+                )
+                if len(patch_poly) < 3:
+                    continue
+                fab_id = resolve_floating_patch_fabric(doc, layer, fb.id, patch.patch_index)
+                fabric = doc.fabrics.get(fab_id) if fab_id is not None else None
+                fc = fb.fussy_cuts.get(patch.patch_index)
+                brush = build_fabric_brush(
+                    fabric,
+                    units_per_inch=SCENE_UNITS_PER_INCH,
+                    grayscale=self._grayscale_mode,
+                    fussy_cut=fc,
+                    anchor_in=polygon_bounds_center(patch_poly) if fc is not None else None,
+                )
+                p_item = FloatingBlockPatchGraphicsItem(
+                    self._polygon_from_inches(patch_poly),
+                    layer_id=layer.id,
+                    item_id=fb.id,
+                    patch_index=patch.patch_index,
+                )
+                p_item.setBrush(brush)
+                p_item.setPen(seam_pen)
+                p_item.setOpacity(layer.opacity)
+                p_item.setZValue(z_base + 2.0 + b_idx * 0.01)
+                self._scene.addItem(p_item)
+                self._freeform_items.append(p_item)
+
+    def _render_reference_layer(self, layer: ReferenceLayer, z_base: float) -> None:
+        pixmap = load_swatch_pixmap(layer.image_path)
+        if pixmap is None or pixmap.width() <= 0 or pixmap.height() <= 0:
+            return
+        item = QGraphicsPixmapItem(pixmap)
+        target_w = layer.width_in * SCENE_UNITS_PER_INCH
+        target_h = layer.height_in * SCENE_UNITS_PER_INCH
+        sx = target_w / float(pixmap.width())
+        sy = target_h / float(pixmap.height())
+        from PySide6.QtGui import QTransform
+
+        transform = QTransform()
+        transform.translate(
+            layer.x_in * SCENE_UNITS_PER_INCH + target_w / 2.0,
+            layer.y_in * SCENE_UNITS_PER_INCH + target_h / 2.0,
+        )
+        transform.rotate(layer.rotation_deg)
+        transform.translate(-target_w / 2.0, -target_h / 2.0)
+        transform.scale(sx, sy)
+        item.setTransform(transform)
+        item.setOpacity(layer.opacity)
+        item.setZValue(z_base + 0.5)
+        self._scene.addItem(item)
+        self._reference_items.append(item)
+
+    def _render_fpp_layer(self, doc: QuiltDocument, layer: FPPLayer, z_base: float) -> None:
+        seam_pen = self._seam_pen(1.5, "#111827")
+
+        outline_pen = QPen(QColor("#1D4ED8"), 2.0, Qt.PenStyle.DashLine)
+        outline_pen.setCosmetic(True)
+
+        label_font = QFont("Sans Serif", 9)
+        label_font.setBold(True)
+
+        for s_idx, section in enumerate(layer.sections):
+            for p_idx, (piece, pts_in) in enumerate(world_fpp_piece_polygons(section)):
+                fabric = doc.fabrics.get(piece.fabric_id) if piece.fabric_id is not None else None
+                fc = piece.fussy_cut
+                brush = build_fabric_brush(
+                    fabric,
+                    units_per_inch=SCENE_UNITS_PER_INCH,
+                    grayscale=self._grayscale_mode,
+                    fussy_cut=fc,
+                    anchor_in=polygon_bounds_center(pts_in) if fc is not None else None,
+                )
+                item = FPPPieceGraphicsItem(
+                    self._polygon_from_inches(pts_in),
+                    layer_id=layer.id,
+                    section_id=section.id,
+                    piece_number=piece.piece_number,
+                )
+                item.setBrush(brush)
+                item.setPen(seam_pen)
+                item.setOpacity(layer.opacity)
+                item.setZValue(z_base + 1.0 + s_idx * 0.1 + p_idx * 0.001)
+                self._scene.addItem(item)
+                self._fpp_items.append(item)
+
+                if layer.show_numbers:
+                    lx, ly = polygon_interior_point(pts_in)
+                    scene_pt = self.inches_to_scene(lx, ly)
+                    txt = QGraphicsSimpleTextItem(section.piece_display_label(piece))
+                    txt.setFont(label_font)
+                    txt.setBrush(QBrush(QColor("#111827")))
+                    txt.setFlag(
+                        QGraphicsSimpleTextItem.GraphicsItemFlag.ItemIgnoresTransformations,
+                        True,
+                    )
+                    bounds = txt.boundingRect()
+                    txt.setPos(
+                        scene_pt.x() - bounds.width() * 0.35,
+                        scene_pt.y() - bounds.height() * 0.35,
+                    )
+                    txt.setOpacity(layer.opacity)
+                    txt.setZValue(z_base + 5.0)
+                    self._scene.addItem(txt)
+
+            quad_in = section.section_quad_in()
+            frame = QGraphicsPolygonItem(self._polygon_from_inches(quad_in))
+            frame.setBrush(Qt.BrushStyle.NoBrush)
+            frame.setPen(outline_pen)
+            frame.setOpacity(layer.opacity)
+            frame.setZValue(z_base + 4.0)
+            self._scene.addItem(frame)
+
+    # ------------------------------------------------------------------
+    # Zoom & pan
+    # ------------------------------------------------------------------
+
+    def current_zoom(self) -> float:
+        return float(self.transform().m11())
+
+    def set_zoom(self, zoom: float) -> None:
+        clamped = max(MIN_ZOOM, min(MAX_ZOOM, zoom))
+        current = self.current_zoom()
+        if current <= 0:
+            return
+        factor = clamped / current
+        self.scale(factor, factor)
+        self._rebuild_freeform_selection_overlay()
+        self.zoom_changed.emit(self.current_zoom())
+        self.viewport_changed.emit()
+
+    def zoom_in(self) -> None:
+        self.set_zoom(self.current_zoom() * 1.2)
+
+    def zoom_out(self) -> None:
+        self.set_zoom(self.current_zoom() / 1.2)
+
+    def fit_quilt_in_view(self) -> None:
+        if self._document is None:
+            return
+        vp = self.viewport()
+        if not self.isVisible() or vp.width() < 64 or vp.height() < 64:
+            self._pending_fit = True
+            self.resetTransform()
+            self.zoom_changed.emit(self.current_zoom())
+            return
+        self._pending_fit = False
+        quilt_w = self._document.width_in * SCENE_UNITS_PER_INCH
+        quilt_h = self._document.height_in * SCENE_UNITS_PER_INCH
+        margin = 1.5 * SCENE_UNITS_PER_INCH
+        target = QRectF(-margin, -margin, quilt_w + 2 * margin, quilt_h + 2 * margin)
+        self.fitInView(target, Qt.AspectRatioMode.KeepAspectRatio)
+        self.zoom_changed.emit(self.current_zoom())
+        self.viewport_changed.emit()
+
+    def showEvent(self, event: QShowEvent) -> None:
+        super().showEvent(event)
+        if self._pending_fit:
+            self.fit_quilt_in_view()
+        self.viewport_changed.emit()
+
+    def resizeEvent(self, event: QResizeEvent) -> None:
+        super().resizeEvent(event)
+        self.viewport_changed.emit()
+
+    def wheelEvent(self, event: QWheelEvent) -> None:
+        delta = event.angleDelta().y()
+        if delta == 0:
+            super().wheelEvent(event)
+            return
+        factor = 1.15 ** (delta / 120.0)
+        self.set_zoom(self.current_zoom() * factor)
+        event.accept()
+
+    def keyPressEvent(self, event: QKeyEvent) -> None:
+        if event.key() == Qt.Key.Key_Space and not event.isAutoRepeat():
+            self._space_pressed = True
+            self._update_cursor()
+            event.accept()
+            return
+        if self._active_tool == CanvasTool.DRAW_FREEFORM and self._polygon_draw_mode:
+            if event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter):
+                self.finish_draft_polygon()
+                event.accept()
+                return
+            if event.key() == Qt.Key.Key_Escape:
+                self.cancel_draft_polygon()
+                event.accept()
+                return
+        if self._selected_freeform is not None and self._active_tool == CanvasTool.SELECT_CELLS:
+            info = self._get_selected_freeform_model()
+            if info is not None:
+                layer, kind, item_id, cx, cy, scale, rot, _pts = info
+                if not layer.locked:
+                    if event.key() in (Qt.Key.Key_Delete, Qt.Key.Key_Backspace):
+                        self.freeform_item_delete_requested.emit(layer.id, kind, item_id)
+                        event.accept()
+                        return
+                    step = 1.0 if (event.modifiers() & Qt.KeyboardModifier.ShiftModifier) else 0.25
+                    dx, dy = 0.0, 0.0
+                    if event.key() == Qt.Key.Key_Left:
+                        dx = -step
+                    elif event.key() == Qt.Key.Key_Right:
+                        dx = step
+                    elif event.key() == Qt.Key.Key_Up:
+                        dy = -step
+                    elif event.key() == Qt.Key.Key_Down:
+                        dy = step
+                    if dx != 0.0 or dy != 0.0:
+                        self.freeform_item_transformed.emit(
+                            layer.id, kind, item_id, cx + dx, cy + dy, scale, rot
+                        )
+                        event.accept()
+                        return
+        super().keyPressEvent(event)
+
+    def keyReleaseEvent(self, event: QKeyEvent) -> None:
+        if event.key() == Qt.Key.Key_Space and not event.isAutoRepeat():
+            self._space_pressed = False
+            if not self._is_panning:
+                self._update_cursor()
+            event.accept()
+            return
+        super().keyReleaseEvent(event)
+
+    # ------------------------------------------------------------------
+    # Mouse interaction & hit-testing
+    # ------------------------------------------------------------------
+
+    def _update_cursor(self) -> None:
+        if self._is_panning:
+            self.viewport().setCursor(Qt.CursorShape.ClosedHandCursor)
+        elif self._space_pressed:
+            self.viewport().setCursor(Qt.CursorShape.OpenHandCursor)
+        elif self._active_tool in (
+            CanvasTool.PLACE_BLOCK,
+            CanvasTool.RECOLOR,
+            CanvasTool.DRAW_FREEFORM,
+            CanvasTool.EYEDROPPER,
+        ):
+            self.viewport().setCursor(Qt.CursorShape.CrossCursor)
+        else:
+            self.viewport().setCursor(Qt.CursorShape.PointingHandCursor)
+
+    def _clear_hover(self) -> None:
+        if self._hover_item is not None:
+            self._hover_item.setVisible(False)
+
+    def _recolor_item_at_scene_pos(
+        self,
+        scene_pos: QPointF,
+    ) -> (
+        PatchGraphicsItem
+        | BorderGraphicsItem
+        | FreeformPolygonGraphicsItem
+        | FloatingBlockPatchGraphicsItem
+        | FPPPieceGraphicsItem
+        | SashingGraphicsItem
+        | None
+    ):
+        items = self._scene.items(scene_pos)
+        fallback: (
+            PatchGraphicsItem
+            | BorderGraphicsItem
+            | FreeformPolygonGraphicsItem
+            | FloatingBlockPatchGraphicsItem
+            | FPPPieceGraphicsItem
+            | SashingGraphicsItem
+            | None
+        ) = None
+        for item in items:
+            if isinstance(
+                item,
+                (
+                    PatchGraphicsItem,
+                    BorderGraphicsItem,
+                    FreeformPolygonGraphicsItem,
+                    FloatingBlockPatchGraphicsItem,
+                    FPPPieceGraphicsItem,
+                    SashingGraphicsItem,
+                ),
+            ):
+                if item.layer_id == self._active_layer_id:
+                    return item
+                if fallback is None:
+                    fallback = item
+        return fallback
+
+    def _update_hover(self, scene_pos: QPointF) -> str:
+        x_in, y_in = self.scene_to_inches(scene_pos)
+        cell_key = (
+            self._active_geometry.cell_at_point(x_in, y_in)
+            if self._active_geometry is not None
+            else None
+        )
+
+        if self._hover_item is None:
+            return cell_key or ""
+
+        if self._active_tool in (CanvasTool.RECOLOR, CanvasTool.EYEDROPPER):
+            target_item = self._recolor_item_at_scene_pos(scene_pos)
+            if target_item is not None:
+                self._hover_item.setPolygon(target_item.polygon())
+                self._hover_item.setVisible(True)
+            elif (
+                self._active_tool == CanvasTool.RECOLOR
+                and self._is_active_fabric_grid()
+                and cell_key is not None
+                and self._active_geometry is not None
+            ):
+                poly_in = self._active_geometry.cell_polygon(cell_key)
+                self._hover_item.setPolygon(self._polygon_from_inches(poly_in))
+                self._hover_item.setVisible(True)
+            else:
+                self._hover_item.setVisible(False)
+        elif cell_key is not None and self._active_geometry is not None:
+            poly_in = self._active_geometry.cell_polygon(cell_key)
+            self._hover_item.setPolygon(self._polygon_from_inches(poly_in))
+            self._hover_item.setVisible(True)
+        else:
+            self._hover_item.setVisible(False)
+
+        return cell_key or ""
+
+    def mousePressEvent(self, event: QMouseEvent) -> None:
+        if event.button() == Qt.MouseButton.MiddleButton or (
+            self._space_pressed and event.button() == Qt.MouseButton.LeftButton
+        ):
+            self._is_panning = True
+            self._pan_start_pos = event.position().toPoint()
+            self._update_cursor()
+            event.accept()
+            return
+
+        if (
+            self._active_tool == CanvasTool.SELECT_CELLS
+            and event.button() == Qt.MouseButton.LeftButton
+            and not bool(event.modifiers() & Qt.KeyboardModifier.AltModifier)
+        ):
+            scene_pos = self.mapToScene(event.position().toPoint())
+            self._begin_select_press(scene_pos, event.modifiers())
+            event.accept()
+            return
+
+        if event.button() == Qt.MouseButton.LeftButton:
+            scene_pos = self.mapToScene(event.position().toPoint())
+            if self._should_start_paint_stroke(scene_pos, event.button(), event.modifiers()):
+                self._is_painting_cells = True
+                self._last_painted_cell = None
+                self._paint_stroke_any = False
+                x_in, y_in = self.scene_to_inches(scene_pos)
+                self._paint_cell_at(x_in, y_in)
+                event.accept()
+                return
+
+        if event.button() in (Qt.MouseButton.LeftButton, Qt.MouseButton.RightButton):
+            scene_pos = self.mapToScene(event.position().toPoint())
+            self._handle_canvas_click(scene_pos, event.button(), event.modifiers())
+            event.accept()
+            return
+
+        super().mousePressEvent(event)
+
+    def mouseMoveEvent(self, event: QMouseEvent) -> None:
+        if self._is_panning:
+            current_pos = event.position().toPoint()
+            delta = current_pos - self._pan_start_pos
+            self._pan_start_pos = current_pos
+            self.horizontalScrollBar().setValue(self.horizontalScrollBar().value() - delta.x())
+            self.verticalScrollBar().setValue(self.verticalScrollBar().value() - delta.y())
+            event.accept()
+            return
+
+        scene_pos = self.mapToScene(event.position().toPoint())
+        x_in, y_in = self.scene_to_inches(scene_pos)
+        if self._ff_drag_mode is not None:
+            self._update_freeform_drag(x_in, y_in, event.modifiers())
+            event.accept()
+            return
+        if self._is_painting_cells:
+            self._paint_cell_at(x_in, y_in)
+            cell_key = self._update_hover(scene_pos)
+            self.cursor_moved_in.emit(x_in, y_in, cell_key)
+            event.accept()
+            return
+        if self._is_selecting_cells and self._select_anchor_cell is not None:
+            if self._active_geometry is not None:
+                cell_key = self._active_geometry.cell_at_point(x_in, y_in)
+                if cell_key is not None:
+                    self.set_selected_cells(
+                        self._rect_cells_between(self._select_anchor_cell, cell_key)
+                    )
+        cell_key = self._update_hover(scene_pos)
+        self.cursor_moved_in.emit(x_in, y_in, cell_key)
+        super().mouseMoveEvent(event)
+
+    def mouseReleaseEvent(self, event: QMouseEvent) -> None:
+        if self._ff_drag_mode is not None and event.button() == Qt.MouseButton.LeftButton:
+            self._ff_drag_mode = None
+            self._clear_snap_guides()
+            self._update_cursor()
+            self.freeform_drag_finished.emit()
+            event.accept()
+            return
+        if self._is_painting_cells and event.button() == Qt.MouseButton.LeftButton:
+            self._is_painting_cells = False
+            self._last_painted_cell = None
+            if self._paint_stroke_any:
+                self._paint_stroke_any = False
+                self.paint_stroke_finished.emit()
+            event.accept()
+            return
+        if self._is_selecting_cells and event.button() == Qt.MouseButton.LeftButton:
+            self._is_selecting_cells = False
+            event.accept()
+            return
+        if self._is_panning and event.button() in (
+            Qt.MouseButton.MiddleButton,
+            Qt.MouseButton.LeftButton,
+        ):
+            self._is_panning = False
+            self._update_cursor()
+            event.accept()
+            return
+        super().mouseReleaseEvent(event)
+
+    def leaveEvent(self, event: object) -> None:
+        self._clear_hover()
+        super().leaveEvent(event)  # type: ignore[arg-type]
+
+    def mouseDoubleClickEvent(self, event: QMouseEvent) -> None:
+        if (
+            self._active_tool == CanvasTool.DRAW_FREEFORM
+            and self._polygon_draw_mode
+            and event.button() == Qt.MouseButton.LeftButton
+        ):
+            self.finish_draft_polygon()
+            event.accept()
+            return
+        super().mouseDoubleClickEvent(event)
+
+    def _sample_at_scene_pos(self, scene_pos: QPointF) -> tuple[str, str]:
+        """Resolve (fabric_key, block_key) underneath scene_pos for Eyedropper / Alt+Click."""
+        doc = self._document
+        if doc is None:
+            return ("", "")
+        target = self._recolor_item_at_scene_pos(scene_pos)
+        if isinstance(target, PatchGraphicsItem):
+            layer = doc.get_layer(target.layer_id)
+            if isinstance(layer, GridLayer) and target.cell_key in layer.cells:
+                fab = resolve_patch_fabric(doc, layer, target.cell_key, target.patch_index) or ""
+                blk = layer.cells[target.cell_key].block_key
+                return (fab, blk)
+        elif isinstance(target, BorderGraphicsItem):
+            layer = doc.get_layer(target.layer_id)
+            if isinstance(layer, BorderLayer):
+                spec = layer.border_spec
+                if target.color_slot is not None and spec.fill_mode == "pieced":
+                    fab = spec.pieced_slot_fabrics.get(target.color_slot, "")
+                    return (fab, spec.pieced_block_key or "")
+                if target.region_kind == "edge":
+                    return (spec.edge_fabrics.get(target.region_name, ""), "")
+                return (spec.cornerstone_fabrics.get(target.region_name, ""), "")
+        elif isinstance(target, FreeformPolygonGraphicsItem):
+            layer = doc.get_layer(target.layer_id)
+            if isinstance(layer, FreeformLayer):
+                poly = layer.get_polygon(target.item_id)
+                return (poly.fabric_id or "", "")
+        elif isinstance(target, FloatingBlockPatchGraphicsItem):
+            layer = doc.get_layer(target.layer_id)
+            if isinstance(layer, (FreeformLayer, GridLayer)):
+                fab = (
+                    resolve_floating_patch_fabric(
+                        doc, layer, target.item_id, target.patch_index
+                    )
+                    or ""
+                )
+                fb = (
+                    layer.get_block(target.item_id)
+                    if isinstance(layer, FreeformLayer)
+                    else layer.get_modular_block(target.item_id)
+                )
+                return (fab, fb.block_key)
+        elif isinstance(target, FPPPieceGraphicsItem):
+            layer = doc.get_layer(target.layer_id)
+            if isinstance(layer, FPPLayer):
+                sec = layer.get_section(target.section_id)
+                piece = sec.get_piece(target.piece_number)
+                return (piece.fabric_id or "", "")
+        elif isinstance(target, SashingGraphicsItem):
+            layer = doc.get_layer(target.layer_id)
+            if isinstance(layer, GridLayer):
+                spec = layer.grid_spec
+                if target.part == "cornerstone":
+                    return (spec.sashing_cornerstone_fabric_id or spec.sashing_fabric_id or "", "")
+                return (spec.sashing_fabric_id or "", "")
+        return ("", "")
+
+    def _handle_canvas_click(
+        self,
+        scene_pos: QPointF,
+        button: Qt.MouseButton,
+        modifiers: Qt.KeyboardModifiers,
+    ) -> None:
+        # Eyedropper tool or Alt+LeftClick quick-sample from any tool
+        if button == Qt.MouseButton.LeftButton and (
+            self._active_tool == CanvasTool.EYEDROPPER
+            or bool(modifiers & Qt.KeyboardModifier.AltModifier)
+        ):
+            fab_key, blk_key = self._sample_at_scene_pos(scene_pos)
+            if fab_key or blk_key:
+                self.eyedropper_sampled.emit(fab_key, blk_key)
+            return
+
+        x_in, y_in = self.scene_to_inches(scene_pos)
+
+        if self._active_tool == CanvasTool.DRAW_FREEFORM:
+            if self._polygon_draw_mode:
+                if button == Qt.MouseButton.LeftButton:
+                    if len(self._draft_polygon_pts) >= 3:
+                        first_x, first_y = self._draft_polygon_pts[0]
+                        if ((x_in - first_x) ** 2 + (y_in - first_y) ** 2) ** 0.5 <= 0.75:
+                            self.finish_draft_polygon()
+                            return
+                    self._draft_polygon_pts.append((x_in, y_in))
+                    self._rebuild_draft_polygon_preview()
+                elif button == Qt.MouseButton.RightButton:
+                    self.finish_draft_polygon()
+                return
+            self.canvas_point_clicked.emit(x_in, y_in, button, modifiers)
+            return
+
+        target_item = self._recolor_item_at_scene_pos(scene_pos)
+        if isinstance(target_item, PatchGraphicsItem):
+            self.patch_clicked.emit(
+                target_item.layer_id,
+                target_item.cell_key,
+                target_item.patch_index,
+                button,
+                modifiers,
+            )
+        elif isinstance(target_item, BorderGraphicsItem):
+            self.border_clicked.emit(
+                target_item.layer_id,
+                target_item.region_kind,
+                target_item.region_name,
+                target_item.color_slot,
+                button,
+                modifiers,
+            )
+        elif isinstance(target_item, FreeformPolygonGraphicsItem):
+            self.freeform_item_clicked.emit(
+                target_item.layer_id,
+                "polygon",
+                target_item.item_id,
+                None,
+                button,
+                modifiers,
+            )
+        elif isinstance(target_item, FloatingBlockPatchGraphicsItem):
+            self.freeform_item_clicked.emit(
+                target_item.layer_id,
+                "block",
+                target_item.item_id,
+                target_item.patch_index,
+                button,
+                modifiers,
+            )
+        elif isinstance(target_item, FPPPieceGraphicsItem):
+            self.fpp_piece_clicked.emit(
+                target_item.layer_id,
+                target_item.section_id,
+                target_item.piece_number,
+                button,
+                modifiers,
+            )
+        elif isinstance(target_item, SashingGraphicsItem):
+            self.sashing_clicked.emit(
+                target_item.layer_id,
+                target_item.part,
+                button,
+                modifiers,
+            )
+
+        if self._active_geometry is not None:
+            cell_key = self._active_geometry.cell_at_point(x_in, y_in)
+            if cell_key is not None:
+                self.cell_clicked.emit(cell_key, button, modifiers)
+        active_grid = self.active_grid_layer()
+        if (
+            self._active_tool == CanvasTool.PLACE_BLOCK
+            and active_grid is not None
+            and is_modular_grid(active_grid.grid_spec.grid_type)
+            and not isinstance(target_item, FloatingBlockPatchGraphicsItem)
+        ):
+            self.canvas_point_clicked.emit(x_in, y_in, button, modifiers)
+
+    def _begin_select_press(
+        self,
+        scene_pos: QPointF,
+        modifiers: Qt.KeyboardModifiers,
+    ) -> None:
+        x_in, y_in = self.scene_to_inches(scene_pos)
+
+        # 1. Check active freeform/modular/FPP selection handles first (scale / rotate)
+        handle = self._hit_freeform_handle(x_in, y_in)
+        if handle is not None:
+            info = self._get_selected_freeform_model()
+            if info is not None and not info[0].locked:
+                self._ff_drag_mode = "rotate" if handle == "rotate" else "scale"
+                self._ff_drag_start_in = (x_in, y_in)
+                self._ff_drag_orig = (info[3], info[4], info[5], info[6])
+                self._fpp_last_scale = 1.0
+                return
+
+        # 2. Check clicking directly on any freeform polygon, modular block, or FPP section
+        ff_item = self._freeform_item_at_scene_pos(scene_pos)
+        if ff_item is not None:
+            if isinstance(ff_item, FPPPieceGraphicsItem):
+                kind = "fpp_layer"
+                target_id = "__all__"
+            elif isinstance(ff_item, FreeformPolygonGraphicsItem):
+                kind = "polygon"
+                target_id = ff_item.item_id
+            else:
+                kind = "block"
+                target_id = ff_item.item_id
+            self.set_selected_cells([])
+            self.set_selected_freeform_item(ff_item.layer_id, kind, target_id)
+            info = self._get_selected_freeform_model()
+            if info is not None and not info[0].locked:
+                self._ff_drag_mode = "move"
+                self._ff_drag_start_in = (x_in, y_in)
+                self._ff_drag_orig = (info[3], info[4], info[5], info[6])
+                self._fpp_last_scale = 1.0
+            return
+
+        # 3. Otherwise clear freeform selection and select grid cells
+        self.clear_freeform_selection()
+        cell_key = (
+            self._active_geometry.cell_at_point(x_in, y_in)
+            if self._active_geometry is not None
+            else None
+        )
+        if cell_key is None:
+            self.set_selected_cells([])
+            self._select_anchor_cell = None
+        elif (
+            modifiers & Qt.KeyboardModifier.ShiftModifier
+            and self._select_anchor_cell is not None
+        ):
+            self.set_selected_cells(
+                self._rect_cells_between(self._select_anchor_cell, cell_key)
+            )
+        else:
+            self._select_anchor_cell = cell_key
+            self._is_selecting_cells = True
+            self.set_selected_cells([cell_key])
+
+    def _update_freeform_drag(
+        self,
+        x_in: float,
+        y_in: float,
+        modifiers: Qt.KeyboardModifiers,
+    ) -> None:
+        if self._selected_freeform is None or self._ff_drag_mode is None:
+            return
+        layer_id, kind, item_id = self._selected_freeform
+        orig_x, orig_y, orig_scale, orig_rot = self._ff_drag_orig
+        start_x, start_y = self._ff_drag_start_in
+
+        if self._ff_drag_mode == "move":
+            new_x = orig_x + (x_in - start_x)
+            new_y = orig_y + (y_in - start_y)
+            bypass_snap = bool(modifiers & Qt.KeyboardModifier.ControlModifier)
+            layer_obj = (
+                self._document.get_layer(layer_id) if self._document is not None else None
+            )
+            if isinstance(layer_obj, GridLayer) and is_modular_grid(layer_obj.grid_spec.grid_type):
+                try:
+                    fb = layer_obj.get_modular_block(item_id)
+                except KeyError:
+                    fb = None
+                if fb is not None:
+                    canvas_b = (
+                        RectBounds(0.0, 0.0, self._document.width_in, self._document.height_in)
+                        if self._document is not None
+                        else None
+                    )
+                    snapped_x, snapped_y, mod_guides = snap_modular_block_position(
+                        new_x,
+                        new_y,
+                        fb.width_in * fb.scale,
+                        fb.height_in * fb.scale,
+                        layer_obj.modular_blocks,
+                        bounds=canvas_b,
+                        snap_enabled=(layer_obj.grid_spec.snap_blocks_together and not bypass_snap),
+                        snap_increment_in=layer_obj.grid_spec.snap_increment_in,
+                        ignore_block_id=item_id,
+                    )
+                    new_x, new_y = snapped_x, snapped_y
+                    saved_guides = [(g.orientation, g.pos_in) for g in mod_guides]
+                else:
+                    saved_guides = []
+            elif not bypass_snap:
+                new_x, new_y = self._apply_alignment_snap(
+                    new_x, new_y, exclude_item_id=item_id
+                )
+                saved_guides = list(self._active_snap_guides)
+            else:
+                self._clear_snap_guides()
+                saved_guides = []
+            self.freeform_item_transformed.emit(
+                layer_id, kind, item_id, new_x, new_y, orig_scale, orig_rot
+            )
+            if saved_guides:
+                self._render_snap_guides(saved_guides)
+        elif self._ff_drag_mode == "scale":
+            start_dist = max(0.25, math.hypot(start_x - orig_x, start_y - orig_y))
+            cur_dist = max(0.1, math.hypot(x_in - orig_x, y_in - orig_y))
+            new_scale = max(0.1, min(10.0, orig_scale * (cur_dist / start_dist)))
+            emit_scale = new_scale
+            layer_obj = (
+                self._document.get_layer(layer_id) if self._document is not None else None
+            )
+            if isinstance(layer_obj, FPPLayer) and kind == "fpp_layer":
+                emit_scale = new_scale / max(0.05, self._fpp_last_scale)
+                self._fpp_last_scale = new_scale
+            elif (
+                isinstance(layer_obj, GridLayer)
+                and is_modular_grid(layer_obj.grid_spec.grid_type)
+                and layer_obj.grid_spec.snap_blocks_together
+                and not bool(modifiers & Qt.KeyboardModifier.ControlModifier)
+            ):
+                try:
+                    fb = layer_obj.get_modular_block(item_id)
+                    sw, _sh = snap_modular_block_size(
+                        fb.width_in * new_scale,
+                        fb.height_in * new_scale,
+                        snap_enabled=True,
+                        snap_increment_in=layer_obj.grid_spec.snap_increment_in,
+                    )
+                    emit_scale = max(0.1, sw / max(0.5, fb.width_in))
+                except KeyError:
+                    pass
+            self.freeform_item_transformed.emit(
+                layer_id, kind, item_id, orig_x, orig_y, emit_scale, orig_rot
+            )
+        elif self._ff_drag_mode == "rotate":
+            start_ang = math.degrees(math.atan2(start_y - orig_y, start_x - orig_x))
+            cur_ang = math.degrees(math.atan2(y_in - orig_y, x_in - orig_x))
+            new_rot = (orig_rot + (cur_ang - start_ang)) % 360.0
+            if modifiers & Qt.KeyboardModifier.ShiftModifier:
+                new_rot = (round(new_rot / 15.0) * 15.0) % 360.0
+            self.freeform_item_transformed.emit(
+                layer_id, kind, item_id, orig_x, orig_y, orig_scale, new_rot
+            )
+
+    def paint_drag_inch_points(self, points: list[Point]) -> None:
+        """Programmatic press-drag-release helper for fabric paint strokes in tests."""
+        if not points or not self._is_active_fabric_grid():
+            return
+        first_scene = self.inches_to_scene(*points[0])
+        if not self._should_start_paint_stroke(
+            first_scene, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier
+        ):
+            return
+        self._is_painting_cells = True
+        self._last_painted_cell = None
+        self._paint_stroke_any = False
+        for x_in, y_in in points:
+            self._paint_cell_at(x_in, y_in)
+        self._is_painting_cells = False
+        self._last_painted_cell = None
+        if self._paint_stroke_any:
+            self._paint_stroke_any = False
+            self.paint_stroke_finished.emit()
+
+    def drag_inch_points(
+        self,
+        start_in: Point,
+        end_in: Point,
+        *,
+        modifiers: Qt.KeyboardModifiers = Qt.KeyboardModifier.NoModifier,
+    ) -> None:
+        """Programmatic press-drag-release helper in quilt inches for deterministic testing."""
+        self._begin_select_press(self.inches_to_scene(*start_in), modifiers)
+        if self._ff_drag_mode is not None:
+            self._update_freeform_drag(end_in[0], end_in[1], modifiers)
+            self._ff_drag_mode = None
+            self.freeform_drag_finished.emit()
+
+    def click_inch_point(
+        self,
+        x_in: float,
+        y_in: float,
+        *,
+        button: Qt.MouseButton = Qt.MouseButton.LeftButton,
+        modifiers: Qt.KeyboardModifiers = Qt.KeyboardModifier.NoModifier,
+    ) -> None:
+        """Programmatic click helper in quilt inches for clean deterministic testing."""
+        scene_pos = self.inches_to_scene(x_in, y_in)
+        if (
+            self._active_tool == CanvasTool.SELECT_CELLS
+            and button == Qt.MouseButton.LeftButton
+            and not bool(modifiers & Qt.KeyboardModifier.AltModifier)
+        ):
+            self._begin_select_press(scene_pos, modifiers)
+            self._ff_drag_mode = None
+            self._is_selecting_cells = False
+            return
+        self._handle_canvas_click(scene_pos, button, modifiers)

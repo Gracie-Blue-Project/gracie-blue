@@ -1,0 +1,1597 @@
+{
+  "schema_version": 1,
+  "quilt": {
+    "name": "Alpine Starburst Medallion (Modular + FPP)",
+    "display_units": "in",
+    "width_in": 54.0,
+    "height_in": 54.0,
+    "seam_allowance_in": 0.25
+  },
+  "fabrics": {
+    "fab_1": {
+      "source_library_id": 55,
+      "name": "AGF Pure Snow",
+      "color_hex": "#FAF9F6",
+      "image_path": null,
+      "swatch_scale_in": 4.0,
+      "width_in": 42.0,
+      "manufacturer": "Art Gallery"
+    },
+    "fab_2": {
+      "source_library_id": 43,
+      "name": "Kona Navy",
+      "color_hex": "#1B2A49",
+      "image_path": null,
+      "swatch_scale_in": 4.0,
+      "width_in": 42.0,
+      "manufacturer": "Robert Kaufman"
+    },
+    "fab_3": {
+      "source_library_id": 36,
+      "name": "Kona Pine",
+      "color_hex": "#1F4437",
+      "image_path": null,
+      "swatch_scale_in": 4.0,
+      "width_in": 42.0,
+      "manufacturer": "Robert Kaufman"
+    },
+    "fab_4": {
+      "source_library_id": 59,
+      "name": "AGF Pine Lullaby",
+      "color_hex": "#3B5E53",
+      "image_path": null,
+      "swatch_scale_in": 4.0,
+      "width_in": 42.0,
+      "manufacturer": "Art Gallery"
+    },
+    "fab_5": {
+      "source_library_id": 40,
+      "name": "Kona Sky",
+      "color_hex": "#9CC5E3",
+      "image_path": null,
+      "swatch_scale_in": 4.0,
+      "width_in": 42.0,
+      "manufacturer": "Robert Kaufman"
+    },
+    "fab_6": {
+      "source_library_id": 58,
+      "name": "AGF Honey",
+      "color_hex": "#DDA64B",
+      "image_path": null,
+      "swatch_scale_in": 4.0,
+      "width_in": 42.0,
+      "manufacturer": "Art Gallery"
+    }
+  },
+  "blocks": {
+    "blk_1": {
+      "source_library_id": 10,
+      "name": "Sawtooth Star",
+      "geometry_family": "square",
+      "grid_cols": 4,
+      "grid_rows": 4,
+      "patches": [
+        {
+          "patch_index": 0,
+          "shape_type": "polygon",
+          "points": [
+            [
+              0.25,
+              0.25
+            ],
+            [
+              0.25,
+              0.0
+            ],
+            [
+              0.5,
+              0.0
+            ]
+          ],
+          "color_slot": 1
+        },
+        {
+          "patch_index": 1,
+          "shape_type": "polygon",
+          "points": [
+            [
+              0.75,
+              0.25
+            ],
+            [
+              0.5,
+              0.0
+            ],
+            [
+              0.75,
+              0.0
+            ]
+          ],
+          "color_slot": 1
+        },
+        {
+          "patch_index": 2,
+          "shape_type": "polygon",
+          "points": [
+            [
+              0.25,
+              0.25
+            ],
+            [
+              0.0,
+              0.25
+            ],
+            [
+              0.0,
+              0.0
+            ],
+            [
+              0.25,
+              0.0
+            ]
+          ],
+          "color_slot": 1
+        },
+        {
+          "patch_index": 3,
+          "shape_type": "polygon",
+          "points": [
+            [
+              0.75,
+              0.25
+            ],
+            [
+              0.75,
+              0.0
+            ],
+            [
+              1.0,
+              0.0
+            ],
+            [
+              1.0,
+              0.25
+            ]
+          ],
+          "color_slot": 1
+        },
+        {
+          "patch_index": 4,
+          "shape_type": "polygon",
+          "points": [
+            [
+              0.75,
+              0.25
+            ],
+            [
+              0.25,
+              0.25
+            ],
+            [
+              0.5,
+              0.0
+            ]
+          ],
+          "color_slot": 2
+        },
+        {
+          "patch_index": 5,
+          "shape_type": "polygon",
+          "points": [
+            [
+              0.0,
+              0.5
+            ],
+            [
+              0.0,
+              0.25
+            ],
+            [
+              0.25,
+              0.25
+            ]
+          ],
+          "color_slot": 1
+        },
+        {
+          "patch_index": 6,
+          "shape_type": "polygon",
+          "points": [
+            [
+              1.0,
+              0.5
+            ],
+            [
+              0.75,
+              0.25
+            ],
+            [
+              1.0,
+              0.25
+            ]
+          ],
+          "color_slot": 1
+        },
+        {
+          "patch_index": 7,
+          "shape_type": "polygon",
+          "points": [
+            [
+              0.0,
+              0.5
+            ],
+            [
+              0.25,
+              0.25
+            ],
+            [
+              0.25,
+              0.75
+            ]
+          ],
+          "color_slot": 2
+        },
+        {
+          "patch_index": 8,
+          "shape_type": "polygon",
+          "points": [
+            [
+              0.75,
+              0.25
+            ],
+            [
+              0.75,
+              0.75
+            ],
+            [
+              0.25,
+              0.75
+            ],
+            [
+              0.25,
+              0.25
+            ]
+          ],
+          "color_slot": 3
+        },
+        {
+          "patch_index": 9,
+          "shape_type": "polygon",
+          "points": [
+            [
+              1.0,
+              0.5
+            ],
+            [
+              0.75,
+              0.75
+            ],
+            [
+              0.75,
+              0.25
+            ]
+          ],
+          "color_slot": 2
+        },
+        {
+          "patch_index": 10,
+          "shape_type": "polygon",
+          "points": [
+            [
+              0.0,
+              0.75
+            ],
+            [
+              0.0,
+              0.5
+            ],
+            [
+              0.25,
+              0.75
+            ]
+          ],
+          "color_slot": 1
+        },
+        {
+          "patch_index": 11,
+          "shape_type": "polygon",
+          "points": [
+            [
+              1.0,
+              0.5
+            ],
+            [
+              1.0,
+              0.75
+            ],
+            [
+              0.75,
+              0.75
+            ]
+          ],
+          "color_slot": 1
+        },
+        {
+          "patch_index": 12,
+          "shape_type": "polygon",
+          "points": [
+            [
+              0.25,
+              0.75
+            ],
+            [
+              0.75,
+              0.75
+            ],
+            [
+              0.5,
+              1.0
+            ]
+          ],
+          "color_slot": 2
+        },
+        {
+          "patch_index": 13,
+          "shape_type": "polygon",
+          "points": [
+            [
+              0.0,
+              1.0
+            ],
+            [
+              0.0,
+              0.75
+            ],
+            [
+              0.25,
+              0.75
+            ],
+            [
+              0.25,
+              1.0
+            ]
+          ],
+          "color_slot": 1
+        },
+        {
+          "patch_index": 14,
+          "shape_type": "polygon",
+          "points": [
+            [
+              1.0,
+              1.0
+            ],
+            [
+              0.75,
+              1.0
+            ],
+            [
+              0.75,
+              0.75
+            ],
+            [
+              1.0,
+              0.75
+            ]
+          ],
+          "color_slot": 1
+        },
+        {
+          "patch_index": 15,
+          "shape_type": "polygon",
+          "points": [
+            [
+              0.25,
+              1.0
+            ],
+            [
+              0.25,
+              0.75
+            ],
+            [
+              0.5,
+              1.0
+            ]
+          ],
+          "color_slot": 1
+        },
+        {
+          "patch_index": 16,
+          "shape_type": "polygon",
+          "points": [
+            [
+              0.75,
+              1.0
+            ],
+            [
+              0.5,
+              1.0
+            ],
+            [
+              0.75,
+              0.75
+            ]
+          ],
+          "color_slot": 1
+        }
+      ]
+    },
+    "blk_2": {
+      "source_library_id": 8,
+      "name": "Flying Geese",
+      "geometry_family": "square",
+      "grid_cols": 1,
+      "grid_rows": 1,
+      "patches": [
+        {
+          "patch_index": 0,
+          "shape_type": "polygon",
+          "points": [
+            [
+              0.0,
+              0.0
+            ],
+            [
+              0.5,
+              0.0
+            ],
+            [
+              0.0,
+              1.0
+            ]
+          ],
+          "color_slot": 1
+        },
+        {
+          "patch_index": 1,
+          "shape_type": "polygon",
+          "points": [
+            [
+              0.5,
+              0.0
+            ],
+            [
+              1.0,
+              0.0
+            ],
+            [
+              1.0,
+              1.0
+            ]
+          ],
+          "color_slot": 1
+        },
+        {
+          "patch_index": 2,
+          "shape_type": "polygon",
+          "points": [
+            [
+              0.5,
+              0.0
+            ],
+            [
+              1.0,
+              1.0
+            ],
+            [
+              0.0,
+              1.0
+            ]
+          ],
+          "color_slot": 2
+        }
+      ]
+    },
+    "blk_3": {
+      "source_library_id": 9,
+      "name": "Pinwheel",
+      "geometry_family": "square",
+      "grid_cols": 2,
+      "grid_rows": 2,
+      "patches": [
+        {
+          "patch_index": 0,
+          "shape_type": "polygon",
+          "points": [
+            [
+              0.0,
+              0.0
+            ],
+            [
+              0.5,
+              0.0
+            ],
+            [
+              0.0,
+              0.5
+            ]
+          ],
+          "color_slot": 2
+        },
+        {
+          "patch_index": 1,
+          "shape_type": "polygon",
+          "points": [
+            [
+              0.5,
+              0.0
+            ],
+            [
+              1.0,
+              0.0
+            ],
+            [
+              1.0,
+              0.5
+            ]
+          ],
+          "color_slot": 2
+        },
+        {
+          "patch_index": 2,
+          "shape_type": "polygon",
+          "points": [
+            [
+              0.5,
+              0.0
+            ],
+            [
+              0.5,
+              0.5
+            ],
+            [
+              0.0,
+              0.5
+            ]
+          ],
+          "color_slot": 1
+        },
+        {
+          "patch_index": 3,
+          "shape_type": "polygon",
+          "points": [
+            [
+              0.5,
+              0.0
+            ],
+            [
+              1.0,
+              0.5
+            ],
+            [
+              0.5,
+              0.5
+            ]
+          ],
+          "color_slot": 1
+        },
+        {
+          "patch_index": 4,
+          "shape_type": "polygon",
+          "points": [
+            [
+              0.0,
+              0.5
+            ],
+            [
+              0.5,
+              0.5
+            ],
+            [
+              0.5,
+              1.0
+            ]
+          ],
+          "color_slot": 1
+        },
+        {
+          "patch_index": 5,
+          "shape_type": "polygon",
+          "points": [
+            [
+              1.0,
+              0.5
+            ],
+            [
+              0.5,
+              1.0
+            ],
+            [
+              0.5,
+              0.5
+            ]
+          ],
+          "color_slot": 1
+        },
+        {
+          "patch_index": 6,
+          "shape_type": "polygon",
+          "points": [
+            [
+              0.0,
+              0.5
+            ],
+            [
+              0.5,
+              1.0
+            ],
+            [
+              0.0,
+              1.0
+            ]
+          ],
+          "color_slot": 2
+        },
+        {
+          "patch_index": 7,
+          "shape_type": "polygon",
+          "points": [
+            [
+              1.0,
+              0.5
+            ],
+            [
+              1.0,
+              1.0
+            ],
+            [
+              0.5,
+              1.0
+            ]
+          ],
+          "color_slot": 2
+        }
+      ]
+    }
+  },
+  "layers": [
+    {
+      "id": "layer_modular",
+      "name": "Modular Medallion Frame",
+      "type": "grid",
+      "visible": true,
+      "locked": false,
+      "opacity": 1.0,
+      "grid_spec": {
+        "grid_type": "modular",
+        "cols": 8,
+        "rows": 8,
+        "cell_width_in": 6.0,
+        "cell_height_in": 6.0,
+        "origin_x_in": 3.0,
+        "origin_y_in": 3.0,
+        "clip_width_in": 48.0,
+        "clip_height_in": 48.0,
+        "snap_increment_in": 2.0
+      },
+      "cells": {},
+      "modular_blocks": [
+        {
+          "id": "corner_star_1",
+          "name": "corner_star_1",
+          "block_key": "blk_1",
+          "x_in": 9.0,
+          "y_in": 9.0,
+          "width_in": 12.0,
+          "height_in": 12.0,
+          "scale": 1.0,
+          "rotation_deg": 0.0,
+          "flip_h": false,
+          "flip_v": false,
+          "slot_fabrics": {
+            "1": "fab_3",
+            "2": "fab_1",
+            "3": "fab_6"
+          },
+          "patch_overrides": {}
+        },
+        {
+          "id": "corner_star_2",
+          "name": "corner_star_2",
+          "block_key": "blk_1",
+          "x_in": 45.0,
+          "y_in": 9.0,
+          "width_in": 12.0,
+          "height_in": 12.0,
+          "scale": 1.0,
+          "rotation_deg": 0.0,
+          "flip_h": false,
+          "flip_v": false,
+          "slot_fabrics": {
+            "1": "fab_3",
+            "2": "fab_1",
+            "3": "fab_6"
+          },
+          "patch_overrides": {}
+        },
+        {
+          "id": "corner_star_3",
+          "name": "corner_star_3",
+          "block_key": "blk_1",
+          "x_in": 9.0,
+          "y_in": 45.0,
+          "width_in": 12.0,
+          "height_in": 12.0,
+          "scale": 1.0,
+          "rotation_deg": 0.0,
+          "flip_h": false,
+          "flip_v": false,
+          "slot_fabrics": {
+            "1": "fab_3",
+            "2": "fab_1",
+            "3": "fab_6"
+          },
+          "patch_overrides": {}
+        },
+        {
+          "id": "corner_star_4",
+          "name": "corner_star_4",
+          "block_key": "blk_1",
+          "x_in": 45.0,
+          "y_in": 45.0,
+          "width_in": 12.0,
+          "height_in": 12.0,
+          "scale": 1.0,
+          "rotation_deg": 0.0,
+          "flip_h": false,
+          "flip_v": false,
+          "slot_fabrics": {
+            "1": "fab_3",
+            "2": "fab_1",
+            "3": "fab_6"
+          },
+          "patch_overrides": {}
+        },
+        {
+          "id": "pw_t1",
+          "name": "pw_t1",
+          "block_key": "blk_3",
+          "x_in": 18.0,
+          "y_in": 6.0,
+          "width_in": 6.0,
+          "height_in": 6.0,
+          "scale": 1.0,
+          "rotation_deg": 0.0,
+          "flip_h": false,
+          "flip_v": false,
+          "slot_fabrics": {
+            "1": "fab_5",
+            "2": "fab_1"
+          },
+          "patch_overrides": {}
+        },
+        {
+          "id": "pw_t2",
+          "name": "pw_t2",
+          "block_key": "blk_3",
+          "x_in": 24.0,
+          "y_in": 6.0,
+          "width_in": 6.0,
+          "height_in": 6.0,
+          "scale": 1.0,
+          "rotation_deg": 0.0,
+          "flip_h": false,
+          "flip_v": false,
+          "slot_fabrics": {
+            "1": "fab_2",
+            "2": "fab_1"
+          },
+          "patch_overrides": {}
+        },
+        {
+          "id": "pw_t3",
+          "name": "pw_t3",
+          "block_key": "blk_3",
+          "x_in": 30.0,
+          "y_in": 6.0,
+          "width_in": 6.0,
+          "height_in": 6.0,
+          "scale": 1.0,
+          "rotation_deg": 0.0,
+          "flip_h": false,
+          "flip_v": false,
+          "slot_fabrics": {
+            "1": "fab_2",
+            "2": "fab_1"
+          },
+          "patch_overrides": {}
+        },
+        {
+          "id": "pw_t4",
+          "name": "pw_t4",
+          "block_key": "blk_3",
+          "x_in": 36.0,
+          "y_in": 6.0,
+          "width_in": 6.0,
+          "height_in": 6.0,
+          "scale": 1.0,
+          "rotation_deg": 0.0,
+          "flip_h": false,
+          "flip_v": false,
+          "slot_fabrics": {
+            "1": "fab_5",
+            "2": "fab_1"
+          },
+          "patch_overrides": {}
+        },
+        {
+          "id": "fg_t1",
+          "name": "fg_t1",
+          "block_key": "blk_2",
+          "x_in": 21.0,
+          "y_in": 12.0,
+          "width_in": 12.0,
+          "height_in": 6.0,
+          "scale": 1.0,
+          "rotation_deg": 180.0,
+          "flip_h": false,
+          "flip_v": false,
+          "slot_fabrics": {
+            "1": "fab_4",
+            "2": "fab_1"
+          },
+          "patch_overrides": {}
+        },
+        {
+          "id": "fg_t2",
+          "name": "fg_t2",
+          "block_key": "blk_2",
+          "x_in": 33.0,
+          "y_in": 12.0,
+          "width_in": 12.0,
+          "height_in": 6.0,
+          "scale": 1.0,
+          "rotation_deg": 180.0,
+          "flip_h": false,
+          "flip_v": false,
+          "slot_fabrics": {
+            "1": "fab_4",
+            "2": "fab_1"
+          },
+          "patch_overrides": {}
+        },
+        {
+          "id": "fg_b1",
+          "name": "fg_b1",
+          "block_key": "blk_2",
+          "x_in": 21.0,
+          "y_in": 42.0,
+          "width_in": 12.0,
+          "height_in": 6.0,
+          "scale": 1.0,
+          "rotation_deg": 0.0,
+          "flip_h": false,
+          "flip_v": false,
+          "slot_fabrics": {
+            "1": "fab_4",
+            "2": "fab_1"
+          },
+          "patch_overrides": {}
+        },
+        {
+          "id": "fg_b2",
+          "name": "fg_b2",
+          "block_key": "blk_2",
+          "x_in": 33.0,
+          "y_in": 42.0,
+          "width_in": 12.0,
+          "height_in": 6.0,
+          "scale": 1.0,
+          "rotation_deg": 0.0,
+          "flip_h": false,
+          "flip_v": false,
+          "slot_fabrics": {
+            "1": "fab_4",
+            "2": "fab_1"
+          },
+          "patch_overrides": {}
+        },
+        {
+          "id": "pw_b1",
+          "name": "pw_b1",
+          "block_key": "blk_3",
+          "x_in": 18.0,
+          "y_in": 48.0,
+          "width_in": 6.0,
+          "height_in": 6.0,
+          "scale": 1.0,
+          "rotation_deg": 0.0,
+          "flip_h": false,
+          "flip_v": false,
+          "slot_fabrics": {
+            "1": "fab_5",
+            "2": "fab_1"
+          },
+          "patch_overrides": {}
+        },
+        {
+          "id": "pw_b2",
+          "name": "pw_b2",
+          "block_key": "blk_3",
+          "x_in": 24.0,
+          "y_in": 48.0,
+          "width_in": 6.0,
+          "height_in": 6.0,
+          "scale": 1.0,
+          "rotation_deg": 0.0,
+          "flip_h": false,
+          "flip_v": false,
+          "slot_fabrics": {
+            "1": "fab_2",
+            "2": "fab_1"
+          },
+          "patch_overrides": {}
+        },
+        {
+          "id": "pw_b3",
+          "name": "pw_b3",
+          "block_key": "blk_3",
+          "x_in": 30.0,
+          "y_in": 48.0,
+          "width_in": 6.0,
+          "height_in": 6.0,
+          "scale": 1.0,
+          "rotation_deg": 0.0,
+          "flip_h": false,
+          "flip_v": false,
+          "slot_fabrics": {
+            "1": "fab_2",
+            "2": "fab_1"
+          },
+          "patch_overrides": {}
+        },
+        {
+          "id": "pw_b4",
+          "name": "pw_b4",
+          "block_key": "blk_3",
+          "x_in": 36.0,
+          "y_in": 48.0,
+          "width_in": 6.0,
+          "height_in": 6.0,
+          "scale": 1.0,
+          "rotation_deg": 0.0,
+          "flip_h": false,
+          "flip_v": false,
+          "slot_fabrics": {
+            "1": "fab_5",
+            "2": "fab_1"
+          },
+          "patch_overrides": {}
+        },
+        {
+          "id": "pw_l1",
+          "name": "pw_l1",
+          "block_key": "blk_3",
+          "x_in": 6.0,
+          "y_in": 18.0,
+          "width_in": 6.0,
+          "height_in": 6.0,
+          "scale": 1.0,
+          "rotation_deg": 0.0,
+          "flip_h": false,
+          "flip_v": false,
+          "slot_fabrics": {
+            "1": "fab_5",
+            "2": "fab_1"
+          },
+          "patch_overrides": {}
+        },
+        {
+          "id": "pw_l2",
+          "name": "pw_l2",
+          "block_key": "blk_3",
+          "x_in": 6.0,
+          "y_in": 24.0,
+          "width_in": 6.0,
+          "height_in": 6.0,
+          "scale": 1.0,
+          "rotation_deg": 0.0,
+          "flip_h": false,
+          "flip_v": false,
+          "slot_fabrics": {
+            "1": "fab_2",
+            "2": "fab_1"
+          },
+          "patch_overrides": {}
+        },
+        {
+          "id": "pw_l3",
+          "name": "pw_l3",
+          "block_key": "blk_3",
+          "x_in": 6.0,
+          "y_in": 30.0,
+          "width_in": 6.0,
+          "height_in": 6.0,
+          "scale": 1.0,
+          "rotation_deg": 0.0,
+          "flip_h": false,
+          "flip_v": false,
+          "slot_fabrics": {
+            "1": "fab_2",
+            "2": "fab_1"
+          },
+          "patch_overrides": {}
+        },
+        {
+          "id": "pw_l4",
+          "name": "pw_l4",
+          "block_key": "blk_3",
+          "x_in": 6.0,
+          "y_in": 36.0,
+          "width_in": 6.0,
+          "height_in": 6.0,
+          "scale": 1.0,
+          "rotation_deg": 0.0,
+          "flip_h": false,
+          "flip_v": false,
+          "slot_fabrics": {
+            "1": "fab_5",
+            "2": "fab_1"
+          },
+          "patch_overrides": {}
+        },
+        {
+          "id": "fg_l1",
+          "name": "fg_l1",
+          "block_key": "blk_2",
+          "x_in": 12.0,
+          "y_in": 21.0,
+          "width_in": 12.0,
+          "height_in": 6.0,
+          "scale": 1.0,
+          "rotation_deg": 90.0,
+          "flip_h": false,
+          "flip_v": false,
+          "slot_fabrics": {
+            "1": "fab_4",
+            "2": "fab_1"
+          },
+          "patch_overrides": {}
+        },
+        {
+          "id": "fg_l2",
+          "name": "fg_l2",
+          "block_key": "blk_2",
+          "x_in": 12.0,
+          "y_in": 33.0,
+          "width_in": 12.0,
+          "height_in": 6.0,
+          "scale": 1.0,
+          "rotation_deg": 90.0,
+          "flip_h": false,
+          "flip_v": false,
+          "slot_fabrics": {
+            "1": "fab_4",
+            "2": "fab_1"
+          },
+          "patch_overrides": {}
+        },
+        {
+          "id": "fg_r1",
+          "name": "fg_r1",
+          "block_key": "blk_2",
+          "x_in": 42.0,
+          "y_in": 21.0,
+          "width_in": 12.0,
+          "height_in": 6.0,
+          "scale": 1.0,
+          "rotation_deg": 270.0,
+          "flip_h": false,
+          "flip_v": false,
+          "slot_fabrics": {
+            "1": "fab_4",
+            "2": "fab_1"
+          },
+          "patch_overrides": {}
+        },
+        {
+          "id": "fg_r2",
+          "name": "fg_r2",
+          "block_key": "blk_2",
+          "x_in": 42.0,
+          "y_in": 33.0,
+          "width_in": 12.0,
+          "height_in": 6.0,
+          "scale": 1.0,
+          "rotation_deg": 270.0,
+          "flip_h": false,
+          "flip_v": false,
+          "slot_fabrics": {
+            "1": "fab_4",
+            "2": "fab_1"
+          },
+          "patch_overrides": {}
+        },
+        {
+          "id": "pw_r1",
+          "name": "pw_r1",
+          "block_key": "blk_3",
+          "x_in": 48.0,
+          "y_in": 18.0,
+          "width_in": 6.0,
+          "height_in": 6.0,
+          "scale": 1.0,
+          "rotation_deg": 0.0,
+          "flip_h": false,
+          "flip_v": false,
+          "slot_fabrics": {
+            "1": "fab_5",
+            "2": "fab_1"
+          },
+          "patch_overrides": {}
+        },
+        {
+          "id": "pw_r2",
+          "name": "pw_r2",
+          "block_key": "blk_3",
+          "x_in": 48.0,
+          "y_in": 24.0,
+          "width_in": 6.0,
+          "height_in": 6.0,
+          "scale": 1.0,
+          "rotation_deg": 0.0,
+          "flip_h": false,
+          "flip_v": false,
+          "slot_fabrics": {
+            "1": "fab_2",
+            "2": "fab_1"
+          },
+          "patch_overrides": {}
+        },
+        {
+          "id": "pw_r3",
+          "name": "pw_r3",
+          "block_key": "blk_3",
+          "x_in": 48.0,
+          "y_in": 30.0,
+          "width_in": 6.0,
+          "height_in": 6.0,
+          "scale": 1.0,
+          "rotation_deg": 0.0,
+          "flip_h": false,
+          "flip_v": false,
+          "slot_fabrics": {
+            "1": "fab_2",
+            "2": "fab_1"
+          },
+          "patch_overrides": {}
+        },
+        {
+          "id": "pw_r4",
+          "name": "pw_r4",
+          "block_key": "blk_3",
+          "x_in": 48.0,
+          "y_in": 36.0,
+          "width_in": 6.0,
+          "height_in": 6.0,
+          "scale": 1.0,
+          "rotation_deg": 0.0,
+          "flip_h": false,
+          "flip_v": false,
+          "slot_fabrics": {
+            "1": "fab_5",
+            "2": "fab_1"
+          },
+          "patch_overrides": {}
+        }
+      ]
+    },
+    {
+      "id": "layer_fpp_center",
+      "name": "Compass Starburst Center (FPP)",
+      "type": "fpp",
+      "visible": true,
+      "locked": false,
+      "opacity": 1.0,
+      "show_numbers": false,
+      "sections": [
+        {
+          "id": "sec_a",
+          "label": "A",
+          "x_in": 15.0,
+          "y_in": 15.0,
+          "width_in": 24.0,
+          "height_in": 24.0,
+          "rotation_deg": 0.0,
+          "pieces": [
+            {
+              "piece_number": 1,
+              "points": [
+                [
+                  0.5,
+                  0.5
+                ],
+                [
+                  0.0,
+                  0.5
+                ],
+                [
+                  0.0,
+                  0.25
+                ]
+              ],
+              "color_slot": 1,
+              "fabric_id": "fab_2",
+              "label": ""
+            },
+            {
+              "piece_number": 2,
+              "points": [
+                [
+                  0.5,
+                  0.5
+                ],
+                [
+                  0.0,
+                  0.25
+                ],
+                [
+                  0.0,
+                  0.0
+                ]
+              ],
+              "color_slot": 2,
+              "fabric_id": "fab_1",
+              "label": ""
+            },
+            {
+              "piece_number": 3,
+              "points": [
+                [
+                  0.5,
+                  0.5
+                ],
+                [
+                  0.0,
+                  0.0
+                ],
+                [
+                  0.25,
+                  0.0
+                ]
+              ],
+              "color_slot": 3,
+              "fabric_id": "fab_6",
+              "label": ""
+            },
+            {
+              "piece_number": 4,
+              "points": [
+                [
+                  0.5,
+                  0.5
+                ],
+                [
+                  0.25,
+                  0.0
+                ],
+                [
+                  0.5,
+                  0.0
+                ]
+              ],
+              "color_slot": 2,
+              "fabric_id": "fab_1",
+              "label": ""
+            }
+          ]
+        },
+        {
+          "id": "sec_b",
+          "label": "B",
+          "x_in": 15.0,
+          "y_in": 15.0,
+          "width_in": 24.0,
+          "height_in": 24.0,
+          "rotation_deg": 0.0,
+          "pieces": [
+            {
+              "piece_number": 1,
+              "points": [
+                [
+                  0.5,
+                  0.5
+                ],
+                [
+                  1.0,
+                  0.5
+                ],
+                [
+                  1.0,
+                  0.25
+                ]
+              ],
+              "color_slot": 1,
+              "fabric_id": "fab_2",
+              "label": ""
+            },
+            {
+              "piece_number": 2,
+              "points": [
+                [
+                  0.5,
+                  0.5
+                ],
+                [
+                  1.0,
+                  0.25
+                ],
+                [
+                  1.0,
+                  0.0
+                ]
+              ],
+              "color_slot": 2,
+              "fabric_id": "fab_1",
+              "label": ""
+            },
+            {
+              "piece_number": 3,
+              "points": [
+                [
+                  0.5,
+                  0.5
+                ],
+                [
+                  1.0,
+                  0.0
+                ],
+                [
+                  0.75,
+                  0.0
+                ]
+              ],
+              "color_slot": 3,
+              "fabric_id": "fab_6",
+              "label": ""
+            },
+            {
+              "piece_number": 4,
+              "points": [
+                [
+                  0.5,
+                  0.5
+                ],
+                [
+                  0.75,
+                  0.0
+                ],
+                [
+                  0.5,
+                  0.0
+                ]
+              ],
+              "color_slot": 2,
+              "fabric_id": "fab_1",
+              "label": ""
+            }
+          ]
+        },
+        {
+          "id": "sec_c",
+          "label": "C",
+          "x_in": 15.0,
+          "y_in": 15.0,
+          "width_in": 24.0,
+          "height_in": 24.0,
+          "rotation_deg": 0.0,
+          "pieces": [
+            {
+              "piece_number": 1,
+              "points": [
+                [
+                  0.5,
+                  0.5
+                ],
+                [
+                  0.0,
+                  0.5
+                ],
+                [
+                  0.0,
+                  0.75
+                ]
+              ],
+              "color_slot": 1,
+              "fabric_id": "fab_2",
+              "label": ""
+            },
+            {
+              "piece_number": 2,
+              "points": [
+                [
+                  0.5,
+                  0.5
+                ],
+                [
+                  0.0,
+                  0.75
+                ],
+                [
+                  0.0,
+                  1.0
+                ]
+              ],
+              "color_slot": 2,
+              "fabric_id": "fab_1",
+              "label": ""
+            },
+            {
+              "piece_number": 3,
+              "points": [
+                [
+                  0.5,
+                  0.5
+                ],
+                [
+                  0.0,
+                  1.0
+                ],
+                [
+                  0.25,
+                  1.0
+                ]
+              ],
+              "color_slot": 3,
+              "fabric_id": "fab_6",
+              "label": ""
+            },
+            {
+              "piece_number": 4,
+              "points": [
+                [
+                  0.5,
+                  0.5
+                ],
+                [
+                  0.25,
+                  1.0
+                ],
+                [
+                  0.5,
+                  1.0
+                ]
+              ],
+              "color_slot": 2,
+              "fabric_id": "fab_1",
+              "label": ""
+            }
+          ]
+        },
+        {
+          "id": "sec_d",
+          "label": "D",
+          "x_in": 15.0,
+          "y_in": 15.0,
+          "width_in": 24.0,
+          "height_in": 24.0,
+          "rotation_deg": 0.0,
+          "pieces": [
+            {
+              "piece_number": 1,
+              "points": [
+                [
+                  0.5,
+                  0.5
+                ],
+                [
+                  1.0,
+                  0.5
+                ],
+                [
+                  1.0,
+                  0.75
+                ]
+              ],
+              "color_slot": 1,
+              "fabric_id": "fab_2",
+              "label": ""
+            },
+            {
+              "piece_number": 2,
+              "points": [
+                [
+                  0.5,
+                  0.5
+                ],
+                [
+                  1.0,
+                  0.75
+                ],
+                [
+                  1.0,
+                  1.0
+                ]
+              ],
+              "color_slot": 2,
+              "fabric_id": "fab_1",
+              "label": ""
+            },
+            {
+              "piece_number": 3,
+              "points": [
+                [
+                  0.5,
+                  0.5
+                ],
+                [
+                  1.0,
+                  1.0
+                ],
+                [
+                  0.75,
+                  1.0
+                ]
+              ],
+              "color_slot": 3,
+              "fabric_id": "fab_6",
+              "label": ""
+            },
+            {
+              "piece_number": 4,
+              "points": [
+                [
+                  0.5,
+                  0.5
+                ],
+                [
+                  0.75,
+                  1.0
+                ],
+                [
+                  0.5,
+                  1.0
+                ]
+              ],
+              "color_slot": 2,
+              "fabric_id": "fab_1",
+              "label": ""
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "border_alpine",
+      "name": "Navy Framing Border",
+      "type": "border",
+      "visible": true,
+      "locked": false,
+      "opacity": 1.0,
+      "border_spec": {
+        "inner_bounds_in": {
+          "x": 3.0,
+          "y": 3.0,
+          "width": 48.0,
+          "height": 48.0
+        },
+        "widths_in": {
+          "top": 3.0,
+          "right": 3.0,
+          "bottom": 3.0,
+          "left": 3.0
+        },
+        "corner_style": "cornerstone",
+        "fill_mode": "solid",
+        "edge_fabrics": {
+          "top": "fab_2",
+          "right": "fab_2",
+          "bottom": "fab_2",
+          "left": "fab_2"
+        },
+        "cornerstone_fabrics": {
+          "top_left": "fab_6",
+          "top_right": "fab_6",
+          "bottom_right": "fab_6",
+          "bottom_left": "fab_6"
+        }
+      }
+    }
+  ],
+  "project_spec": {
+    "occasion": "Modern Medallion Wall / Throw Quilt",
+    "maker": "Gracie Blue Studio",
+    "batting": "Quilters Dream 80/20",
+    "assembly_notes": "Combines a 24\"\u00d724\" 4-section FPP Compass Starburst centerpiece with a Modular mixed-size block frame (12\" Sawtooth Stars, 12\"\u00d76\" Flying Geese, and 6\" Pinwheel accents). Export the FPP layer directly as 1:1 mirrored templates!"
+  }
+}

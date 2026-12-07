@@ -1,0 +1,63 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128">
+  <defs>
+    <clipPath id="tileClip">
+      <rect x="8" y="8" width="112" height="112" rx="20" ry="20"/>
+    </clipPath>
+  </defs>
+  <!-- Background tile -->
+  <rect x="8" y="8" width="112" height="112" rx="20" ry="20" fill="#F7F7F4"/>
+  <g clip-path="url(#tileClip)">
+    <!-- 4x4 Sawtooth Star Quilt Block in Gracie Blue palette (Kona Indigo, Snow, Ochre, Slate) -->
+    <!-- Background tile already provides the rounded Snow (#F7F7F4) corner squares -->
+
+    <!-- Flying Geese Star Points (Indigo & Slate) -->
+    <!-- Top star points -->
+    <polygon points="36,36 50,8 64,36" fill="#2B4C7E"/>
+    <polygon points="64,36 78,8 92,36" fill="#2B4C7E"/>
+    <polygon points="36,8 50,8 36,36" fill="#E6EEF8"/>
+    <polygon points="50,8 78,8 64,36" fill="#E6EEF8"/>
+    <polygon points="78,8 92,8 92,36" fill="#E6EEF8"/>
+
+    <!-- Bottom star points -->
+    <polygon points="36,92 50,120 64,92" fill="#2B4C7E"/>
+    <polygon points="64,92 78,120 92,92" fill="#2B4C7E"/>
+    <polygon points="36,120 50,120 36,92" fill="#E6EEF8"/>
+    <polygon points="50,120 78,120 64,92" fill="#E6EEF8"/>
+    <polygon points="78,120 92,120 92,92" fill="#E6EEF8"/>
+
+    <!-- Left star points -->
+    <polygon points="36,36 8,50 36,64" fill="#3B6AA0"/>
+    <polygon points="36,64 8,78 36,92" fill="#3B6AA0"/>
+    <polygon points="8,36 8,50 36,36" fill="#E6EEF8"/>
+    <polygon points="8,50 8,78 36,64" fill="#E6EEF8"/>
+    <polygon points="8,78 8,92 36,92" fill="#E6EEF8"/>
+
+    <!-- Right star points -->
+    <polygon points="92,36 120,50 92,64" fill="#3B6AA0"/>
+    <polygon points="92,64 120,78 92,92" fill="#3B6AA0"/>
+    <polygon points="120,36 120,50 92,36" fill="#E6EEF8"/>
+    <polygon points="120,50 120,78 92,64" fill="#E6EEF8"/>
+    <polygon points="120,78 120,92 92,92" fill="#E6EEF8"/>
+
+    <!-- Center Square (Ochre with inner diamond) -->
+    <rect x="36" y="36" width="56" height="56" fill="#C88A2B"/>
+    <polygon points="64,42 86,64 64,86 42,64" fill="#F2D479"/>
+    <polygon points="64,52 76,64 64,76 52,64" fill="#2B4C7E"/>
+
+    <!-- Crisp quilt seam lines -->
+    <g stroke="#1E293B" stroke-width="1.6" fill="none" stroke-linejoin="round">
+      <rect x="36" y="36" width="56" height="56"/>
+      <line x1="36" y1="8" x2="36" y2="120"/>
+      <line x1="92" y1="8" x2="92" y2="120"/>
+      <line x1="8" y1="36" x2="120" y2="36"/>
+      <line x1="8" y1="92" x2="120" y2="92"/>
+      <polyline points="36,36 50,8 64,36 78,8 92,36"/>
+      <polyline points="36,92 50,120 64,92 78,120 92,92"/>
+      <polyline points="36,36 8,50 36,64 8,78 36,92"/>
+      <polyline points="92,36 120,50 92,64 120,78 92,92"/>
+      <polygon points="64,42 86,64 64,86 42,64"/>
+    </g>
+  </g>
+  <!-- Outer stitched border -->
+  <rect x="8" y="8" width="112" height="112" rx="20" ry="20" fill="none" stroke="#1E3A5F" stroke-width="4"/>
+</svg>

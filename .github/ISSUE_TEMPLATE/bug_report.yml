@@ -1,0 +1,43 @@
+name: Bug Report
+description: Report a crash, visual glitch, or unexpected behavior in Gracie Blue.
+labels: ["bug", "tester-feedback"]
+body:
+  - type: dropdown
+    id: os
+    attributes:
+      label: Operating System
+      options:
+        - Windows 11 / 10
+        - macOS (Apple Silicon)
+        - macOS (Intel)
+        - Linux (AppImage)
+        - Linux (tar.gz / Source)
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Gracie Blue Version
+      placeholder: e.g. v0.1.0-beta.1
+    validations:
+      required: true
+  - type: textarea
+    id: what_happened
+    attributes:
+      label: What happened?
+      description: Describe the issue and what you expected to happen instead.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Open...
+        2. Click...
+        3. Observe...
+  - type: textarea
+    id: attachments
+    attributes:
+      label: Screenshots or .gracie file
+      description: Drag and drop screenshots or a sample .gracie file if helpful.

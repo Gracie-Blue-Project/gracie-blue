@@ -1,0 +1,16 @@
+name: Feature Idea / UX Feedback
+description: Suggest an improvement, quilting workflow, or UI tweak for Gracie Blue.
+labels: ["enhancement", "tester-feedback"]
+body:
+  - type: textarea
+    id: idea
+    attributes:
+      label: What would you like to see?
+      description: Describe the quilting workflow or feature idea.
+    validations:
+      required: true
+  - type: textarea
+    id: context
+    attributes:
+      label: How would you use it?
+      description: Any context, examples, or mockups help a lot!

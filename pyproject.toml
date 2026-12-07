@@ -1,0 +1,41 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "gracie-blue"
+version = "0.1.0"
+description = "Cross-platform quilt design studio for traditional, modern, curved, and FPP quilts"
+readme = "README.md"
+license = { text = "PolyForm-Noncommercial-1.0.0" }
+authors = [{ name = "Gracie Blue Project", email = "graciebluequiltstudio@proton.me" }]
+requires-python = ">=3.12"
+dependencies = [
+    "PySide6",
+    "Pillow",
+]
+
+[project.gui-scripts]
+gracie-blue = "gracie_blue.main:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+"gracie_blue.ui" = ["*.svg"]
+
+[dependency-groups]
+dev = [
+    "pytest",
+    "ruff",
+]
+
+[tool.ruff]
+line-length = 100
+target-version = "py313"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

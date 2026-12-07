@@ -1,0 +1,762 @@
+{
+  "schema_version": 1,
+  "quilt": {
+    "name": "Mid-Century Modern Curves",
+    "display_units": "in",
+    "width_in": 54.0,
+    "height_in": 54.0,
+    "seam_allowance_in": 0.25
+  },
+  "fabrics": {
+    "fab_1": {
+      "source_library_id": 55,
+      "name": "AGF Pure Snow",
+      "color_hex": "#FAF9F6",
+      "image_path": null,
+      "swatch_scale_in": 4.0,
+      "width_in": 42.0,
+      "manufacturer": "Art Gallery"
+    },
+    "fab_2": {
+      "source_library_id": 38,
+      "name": "Kona Teal",
+      "color_hex": "#1E7F8C",
+      "image_path": null,
+      "swatch_scale_in": 4.0,
+      "width_in": 42.0,
+      "manufacturer": "Robert Kaufman"
+    },
+    "fab_3": {
+      "source_library_id": 39,
+      "name": "Kona Peacock",
+      "color_hex": "#0E5A6D",
+      "image_path": null,
+      "swatch_scale_in": 4.0,
+      "width_in": 42.0,
+      "manufacturer": "Robert Kaufman"
+    },
+    "fab_4": {
+      "source_library_id": 29,
+      "name": "Kona Marigold",
+      "color_hex": "#E8A225",
+      "image_path": null,
+      "swatch_scale_in": 4.0,
+      "width_in": 42.0,
+      "manufacturer": "Robert Kaufman"
+    },
+    "fab_5": {
+      "source_library_id": 21,
+      "name": "Kona Coral",
+      "color_hex": "#E87461",
+      "image_path": null,
+      "swatch_scale_in": 4.0,
+      "width_in": 42.0,
+      "manufacturer": "Robert Kaufman"
+    },
+    "fab_6": {
+      "source_library_id": 6,
+      "name": "Kona Charcoal",
+      "color_hex": "#3A3D40",
+      "image_path": null,
+      "swatch_scale_in": 4.0,
+      "width_in": 42.0,
+      "manufacturer": "Robert Kaufman"
+    }
+  },
+  "blocks": {
+    "blk_1": {
+      "source_library_id": 39,
+      "name": "Drunkard's Path",
+      "geometry_family": "square",
+      "grid_cols": 2,
+      "grid_rows": 2,
+      "patches": [
+        {
+          "patch_index": 0,
+          "shape_type": "polygon",
+          "points": [
+            [
+              0.0,
+              0.0
+            ],
+            [
+              0.65,
+              0.0
+            ],
+            [
+              0.6486083001050923,
+              0.04251203399959299
+            ],
+            [
+              0.6444391598929767,
+              0.08484202494303353
+            ],
+            [
+              0.6375104322620998,
+              0.12680870931048335
+            ],
+            [
+              0.6278517870878945,
+              0.16823237931663848
+            ],
+            [
+              0.6155045841718187,
+              0.20893565244705503
+            ],
+            [
+              0.6005216961323364,
+              0.24874423103730836
+            ],
+            [
+              0.5829672819962475,
+              0.2874876486423508
+            ],
+            [
+              0.5629165124598852,
+              0.32499999999999996
+            ],
+            [
+              0.5404552479966545,
+              0.3611206514627414
+            ],
+            [
+              0.5156796711893029,
+              0.3956949288556684
+            ],
+            [
+              0.4886958748613353,
+              0.42857477981504477
+            ],
+            [
+              0.45961940777125593,
+              0.4596194077712559
+            ],
+            [
+              0.42857477981504477,
+              0.4886958748613353
+            ],
+            [
+              0.3956949288556684,
+              0.5156796711893029
+            ],
+            [
+              0.3611206514627416,
+              0.5404552479966543
+            ],
+            [
+              0.32500000000000007,
+              0.562916512459885
+            ],
+            [
+              0.2874876486423508,
+              0.5829672819962475
+            ],
+            [
+              0.24874423103730842,
+              0.6005216961323364
+            ],
+            [
+              0.20893565244705511,
+              0.6155045841718186
+            ],
+            [
+              0.16823237931663848,
+              0.6278517870878945
+            ],
+            [
+              0.1268087093104834,
+              0.6375104322620998
+            ],
+            [
+              0.08484202494303361,
+              0.6444391598929767
+            ],
+            [
+              0.04251203399959313,
+              0.6486083001050923
+            ],
+            [
+              3.9801020972288984e-17,
+              0.65
+            ]
+          ],
+          "color_slot": 1
+        },
+        {
+          "patch_index": 1,
+          "shape_type": "polygon",
+          "points": [
+            [
+              1.0,
+              0.0
+            ],
+            [
+              1.0,
+              1.0
+            ],
+            [
+              0.0,
+              1.0
+            ],
+            [
+              3.9801020972288984e-17,
+              0.65
+            ],
+            [
+              0.04251203399959313,
+              0.6486083001050923
+            ],
+            [
+              0.08484202494303361,
+              0.6444391598929767
+            ],
+            [
+              0.1268087093104834,
+              0.6375104322620998
+            ],
+            [
+              0.16823237931663848,
+              0.6278517870878945
+            ],
+            [
+              0.20893565244705511,
+              0.6155045841718186
+            ],
+            [
+              0.24874423103730842,
+              0.6005216961323364
+            ],
+            [
+              0.2874876486423508,
+              0.5829672819962475
+            ],
+            [
+              0.32500000000000007,
+              0.562916512459885
+            ],
+            [
+              0.3611206514627416,
+              0.5404552479966543
+            ],
+            [
+              0.3956949288556684,
+              0.5156796711893029
+            ],
+            [
+              0.42857477981504477,
+              0.4886958748613353
+            ],
+            [
+              0.45961940777125593,
+              0.4596194077712559
+            ],
+            [
+              0.4886958748613353,
+              0.42857477981504477
+            ],
+            [
+              0.5156796711893029,
+              0.3956949288556684
+            ],
+            [
+              0.5404552479966545,
+              0.3611206514627414
+            ],
+            [
+              0.5629165124598852,
+              0.32499999999999996
+            ],
+            [
+              0.5829672819962475,
+              0.2874876486423508
+            ],
+            [
+              0.6005216961323364,
+              0.24874423103730836
+            ],
+            [
+              0.6155045841718187,
+              0.20893565244705503
+            ],
+            [
+              0.6278517870878945,
+              0.16823237931663848
+            ],
+            [
+              0.6375104322620998,
+              0.12680870931048335
+            ],
+            [
+              0.6444391598929767,
+              0.08484202494303353
+            ],
+            [
+              0.6486083001050923,
+              0.04251203399959299
+            ],
+            [
+              0.65,
+              0.0
+            ]
+          ],
+          "color_slot": 2
+        }
+      ]
+    }
+  },
+  "layers": [
+    {
+      "id": "layer_curves",
+      "name": "Modern Curves Grid",
+      "type": "grid",
+      "visible": true,
+      "locked": false,
+      "opacity": 1.0,
+      "grid_spec": {
+        "grid_type": "square",
+        "cols": 6,
+        "rows": 6,
+        "cell_width_in": 8.0,
+        "cell_height_in": 8.0,
+        "origin_x_in": 3.0,
+        "origin_y_in": 3.0
+      },
+      "cells": {
+        "0,0": {
+          "block_key": "blk_1",
+          "rotation_deg": 180,
+          "flip_h": false,
+          "flip_v": false,
+          "slot_fabrics": {
+            "1": "fab_2",
+            "2": "fab_1"
+          },
+          "patch_overrides": {}
+        },
+        "1,0": {
+          "block_key": "blk_1",
+          "rotation_deg": 270,
+          "flip_h": false,
+          "flip_v": false,
+          "slot_fabrics": {
+            "1": "fab_2",
+            "2": "fab_1"
+          },
+          "patch_overrides": {}
+        },
+        "0,1": {
+          "block_key": "blk_1",
+          "rotation_deg": 90,
+          "flip_h": false,
+          "flip_v": false,
+          "slot_fabrics": {
+            "1": "fab_2",
+            "2": "fab_1"
+          },
+          "patch_overrides": {}
+        },
+        "1,1": {
+          "block_key": "blk_1",
+          "rotation_deg": 0,
+          "flip_h": false,
+          "flip_v": false,
+          "slot_fabrics": {
+            "1": "fab_2",
+            "2": "fab_1"
+          },
+          "patch_overrides": {}
+        },
+        "2,0": {
+          "block_key": "blk_1",
+          "rotation_deg": 0,
+          "flip_h": false,
+          "flip_v": false,
+          "slot_fabrics": {
+            "1": "fab_4",
+            "2": "fab_1"
+          },
+          "patch_overrides": {}
+        },
+        "3,0": {
+          "block_key": "blk_1",
+          "rotation_deg": 90,
+          "flip_h": false,
+          "flip_v": false,
+          "slot_fabrics": {
+            "1": "fab_4",
+            "2": "fab_1"
+          },
+          "patch_overrides": {}
+        },
+        "2,1": {
+          "block_key": "blk_1",
+          "rotation_deg": 270,
+          "flip_h": false,
+          "flip_v": false,
+          "slot_fabrics": {
+            "1": "fab_4",
+            "2": "fab_1"
+          },
+          "patch_overrides": {}
+        },
+        "3,1": {
+          "block_key": "blk_1",
+          "rotation_deg": 180,
+          "flip_h": false,
+          "flip_v": false,
+          "slot_fabrics": {
+            "1": "fab_4",
+            "2": "fab_1"
+          },
+          "patch_overrides": {}
+        },
+        "4,0": {
+          "block_key": "blk_1",
+          "rotation_deg": 180,
+          "flip_h": false,
+          "flip_v": false,
+          "slot_fabrics": {
+            "1": "fab_5",
+            "2": "fab_1"
+          },
+          "patch_overrides": {}
+        },
+        "5,0": {
+          "block_key": "blk_1",
+          "rotation_deg": 270,
+          "flip_h": false,
+          "flip_v": false,
+          "slot_fabrics": {
+            "1": "fab_5",
+            "2": "fab_1"
+          },
+          "patch_overrides": {}
+        },
+        "4,1": {
+          "block_key": "blk_1",
+          "rotation_deg": 90,
+          "flip_h": false,
+          "flip_v": false,
+          "slot_fabrics": {
+            "1": "fab_5",
+            "2": "fab_1"
+          },
+          "patch_overrides": {}
+        },
+        "5,1": {
+          "block_key": "blk_1",
+          "rotation_deg": 0,
+          "flip_h": false,
+          "flip_v": false,
+          "slot_fabrics": {
+            "1": "fab_5",
+            "2": "fab_1"
+          },
+          "patch_overrides": {}
+        },
+        "0,2": {
+          "block_key": "blk_1",
+          "rotation_deg": 0,
+          "flip_h": false,
+          "flip_v": false,
+          "slot_fabrics": {
+            "1": "fab_5",
+            "2": "fab_1"
+          },
+          "patch_overrides": {}
+        },
+        "1,2": {
+          "block_key": "blk_1",
+          "rotation_deg": 90,
+          "flip_h": false,
+          "flip_v": false,
+          "slot_fabrics": {
+            "1": "fab_5",
+            "2": "fab_1"
+          },
+          "patch_overrides": {}
+        },
+        "0,3": {
+          "block_key": "blk_1",
+          "rotation_deg": 270,
+          "flip_h": false,
+          "flip_v": false,
+          "slot_fabrics": {
+            "1": "fab_5",
+            "2": "fab_1"
+          },
+          "patch_overrides": {}
+        },
+        "1,3": {
+          "block_key": "blk_1",
+          "rotation_deg": 180,
+          "flip_h": false,
+          "flip_v": false,
+          "slot_fabrics": {
+            "1": "fab_5",
+            "2": "fab_1"
+          },
+          "patch_overrides": {}
+        },
+        "2,2": {
+          "block_key": "blk_1",
+          "rotation_deg": 180,
+          "flip_h": false,
+          "flip_v": false,
+          "slot_fabrics": {
+            "1": "fab_3",
+            "2": "fab_1"
+          },
+          "patch_overrides": {}
+        },
+        "3,2": {
+          "block_key": "blk_1",
+          "rotation_deg": 270,
+          "flip_h": false,
+          "flip_v": false,
+          "slot_fabrics": {
+            "1": "fab_3",
+            "2": "fab_1"
+          },
+          "patch_overrides": {}
+        },
+        "2,3": {
+          "block_key": "blk_1",
+          "rotation_deg": 90,
+          "flip_h": false,
+          "flip_v": false,
+          "slot_fabrics": {
+            "1": "fab_3",
+            "2": "fab_1"
+          },
+          "patch_overrides": {}
+        },
+        "3,3": {
+          "block_key": "blk_1",
+          "rotation_deg": 0,
+          "flip_h": false,
+          "flip_v": false,
+          "slot_fabrics": {
+            "1": "fab_3",
+            "2": "fab_1"
+          },
+          "patch_overrides": {}
+        },
+        "4,2": {
+          "block_key": "blk_1",
+          "rotation_deg": 0,
+          "flip_h": false,
+          "flip_v": false,
+          "slot_fabrics": {
+            "1": "fab_2",
+            "2": "fab_1"
+          },
+          "patch_overrides": {}
+        },
+        "5,2": {
+          "block_key": "blk_1",
+          "rotation_deg": 90,
+          "flip_h": false,
+          "flip_v": false,
+          "slot_fabrics": {
+            "1": "fab_2",
+            "2": "fab_1"
+          },
+          "patch_overrides": {}
+        },
+        "4,3": {
+          "block_key": "blk_1",
+          "rotation_deg": 270,
+          "flip_h": false,
+          "flip_v": false,
+          "slot_fabrics": {
+            "1": "fab_2",
+            "2": "fab_1"
+          },
+          "patch_overrides": {}
+        },
+        "5,3": {
+          "block_key": "blk_1",
+          "rotation_deg": 180,
+          "flip_h": false,
+          "flip_v": false,
+          "slot_fabrics": {
+            "1": "fab_2",
+            "2": "fab_1"
+          },
+          "patch_overrides": {}
+        },
+        "0,4": {
+          "block_key": "blk_1",
+          "rotation_deg": 180,
+          "flip_h": false,
+          "flip_v": false,
+          "slot_fabrics": {
+            "1": "fab_4",
+            "2": "fab_1"
+          },
+          "patch_overrides": {}
+        },
+        "1,4": {
+          "block_key": "blk_1",
+          "rotation_deg": 270,
+          "flip_h": false,
+          "flip_v": false,
+          "slot_fabrics": {
+            "1": "fab_4",
+            "2": "fab_1"
+          },
+          "patch_overrides": {}
+        },
+        "0,5": {
+          "block_key": "blk_1",
+          "rotation_deg": 90,
+          "flip_h": false,
+          "flip_v": false,
+          "slot_fabrics": {
+            "1": "fab_4",
+            "2": "fab_1"
+          },
+          "patch_overrides": {}
+        },
+        "1,5": {
+          "block_key": "blk_1",
+          "rotation_deg": 0,
+          "flip_h": false,
+          "flip_v": false,
+          "slot_fabrics": {
+            "1": "fab_4",
+            "2": "fab_1"
+          },
+          "patch_overrides": {}
+        },
+        "2,4": {
+          "block_key": "blk_1",
+          "rotation_deg": 0,
+          "flip_h": false,
+          "flip_v": false,
+          "slot_fabrics": {
+            "1": "fab_2",
+            "2": "fab_1"
+          },
+          "patch_overrides": {}
+        },
+        "3,4": {
+          "block_key": "blk_1",
+          "rotation_deg": 90,
+          "flip_h": false,
+          "flip_v": false,
+          "slot_fabrics": {
+            "1": "fab_2",
+            "2": "fab_1"
+          },
+          "patch_overrides": {}
+        },
+        "2,5": {
+          "block_key": "blk_1",
+          "rotation_deg": 270,
+          "flip_h": false,
+          "flip_v": false,
+          "slot_fabrics": {
+            "1": "fab_2",
+            "2": "fab_1"
+          },
+          "patch_overrides": {}
+        },
+        "3,5": {
+          "block_key": "blk_1",
+          "rotation_deg": 180,
+          "flip_h": false,
+          "flip_v": false,
+          "slot_fabrics": {
+            "1": "fab_2",
+            "2": "fab_1"
+          },
+          "patch_overrides": {}
+        },
+        "4,4": {
+          "block_key": "blk_1",
+          "rotation_deg": 180,
+          "flip_h": false,
+          "flip_v": false,
+          "slot_fabrics": {
+            "1": "fab_3",
+            "2": "fab_1"
+          },
+          "patch_overrides": {}
+        },
+        "5,4": {
+          "block_key": "blk_1",
+          "rotation_deg": 270,
+          "flip_h": false,
+          "flip_v": false,
+          "slot_fabrics": {
+            "1": "fab_3",
+            "2": "fab_1"
+          },
+          "patch_overrides": {}
+        },
+        "4,5": {
+          "block_key": "blk_1",
+          "rotation_deg": 90,
+          "flip_h": false,
+          "flip_v": false,
+          "slot_fabrics": {
+            "1": "fab_3",
+            "2": "fab_1"
+          },
+          "patch_overrides": {}
+        },
+        "5,5": {
+          "block_key": "blk_1",
+          "rotation_deg": 0,
+          "flip_h": false,
+          "flip_v": false,
+          "slot_fabrics": {
+            "1": "fab_3",
+            "2": "fab_1"
+          },
+          "patch_overrides": {}
+        }
+      }
+    },
+    {
+      "id": "border_gallery",
+      "name": "Charcoal Gallery Frame",
+      "type": "border",
+      "visible": true,
+      "locked": false,
+      "opacity": 1.0,
+      "border_spec": {
+        "inner_bounds_in": {
+          "x": 3.0,
+          "y": 3.0,
+          "width": 48.0,
+          "height": 48.0
+        },
+        "widths_in": {
+          "top": 3.0,
+          "right": 3.0,
+          "bottom": 3.0,
+          "left": 3.0
+        },
+        "corner_style": "mitered",
+        "fill_mode": "solid",
+        "edge_fabrics": {
+          "top": "fab_6",
+          "right": "fab_6",
+          "bottom": "fab_6",
+          "left": "fab_6"
+        },
+        "cornerstone_fabrics": {}
+      }
+    }
+  ],
+  "project_spec": {
+    "occasion": "Modern Wall Hanging / Lap Quilt",
+    "maker": "Gracie Blue Studio",
+    "batting": "Quilters Dream Orient Bamboo",
+    "thread": "Aurifil 50wt #2600 Dove Gray",
+    "assembly_notes": "6\u00d76 Drunkard's Path blocks rotated into interlocking full circles and sweeping S-curves. Press curved seams toward the background fabric."
+  }
+}

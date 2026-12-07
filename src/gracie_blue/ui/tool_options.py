@@ -1,0 +1,794 @@
+from __future__ import annotations
+
+from enum import StrEnum
+
+from PySide6.QtCore import QSize, Qt, Signal
+from PySide6.QtWidgets import (
+    QButtonGroup,
+    QCheckBox,
+    QComboBox,
+    QDoubleSpinBox,
+    QHBoxLayout,
+    QLabel,
+    QPushButton,
+    QStackedWidget,
+    QWidget,
+)
+
+from gracie_blue.geometry import AppliqueShapeKind
+from gracie_blue.models import Block, Fabric
+from gracie_blue.operations import RecolorScope
+from gracie_blue.ui.canvas import CanvasTool
+from gracie_blue.ui.icons import render_block_icon, render_fabric_icon, render_ui_icon
+from gracie_blue.ui.theme import ThemeName
+
+
+class RotateClickAction(StrEnum):
+    ROTATE_CW = "rotate_cw"
+    ROTATE_CCW = "rotate_ccw"
+    FLIP_H = "flip_h"
+    FLIP_V = "flip_v"
+
+
+class FreeformDrawMode(StrEnum):
+    DRAW_POLYGON = "draw_polygon"
+    STAMP_APPLIQUE = "stamp_applique"
+    FLOATING_BLOCK = "floating_block"
+
+
+TOOL_TITLES: dict[CanvasTool, str] = {
+    CanvasTool.PLACE_BLOCK: "Place Block",
+    CanvasTool.ROTATE: "Rotate / Flip",
+    CanvasTool.RECOLOR: "Recolor",
+    CanvasTool.CLEAR_CELL: "Clear Cell",
+    CanvasTool.SELECT_CELLS: "Select / Move",
+    CanvasTool.DRAW_FREEFORM: "Freeform / Appliqué",
+    CanvasTool.EYEDROPPER: "Eyedropper",
+}
+
+
+class ToolOptionsBar(QWidget):
+    """Context-sensitive options strip displaying controls relevant to the active tool."""
+
+    block_selected_by_name = Signal(str)
+    fabric_selected_by_name = Signal(str)
+    recolor_scope_selected = Signal(object)  # RecolorScope
+    fill_empty_cells_requested = Signal()
+    clear_layer_cells_requested = Signal()
+    save_selection_requested = Signal()
+    copy_selection_requested = Signal()
+    paste_selection_requested = Signal()
+    scrappy_randomize_requested = Signal()
+    clear_selection_requested = Signal()
+    delete_freeform_requested = Signal()
+    freeform_mode_changed = Signal(object)  # FreeformDrawMode
+    modular_snap_changed = Signal(bool, float)  # snap_blocks_together, snap_increment_in
+
+    def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self._syncing: bool = False
+        self._active_tool: CanvasTool = CanvasTool.PLACE_BLOCK
+        self._fabric_grid_mode: bool = False
+        self._modular_grid_mode: bool = False
+        self._active_grid_type: str = "square"
+        self._tool_pages: dict[CanvasTool, int] = {}
+        self._dark_mode: bool = False
+
+        root = QHBoxLayout(self)
+        root.setContentsMargins(6, 2, 6, 2)
+        root.setSpacing(8)
+
+        self.tool_badge = QLabel("Place Block")
+        self.tool_badge.setToolTip("Active tool — switch tools from the left toolbar or shortcuts")
+        self._apply_badge_style()
+        root.addWidget(self.tool_badge)
+
+        self.stack = QStackedWidget(self)
+        root.addWidget(self.stack, 1)
+
+        self._build_place_page()
+        self._build_rotate_page()
+        self._build_recolor_page()
+        self._build_clear_page()
+        self._build_select_page()
+        self._build_freeform_page()
+        self._build_eyedropper_page()
+        self._refresh_icons()
+
+        self.set_active_tool(CanvasTool.PLACE_BLOCK)
+
+    @staticmethod
+    def _make_icon_button(tooltip: str) -> QPushButton:
+        btn = QPushButton("")
+        btn.setProperty("iconOnly", True)
+        btn.setToolTip(tooltip)
+        btn.setIconSize(QSize(16, 16))
+        btn.setFixedSize(28, 26)
+        return btn
+
+    def set_theme(self, theme: ThemeName) -> None:
+        """Refresh badge styling and vector icons for Light or Dark Studio theme."""
+        self._dark_mode = theme == "dark"
+        self._apply_badge_style()
+        self._refresh_icons()
+
+    def _apply_badge_style(self) -> None:
+        if self._dark_mode:
+            self.tool_badge.setStyleSheet(
+                "font-weight: 600; padding: 3px 8px; border-radius: 3px; "
+                "background-color: #323742; color: #F3F4F6;"
+            )
+        else:
+            self.tool_badge.setStyleSheet(
+                "font-weight: 600; padding: 3px 8px; border-radius: 3px; "
+                "background-color: #E5E7EB; color: #111827;"
+            )
+
+    def _refresh_icons(self) -> None:
+        dm = self._dark_mode
+        self.scrappy_randomize_button.setIcon(render_ui_icon("randomize", size=16, dark_mode=dm))
+        self.clear_all_cells_button.setIcon(render_ui_icon("trash", size=16, dark_mode=dm))
+        self.save_selection_button.setIcon(render_ui_icon("save_block", size=16, dark_mode=dm))
+        self.copy_selection_button.setIcon(render_ui_icon("copy", size=16, dark_mode=dm))
+        self.paste_selection_button.setIcon(render_ui_icon("paste", size=16, dark_mode=dm))
+        self.clear_selection_button.setIcon(render_ui_icon("clear", size=16, dark_mode=dm))
+        self.delete_freeform_button.setIcon(render_ui_icon("trash", size=16, dark_mode=dm))
+
+    # ------------------------------------------------------------------
+    # Tool option pages
+    # ------------------------------------------------------------------
+
+    def _build_place_page(self) -> None:
+        page = QWidget()
+        layout = QHBoxLayout(page)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(6)
+
+        self.place_block_label = QLabel("Block:")
+        self.place_block_combo = QComboBox()
+        self.place_block_combo.setMinimumWidth(150)
+        self.place_block_combo.setToolTip("Choose the block template to place when clicking cells")
+        self.place_block_combo.currentIndexChanged.connect(self._on_place_block_combo_changed)
+
+        self.place_rot_label = QLabel("Rotation:")
+        self.place_rotation_combo = QComboBox()
+        self.place_rotation_combo.setToolTip("Initial clockwise rotation for newly placed blocks")
+        for deg in (0, 90, 180, 270):
+            self.place_rotation_combo.addItem(f"{deg}°", deg)
+
+        self.place_flip_h_check = QCheckBox("Flip H")
+        self.place_flip_h_check.setToolTip("Mirror newly placed blocks horizontally")
+        self.place_flip_v_check = QCheckBox("Flip V")
+        self.place_flip_v_check.setToolTip("Mirror newly placed blocks vertically")
+        self.place_symmetry_check = QCheckBox("4-Way Symmetry")
+        self.place_symmetry_check.setToolTip(
+            "Mirror block placement across horizontal and vertical quilt axes"
+        )
+
+        # Modular / Mixed-Size block controls (shown when grid_type == "modular")
+        self.modular_size_label = QLabel("Size:")
+        self.modular_width_spin = QDoubleSpinBox()
+        self.modular_width_spin.setRange(1.0, 72.0)
+        self.modular_width_spin.setDecimals(1)
+        self.modular_width_spin.setSingleStep(1.0)
+        self.modular_width_spin.setSuffix('"')
+        self.modular_width_spin.setValue(12.0)
+        self.modular_width_spin.setToolTip("Finished width of the next placed block")
+
+        self.modular_x_label = QLabel("×")
+        self.modular_height_spin = QDoubleSpinBox()
+        self.modular_height_spin.setRange(1.0, 72.0)
+        self.modular_height_spin.setDecimals(1)
+        self.modular_height_spin.setSingleStep(1.0)
+        self.modular_height_spin.setSuffix('"')
+        self.modular_height_spin.setValue(12.0)
+        self.modular_height_spin.setToolTip("Finished height of the next placed block")
+
+        self.modular_preset_combo = QComboBox()
+        self.modular_preset_combo.setToolTip("Quick-pick a common square block size")
+        for sz in (4.0, 6.0, 8.0, 10.0, 12.0, 16.0):
+            self.modular_preset_combo.addItem(f'{sz:.0f}"', sz)
+        self.modular_preset_combo.setCurrentIndex(4)  # 12"
+        self.modular_preset_combo.currentIndexChanged.connect(self._on_modular_preset_changed)
+
+        self.modular_snap_check = QCheckBox("Snap Together")
+        self.modular_snap_check.setChecked(True)
+        self.modular_snap_check.setToolTip(
+            "Snap blocks flush seam-to-seam with neighboring blocks and grid increments. "
+            "Uncheck for completely free placement."
+        )
+        self.modular_snap_check.toggled.connect(self._on_modular_snap_ui_changed)
+
+        self.modular_inc_label = QLabel("Snap:")
+        self.modular_inc_combo = QComboBox()
+        self.modular_inc_combo.setToolTip("Grid snap increment for placement and resizing")
+        for inc in (0.5, 1.0, 2.0, 4.0, 6.0):
+            self.modular_inc_combo.addItem(f'{inc:g}"', inc)
+        self.modular_inc_combo.setCurrentIndex(1)  # 1"
+        self.modular_inc_combo.currentIndexChanged.connect(self._on_modular_snap_ui_changed)
+
+        # Fabric-first tessellation controls (shown for hex, diamond, triangle, wedding_ring)
+        self.place_fabric_label = QLabel("Fabric:")
+        self.place_fabric_combo = QComboBox()
+        self.place_fabric_combo.setMinimumWidth(160)
+        self.place_fabric_combo.setToolTip("Choose the fabric swatch to paint onto cells")
+        self.place_fabric_combo.currentIndexChanged.connect(self._on_place_fabric_combo_changed)
+        self.place_fabric_tip = QLabel("Click or drag across cells to paint fabric")
+        self.place_fabric_tip.setStyleSheet("color: #6B7280;")
+
+        self.fill_empty_button = QPushButton("Fill Empty Cells")
+        self.fill_empty_button.setToolTip(
+            "Place the selected block into every empty cell on the active grid layer"
+        )
+        self.fill_empty_button.clicked.connect(self.fill_empty_cells_requested.emit)
+
+        layout.addWidget(self.place_block_label)
+        layout.addWidget(self.place_block_combo)
+        layout.addWidget(self.place_rot_label)
+        layout.addWidget(self.place_rotation_combo)
+        layout.addWidget(self.place_flip_h_check)
+        layout.addWidget(self.place_flip_v_check)
+        layout.addWidget(self.place_symmetry_check)
+        layout.addWidget(self.modular_size_label)
+        layout.addWidget(self.modular_preset_combo)
+        layout.addWidget(self.modular_width_spin)
+        layout.addWidget(self.modular_x_label)
+        layout.addWidget(self.modular_height_spin)
+        layout.addWidget(self.modular_snap_check)
+        layout.addWidget(self.modular_inc_label)
+        layout.addWidget(self.modular_inc_combo)
+        layout.addWidget(self.place_fabric_label)
+        layout.addWidget(self.place_fabric_combo)
+        layout.addWidget(self.fill_empty_button)
+        layout.addWidget(self.place_fabric_tip)
+        layout.addStretch(1)
+
+        for mw in (
+            self.modular_size_label,
+            self.modular_preset_combo,
+            self.modular_width_spin,
+            self.modular_x_label,
+            self.modular_height_spin,
+            self.modular_snap_check,
+            self.modular_inc_label,
+            self.modular_inc_combo,
+        ):
+            mw.setVisible(False)
+        self.place_fabric_label.setVisible(False)
+        self.place_fabric_combo.setVisible(False)
+        self.place_fabric_tip.setVisible(False)
+
+        self._tool_pages[CanvasTool.PLACE_BLOCK] = self.stack.addWidget(page)
+
+    def _build_rotate_page(self) -> None:
+        page = QWidget()
+        layout = QHBoxLayout(page)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(6)
+
+        self.rotate_action_combo = QComboBox()
+        for label, action in (
+            ("Rotate 90° CW", RotateClickAction.ROTATE_CW),
+            ("Rotate 90° CCW", RotateClickAction.ROTATE_CCW),
+            ("Flip Horizontal", RotateClickAction.FLIP_H),
+            ("Flip Vertical", RotateClickAction.FLIP_V),
+        ):
+            self.rotate_action_combo.addItem(label, action)
+
+        tip = QLabel("Tip: Right-click always flips; Shift reverses direction")
+        tip.setStyleSheet("color: #6B7280;")
+
+        layout.addWidget(QLabel("Click Action:"))
+        layout.addWidget(self.rotate_action_combo)
+        layout.addWidget(tip)
+        layout.addStretch(1)
+
+        self._tool_pages[CanvasTool.ROTATE] = self.stack.addWidget(page)
+
+    def _build_recolor_page(self) -> None:
+        page = QWidget()
+        layout = QHBoxLayout(page)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(6)
+
+        layout.addWidget(QLabel("Scope:"))
+        self.scope_button_group = QButtonGroup(self)
+        self.scope_button_group.setExclusive(True)
+        self.scope_buttons: dict[RecolorScope, QPushButton] = {}
+        for label, scope, shortcut in (
+            ("Patch", RecolorScope.PATCH, "1"),
+            ("Block", RecolorScope.BLOCK, "2"),
+            ("Layer", RecolorScope.LAYER, "3"),
+            ("All Layers", RecolorScope.ALL_LAYERS, "4"),
+        ):
+            btn = QPushButton(label)
+            btn.setCheckable(True)
+            btn.setToolTip(f"Recolor Scope: {label} ({shortcut})")
+            btn.clicked.connect(lambda _c=False, s=scope: self._on_scope_btn_clicked(s))
+            self.scope_button_group.addButton(btn)
+            self.scope_buttons[scope] = btn
+            layout.addWidget(btn)
+        self.scope_buttons[RecolorScope.PATCH].setChecked(True)
+
+        self.recolor_fabric_combo = QComboBox()
+        self.recolor_fabric_combo.setMinimumWidth(150)
+        self.recolor_fabric_combo.setToolTip("Fabric swatch applied when clicking patches")
+        self.recolor_fabric_combo.currentIndexChanged.connect(self._on_recolor_fabric_changed)
+
+        self.scrappy_randomize_button = self._make_icon_button(
+            "Scrappy Randomize — randomly assign fabrics from a chosen pool across cells"
+        )
+        self.scrappy_randomize_button.clicked.connect(self.scrappy_randomize_requested.emit)
+
+        self.fussy_cut_mode_check = QCheckBox("Fussy Cut")
+        self.fussy_cut_mode_check.setToolTip(
+            "Fussy Cut Mode (Shift+F) — click any patch to position, rotate & scale its fabric "
+            "print (you can also right-click any patch in Recolor or Select mode)"
+        )
+
+        layout.addWidget(QLabel("Fabric:"))
+        layout.addWidget(self.recolor_fabric_combo)
+        layout.addWidget(self.scrappy_randomize_button)
+        layout.addWidget(self.fussy_cut_mode_check)
+        layout.addStretch(1)
+
+        self._tool_pages[CanvasTool.RECOLOR] = self.stack.addWidget(page)
+
+    def _build_clear_page(self) -> None:
+        page = QWidget()
+        layout = QHBoxLayout(page)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(8)
+
+        self.clear_all_cells_button = QPushButton("Clear Layer")
+        self.clear_all_cells_button.setToolTip(
+            "Remove all placed blocks from every cell on the active grid layer"
+        )
+        self.clear_all_cells_button.clicked.connect(self.clear_layer_cells_requested.emit)
+        tip = QLabel("Click individual cells to remove placed blocks")
+        tip.setStyleSheet("color: #6B7280;")
+
+        layout.addWidget(self.clear_all_cells_button)
+        layout.addWidget(tip)
+        layout.addStretch(1)
+
+        self._tool_pages[CanvasTool.CLEAR_CELL] = self.stack.addWidget(page)
+
+    def _build_select_page(self) -> None:
+        page = QWidget()
+        layout = QHBoxLayout(page)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(6)
+
+        self.selection_count_label = QLabel("0 cells selected")
+        self.selection_count_label.setAlignment(Qt.AlignmentFlag.AlignVCenter)
+
+        self.save_selection_button = self._make_icon_button(
+            "Save Selection as Block — combine selected grid cells into a reusable library block"
+        )
+        self.save_selection_button.setEnabled(False)
+        self.save_selection_button.clicked.connect(self.save_selection_requested.emit)
+
+        self.copy_selection_button = self._make_icon_button(
+            "Copy Selected Cells (Ctrl+C) — copy placed blocks and fabric overrides"
+        )
+        self.copy_selection_button.setEnabled(False)
+        self.copy_selection_button.clicked.connect(self.copy_selection_requested.emit)
+
+        self.paste_selection_button = self._make_icon_button(
+            "Paste Cells (Ctrl+V) — paste copied blocks into the active selection"
+        )
+        self.paste_selection_button.setEnabled(False)
+        self.paste_selection_button.clicked.connect(self.paste_selection_requested.emit)
+
+        self.clear_selection_button = self._make_icon_button(
+            "Clear Selection (Esc) — deselect all currently highlighted cells or shapes"
+        )
+        self.clear_selection_button.setEnabled(False)
+        self.clear_selection_button.clicked.connect(self.clear_selection_requested.emit)
+
+        self.delete_freeform_button = self._make_icon_button(
+            "Delete Selected Shape (Del) — remove the selected freeform shape or floating block"
+        )
+        self.delete_freeform_button.setVisible(False)
+        self.delete_freeform_button.clicked.connect(self.delete_freeform_requested.emit)
+
+        layout.addWidget(self.selection_count_label)
+        layout.addWidget(self.save_selection_button)
+        layout.addWidget(self.copy_selection_button)
+        layout.addWidget(self.paste_selection_button)
+        layout.addWidget(self.delete_freeform_button)
+        layout.addWidget(self.clear_selection_button)
+        layout.addStretch(1)
+
+        self._tool_pages[CanvasTool.SELECT_CELLS] = self.stack.addWidget(page)
+
+    def _build_freeform_page(self) -> None:
+        page = QWidget()
+        layout = QHBoxLayout(page)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(6)
+
+        self.freeform_mode_combo = QComboBox()
+        for label, mode in (
+            ("Stamp Appliqué", FreeformDrawMode.STAMP_APPLIQUE),
+            ("Draw Polygon", FreeformDrawMode.DRAW_POLYGON),
+            ("Floating Block", FreeformDrawMode.FLOATING_BLOCK),
+        ):
+            self.freeform_mode_combo.addItem(label, mode.value)
+
+        self.freeform_shape_combo = QComboBox()
+        for label, shape in (
+            ("Star", AppliqueShapeKind.STAR),
+            ("Circle", AppliqueShapeKind.CIRCLE),
+            ("Heart", AppliqueShapeKind.HEART),
+            ("Diamond", AppliqueShapeKind.DIAMOND),
+            ("Leaf", AppliqueShapeKind.LEAF),
+        ):
+            self.freeform_shape_combo.addItem(label, shape.value)
+
+        self.freeform_size_spin = QDoubleSpinBox()
+        self.freeform_size_spin.setRange(1.0, 48.0)
+        self.freeform_size_spin.setDecimals(1)
+        self.freeform_size_spin.setSuffix(" in")
+        self.freeform_size_spin.setValue(10.0)
+
+        self.freeform_rotation_spin = QDoubleSpinBox()
+        self.freeform_rotation_spin.setRange(0.0, 359.0)
+        self.freeform_rotation_spin.setDecimals(0)
+        self.freeform_rotation_spin.setSingleStep(15.0)
+        self.freeform_rotation_spin.setSuffix("°")
+        self.freeform_rotation_spin.setValue(0.0)
+
+        layout.addWidget(QLabel("Mode:"))
+        layout.addWidget(self.freeform_mode_combo)
+        layout.addWidget(QLabel("Shape:"))
+        layout.addWidget(self.freeform_shape_combo)
+        layout.addWidget(QLabel("Size:"))
+        layout.addWidget(self.freeform_size_spin)
+        layout.addWidget(QLabel("Angle:"))
+        layout.addWidget(self.freeform_rotation_spin)
+        layout.addStretch(1)
+
+        self.freeform_mode_combo.currentIndexChanged.connect(self._on_freeform_mode_changed)
+        self._sync_freeform_controls()
+        self._tool_pages[CanvasTool.DRAW_FREEFORM] = self.stack.addWidget(page)
+
+    def _build_eyedropper_page(self) -> None:
+        page = QWidget()
+        layout = QHBoxLayout(page)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(8)
+
+        self.eyedropper_sample_block_check = QCheckBox("Also sample block")
+        self.eyedropper_sample_block_check.setChecked(True)
+        tip = QLabel("Click any patch to sample its fabric (Tip: Alt+Click works from any tool)")
+        tip.setStyleSheet("color: #6B7280;")
+
+        layout.addWidget(self.eyedropper_sample_block_check)
+        layout.addWidget(tip)
+        layout.addStretch(1)
+
+        self._tool_pages[CanvasTool.EYEDROPPER] = self.stack.addWidget(page)
+
+    def _sync_freeform_controls(self) -> None:
+        mode = self.freeform_draw_mode()
+        self.freeform_shape_combo.setEnabled(mode == FreeformDrawMode.STAMP_APPLIQUE)
+        self.freeform_size_spin.setEnabled(mode != FreeformDrawMode.DRAW_POLYGON)
+        self.freeform_rotation_spin.setEnabled(mode != FreeformDrawMode.DRAW_POLYGON)
+
+    def _on_freeform_mode_changed(self) -> None:
+        self._sync_freeform_controls()
+        self.freeform_mode_changed.emit(self.freeform_draw_mode())
+
+    def freeform_draw_mode(self) -> FreeformDrawMode:
+        data = self.freeform_mode_combo.currentData()
+        if isinstance(data, FreeformDrawMode):
+            return data
+        if isinstance(data, str):
+            try:
+                return FreeformDrawMode(data)
+            except ValueError:
+                pass
+        return FreeformDrawMode.STAMP_APPLIQUE
+
+    def freeform_applique_shape(self) -> AppliqueShapeKind:
+        data = self.freeform_shape_combo.currentData()
+        if isinstance(data, AppliqueShapeKind):
+            return data
+        if isinstance(data, str):
+            try:
+                return AppliqueShapeKind(data)
+            except ValueError:
+                pass
+        return AppliqueShapeKind.STAR
+
+    def freeform_size_in(self) -> float:
+        return self.freeform_size_spin.value()
+
+    def freeform_rotation_deg(self) -> float:
+        return self.freeform_rotation_spin.value()
+
+    # ------------------------------------------------------------------
+    # Public state sync API
+    # ------------------------------------------------------------------
+
+    @property
+    def fabric_grid_mode(self) -> bool:
+        return self._fabric_grid_mode
+
+    @property
+    def modular_grid_mode(self) -> bool:
+        return self._modular_grid_mode
+
+    def _refresh_tool_badge(self) -> None:
+        if self._active_tool == CanvasTool.PLACE_BLOCK and self._fabric_grid_mode:
+            self.tool_badge.setText("Paint Fabric")
+        else:
+            self.tool_badge.setText(TOOL_TITLES[self._active_tool])
+
+    def set_fabric_grid_mode(
+        self,
+        enabled: bool,
+        grid_type: str = "square",
+        *,
+        modular_snap_together: bool = True,
+        modular_snap_increment_in: float = 1.0,
+    ) -> None:
+        """Switch Place options between square-block, modular mixed-size, and fabric-paint modes."""
+        self._fabric_grid_mode = enabled
+        self._modular_grid_mode = (not enabled) and (grid_type == "modular")
+        self._active_grid_type = grid_type
+
+        for widget in (
+            self.place_block_label,
+            self.place_block_combo,
+            self.place_rot_label,
+            self.place_rotation_combo,
+            self.place_flip_h_check,
+            self.place_flip_v_check,
+        ):
+            widget.setVisible(not enabled)
+        self.place_symmetry_check.setVisible((not enabled) and (not self._modular_grid_mode))
+
+        for mw in (
+            self.modular_size_label,
+            self.modular_preset_combo,
+            self.modular_width_spin,
+            self.modular_x_label,
+            self.modular_height_spin,
+            self.modular_snap_check,
+            self.modular_inc_label,
+            self.modular_inc_combo,
+        ):
+            mw.setVisible(self._modular_grid_mode)
+
+        if self._modular_grid_mode:
+            self._syncing = True
+            try:
+                self.modular_snap_check.setChecked(modular_snap_together)
+                self.modular_inc_combo.setEnabled(modular_snap_together)
+                idx = self.modular_inc_combo.findData(modular_snap_increment_in)
+                if idx >= 0:
+                    self.modular_inc_combo.setCurrentIndex(idx)
+            finally:
+                self._syncing = False
+
+        self.fill_empty_button.setVisible(not self._modular_grid_mode)
+        self.place_fabric_label.setVisible(enabled)
+        self.place_fabric_combo.setVisible(enabled)
+        self.place_fabric_tip.setVisible(enabled)
+
+        if enabled and grid_type == "wedding_ring":
+            self.fill_empty_button.setText("Auto-Color Rings")
+            self.fill_empty_button.setToolTip(
+                "Auto-fill empty Double Wedding Ring centers, melons, cornerstones, and arcs"
+            )
+        elif enabled:
+            self.fill_empty_button.setText("Fill Empty Cells")
+            self.fill_empty_button.setToolTip(
+                "Paint every empty cell on the active grid layer with the selected fabric"
+            )
+        else:
+            self.fill_empty_button.setText("Fill Empty Cells")
+            self.fill_empty_button.setToolTip(
+                "Place the selected block into every empty cell on the active grid layer"
+            )
+
+        block_scope_btn = self.scope_buttons.get(RecolorScope.BLOCK)
+        if block_scope_btn is not None:
+            if grid_type == "wedding_ring":
+                block_scope_btn.setText("Region")
+                block_scope_btn.setToolTip(
+                    "Recolor Scope: Region (2) — all centers, cornerstones, melons, or arcs"
+                )
+            else:
+                block_scope_btn.setText("Block")
+                block_scope_btn.setToolTip("Recolor Scope: Block (2)")
+
+        self._refresh_tool_badge()
+
+    def set_active_tool(self, tool: CanvasTool) -> None:
+        self._active_tool = tool
+        self._refresh_tool_badge()
+        page_idx = self._tool_pages.get(tool, 0)
+        self.stack.setCurrentIndex(page_idx)
+
+    def current_tool_page_index(self) -> int:
+        return self.stack.currentIndex()
+
+    def fussy_cut_mode_enabled(self) -> bool:
+        return self.fussy_cut_mode_check.isChecked()
+
+    def set_fussy_cut_mode(self, enabled: bool) -> None:
+        self.fussy_cut_mode_check.setChecked(bool(enabled))
+
+    def set_recolor_scope(self, scope: RecolorScope) -> None:
+        btn = self.scope_buttons.get(scope)
+        if btn is not None:
+            btn.setChecked(True)
+
+    def set_assets(
+        self,
+        blocks: list[Block],
+        fabrics: list[Fabric],
+        *,
+        selected_block_name: str | None = None,
+        selected_fabric_name: str | None = None,
+    ) -> None:
+        self._syncing = True
+        try:
+            self.place_block_combo.clear()
+            for block in blocks:
+                self.place_block_combo.addItem(render_block_icon(block, 20), block.name, block.name)
+            if selected_block_name is not None:
+                idx = self.place_block_combo.findData(selected_block_name)
+                if idx >= 0:
+                    self.place_block_combo.setCurrentIndex(idx)
+
+            self.recolor_fabric_combo.clear()
+            self.place_fabric_combo.clear()
+            # Cap dropdown population for instant refresh on 5,000+ fabric libraries
+            capped_fabrics = list(fabrics[:100])
+            if selected_fabric_name is not None and not any(
+                f.name == selected_fabric_name for f in capped_fabrics
+            ):
+                match = next((f for f in fabrics if f.name == selected_fabric_name), None)
+                if match is not None:
+                    capped_fabrics.insert(0, match)
+            for fabric in capped_fabrics:
+                icon = render_fabric_icon(fabric, 18)
+                self.recolor_fabric_combo.addItem(icon, fabric.name, fabric.name)
+                self.place_fabric_combo.addItem(icon, fabric.name, fabric.name)
+            if selected_fabric_name is not None:
+                idx = self.recolor_fabric_combo.findData(selected_fabric_name)
+                if idx >= 0:
+                    self.recolor_fabric_combo.setCurrentIndex(idx)
+                    self.place_fabric_combo.setCurrentIndex(idx)
+        finally:
+            self._syncing = False
+
+    def set_selected_block_name(self, name: str) -> None:
+        self._syncing = True
+        try:
+            idx = self.place_block_combo.findData(name)
+            if idx >= 0:
+                self.place_block_combo.setCurrentIndex(idx)
+        finally:
+            self._syncing = False
+
+    def set_selected_fabric_name(self, name: str) -> None:
+        self._syncing = True
+        try:
+            idx = self.recolor_fabric_combo.findData(name)
+            if idx >= 0:
+                self.recolor_fabric_combo.setCurrentIndex(idx)
+            p_idx = self.place_fabric_combo.findData(name)
+            if p_idx >= 0:
+                self.place_fabric_combo.setCurrentIndex(p_idx)
+        finally:
+            self._syncing = False
+
+    def set_selection_count(self, count: int) -> None:
+        suffix = "cell" if count == 1 else "cells"
+        self.selection_count_label.setText(f"{count} {suffix} selected")
+        self.save_selection_button.setVisible(True)
+        self.save_selection_button.setEnabled(count > 0)
+        self.copy_selection_button.setVisible(True)
+        self.copy_selection_button.setEnabled(count > 0)
+        self.paste_selection_button.setVisible(True)
+        self.delete_freeform_button.setVisible(False)
+        self.clear_selection_button.setEnabled(count > 0)
+
+    def set_clipboard_available(self, available: bool) -> None:
+        self.paste_selection_button.setEnabled(available)
+
+    def set_selected_freeform_label(self, label: str | None) -> None:
+        if label:
+            self.selection_count_label.setText(
+                f"Selected: {label} (drag to move, corners to scale, top handle to rotate)"
+            )
+            self.save_selection_button.setVisible(False)
+            self.copy_selection_button.setVisible(False)
+            self.paste_selection_button.setVisible(False)
+            self.delete_freeform_button.setVisible(True)
+            self.clear_selection_button.setEnabled(True)
+        else:
+            self.set_selection_count(0)
+
+    def symmetry_paint_enabled(self) -> bool:
+        return self.place_symmetry_check.isChecked()
+
+    def eyedropper_samples_block(self) -> bool:
+        return self.eyedropper_sample_block_check.isChecked()
+
+    def placement_rotation_deg(self) -> int:
+        return int(self.place_rotation_combo.currentData() or 0)
+
+    def placement_flip_h(self) -> bool:
+        return self.place_flip_h_check.isChecked()
+
+    def placement_flip_v(self) -> bool:
+        return self.place_flip_v_check.isChecked()
+
+    def rotate_click_action(self) -> RotateClickAction:
+        data = self.rotate_action_combo.currentData()
+        if isinstance(data, RotateClickAction):
+            return data
+        if isinstance(data, str):
+            try:
+                return RotateClickAction(data)
+            except ValueError:
+                pass
+        return RotateClickAction.ROTATE_CW
+
+    # ------------------------------------------------------------------
+    # Internal slots
+    # ------------------------------------------------------------------
+
+    def _on_place_block_combo_changed(self) -> None:
+        if self._syncing:
+            return
+        name = self.place_block_combo.currentData()
+        if isinstance(name, str):
+            self.block_selected_by_name.emit(name)
+
+    def _on_place_fabric_combo_changed(self) -> None:
+        if self._syncing:
+            return
+        name = self.place_fabric_combo.currentData()
+        if isinstance(name, str):
+            self.fabric_selected_by_name.emit(name)
+
+    def _on_recolor_fabric_changed(self) -> None:
+        if self._syncing:
+            return
+        name = self.recolor_fabric_combo.currentData()
+        if isinstance(name, str):
+            self.fabric_selected_by_name.emit(name)
+
+    def modular_block_size_in(self) -> tuple[float, float]:
+        return (self.modular_width_spin.value(), self.modular_height_spin.value())
+
+    def modular_snap_enabled(self) -> bool:
+        return self.modular_snap_check.isChecked()
+
+    def modular_snap_increment_in(self) -> float:
+        data = self.modular_inc_combo.currentData()
+        return float(data) if isinstance(data, (int, float)) else 1.0
+
+    def _on_modular_preset_changed(self) -> None:
+        sz = self.modular_preset_combo.currentData()
+        if isinstance(sz, (int, float)):
+            self.modular_width_spin.setValue(float(sz))
+            self.modular_height_spin.setValue(float(sz))
+
+    def _on_modular_snap_ui_changed(self) -> None:
+        enabled = self.modular_snap_check.isChecked()
+        self.modular_inc_combo.setEnabled(enabled)
+        if not self._syncing:
+            self.modular_snap_changed.emit(enabled, self.modular_snap_increment_in())
+
+    def _on_scope_btn_clicked(self, scope: RecolorScope) -> None:
+        if not self._syncing:
+            self.recolor_scope_selected.emit(scope)

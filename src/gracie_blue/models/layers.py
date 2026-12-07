@@ -1,0 +1,491 @@
+from __future__ import annotations
+
+import math
+from dataclasses import dataclass, field
+from typing import Literal
+
+from gracie_blue.models.assets import Point
+
+BorderEdge = Literal["top", "right", "bottom", "left"]
+BorderCorner = Literal["top_left", "top_right", "bottom_right", "bottom_left"]
+CornerStyle = Literal["butt", "mitered", "cornerstone"]
+BorderFillMode = Literal["solid", "pieced"]
+
+BORDER_EDGES: tuple[BorderEdge, ...] = ("top", "right", "bottom", "left")
+BORDER_CORNERS: tuple[BorderCorner, ...] = (
+    "top_left",
+    "top_right",
+    "bottom_right",
+    "bottom_left",
+)
+CORNER_STYLES: tuple[CornerStyle, ...] = ("butt", "mitered", "cornerstone")
+BORDER_FILL_MODES: tuple[BorderFillMode, ...] = ("solid", "pieced")
+
+
+@dataclass
+class Layer:
+    id: str
+    name: str
+    type: str = "layer"
+    visible: bool = True
+    locked: bool = False
+    opacity: float = 1.0
+
+    def __post_init__(self) -> None:
+        if not self.id or not self.id.strip():
+            raise ValueError("Layer id must not be empty.")
+        if not self.name or not self.name.strip():
+            raise ValueError("Layer name must not be empty.")
+        if not 0.0 <= self.opacity <= 1.0:
+            raise ValueError("Layer opacity must be between 0.0 and 1.0.")
+
+
+@dataclass
+class GridSpec:
+    grid_type: str = "square"
+    cols: int = 4
+    rows: int = 4
+    cell_width_in: float = 12.0
+    cell_height_in: float = 12.0
+    origin_x_in: float = 0.0
+    origin_y_in: float = 0.0
+    clip_width_in: float | None = None
+    clip_height_in: float | None = None
+    fit_to_canvas: bool = True
+    sashing_width_in: float = 0.0
+    sashing_fabric_id: str | None = None
+    sashing_cornerstones: bool = False
+    sashing_cornerstone_fabric_id: str | None = None
+    sashing_outer_edges: bool = False
+    snap_blocks_together: bool = True
+    snap_increment_in: float = 1.0
+
+    def __post_init__(self) -> None:
+        if self.cols < 1 or self.rows < 1:
+            raise ValueError("Grid cols and rows must be >= 1.")
+        if self.cell_width_in <= 0 or self.cell_height_in <= 0:
+            raise ValueError("Grid cell dimensions must be positive.")
+        if self.clip_width_in is not None and self.clip_width_in <= 0:
+            raise ValueError("Grid clip_width_in must be positive when set.")
+        if self.clip_height_in is not None and self.clip_height_in <= 0:
+            raise ValueError("Grid clip_height_in must be positive when set.")
+        if self.sashing_width_in < 0:
+            raise ValueError("Grid sashing_width_in must be non-negative.")
+        if self.snap_increment_in <= 0:
+            raise ValueError("Grid snap_increment_in must be positive.")
+
+
+@dataclass
+class FussyCutTransform:
+    """Per-patch fabric print positioning for fussy cutting (offsets in quilt inches)."""
+
+    offset_x_in: float = 0.0
+    offset_y_in: float = 0.0
+    rotation_deg: float = 0.0
+    scale: float = 1.0
+    flip_h: bool = False
+
+    def __post_init__(self) -> None:
+        self.offset_x_in = float(self.offset_x_in)
+        self.offset_y_in = float(self.offset_y_in)
+        self.rotation_deg = float(self.rotation_deg) % 360.0
+        self.scale = max(0.1, min(6.0, float(self.scale)))
+        self.flip_h = bool(self.flip_h)
+
+    def is_identity(self) -> bool:
+        return (
+            abs(self.offset_x_in) <= 1e-6
+            and abs(self.offset_y_in) <= 1e-6
+            and (abs(self.rotation_deg) <= 1e-6 or abs(self.rotation_deg - 360.0) <= 1e-6)
+            and abs(self.scale - 1.0) <= 1e-6
+            and not self.flip_h
+        )
+
+
+@dataclass
+class CellPlacement:
+    block_key: str
+    rotation_deg: int = 0
+    flip_h: bool = False
+    flip_v: bool = False
+    slot_fabrics: dict[int, str] = field(default_factory=dict)
+    patch_overrides: dict[int, str] = field(default_factory=dict)
+    fussy_cuts: dict[int, FussyCutTransform] = field(default_factory=dict)
+
+    def __post_init__(self) -> None:
+        if not self.block_key:
+            raise ValueError("block_key must not be empty.")
+        self.rotation_deg = int(self.rotation_deg) % 360
+        self.slot_fabrics = {int(k): v for k, v in self.slot_fabrics.items()}
+        self.patch_overrides = {int(k): v for k, v in self.patch_overrides.items()}
+        self.fussy_cuts = {int(k): v for k, v in self.fussy_cuts.items()}
+
+
+@dataclass
+class GridLayer(Layer):
+    type: str = "grid"
+    grid_spec: GridSpec = field(default_factory=GridSpec)
+    cells: dict[str, CellPlacement] = field(default_factory=dict)
+    modular_blocks: list[FloatingBlock] = field(default_factory=list)
+
+    def __post_init__(self) -> None:
+        super().__post_init__()
+        if self.type != "grid":
+            raise ValueError(f"GridLayer must have type='grid', got {self.type!r}.")
+        mod_ids = [b.id for b in self.modular_blocks]
+        if len(mod_ids) != len(set(mod_ids)):
+            raise ValueError("Modular FloatingBlock IDs within a GridLayer must be unique.")
+
+    def get_modular_block(self, item_id: str) -> FloatingBlock:
+        for fb in self.modular_blocks:
+            if fb.id == item_id:
+                return fb
+        raise KeyError(f"Modular block {item_id!r} not found on layer '{self.id}'.")
+
+
+@dataclass
+class RectBounds:
+    x: float = 0.0
+    y: float = 0.0
+    width: float = 0.0
+    height: float = 0.0
+
+    def __post_init__(self) -> None:
+        if self.width < 0 or self.height < 0:
+            raise ValueError("RectBounds width and height must be non-negative.")
+
+
+@dataclass
+class BorderWidths:
+    top: float = 0.0
+    right: float = 0.0
+    bottom: float = 0.0
+    left: float = 0.0
+
+    def __post_init__(self) -> None:
+        if any(w < 0 for w in (self.top, self.right, self.bottom, self.left)):
+            raise ValueError("Border widths must be non-negative.")
+
+    @classmethod
+    def uniform(cls, width_in: float) -> BorderWidths:
+        return cls(top=width_in, right=width_in, bottom=width_in, left=width_in)
+
+
+@dataclass
+class BorderSpec:
+    inner_bounds_in: RectBounds = field(default_factory=RectBounds)
+    widths_in: BorderWidths = field(default_factory=BorderWidths)
+    corner_style: CornerStyle = "butt"
+    fill_mode: BorderFillMode = "solid"
+    edge_fabrics: dict[str, str] = field(default_factory=dict)
+    cornerstone_fabrics: dict[str, str] = field(default_factory=dict)
+    pieced_block_key: str | None = None
+    pieced_unit_length_in: float = 4.0
+    pieced_slot_fabrics: dict[int, str] = field(default_factory=dict)
+    cornerstone_block_key: str | None = None
+    fit_to_canvas: bool = True
+
+    def __post_init__(self) -> None:
+        if self.corner_style not in CORNER_STYLES:
+            raise ValueError(f"Unsupported corner_style: {self.corner_style!r}.")
+        if self.fill_mode not in BORDER_FILL_MODES:
+            raise ValueError(f"Unsupported fill_mode: {self.fill_mode!r}.")
+        if self.pieced_unit_length_in <= 0:
+            raise ValueError("pieced_unit_length_in must be positive.")
+        for edge in self.edge_fabrics:
+            if edge not in BORDER_EDGES:
+                raise ValueError(f"Invalid border edge key: {edge!r}.")
+        for corner in self.cornerstone_fabrics:
+            if corner not in BORDER_CORNERS:
+                raise ValueError(f"Invalid cornerstone key: {corner!r}.")
+        self.pieced_slot_fabrics = {int(k): v for k, v in self.pieced_slot_fabrics.items()}
+
+    def outer_bounds_in(self) -> RectBounds:
+        return RectBounds(
+            x=self.inner_bounds_in.x - self.widths_in.left,
+            y=self.inner_bounds_in.y - self.widths_in.top,
+            width=self.inner_bounds_in.width + self.widths_in.left + self.widths_in.right,
+            height=self.inner_bounds_in.height + self.widths_in.top + self.widths_in.bottom,
+        )
+
+
+@dataclass
+class BorderLayer(Layer):
+    type: str = "border"
+    border_spec: BorderSpec = field(default_factory=BorderSpec)
+
+    def __post_init__(self) -> None:
+        super().__post_init__()
+        if self.type != "border":
+            raise ValueError(f"BorderLayer must have type='border', got {self.type!r}.")
+
+
+@dataclass
+class FreeformPolygon:
+    """Freely placed vector polygon (appliqué / improv shape) in quilt inches."""
+
+    id: str
+    points: list[Point]
+    x_in: float = 0.0
+    y_in: float = 0.0
+    scale: float = 1.0
+    rotation_deg: float = 0.0
+    fabric_id: str | None = None
+    name: str = "Shape"
+    fussy_cut: FussyCutTransform | None = None
+
+    def __post_init__(self) -> None:
+        if not self.id or not self.id.strip():
+            raise ValueError("FreeformPolygon id must not be empty.")
+        if self.scale <= 0:
+            raise ValueError("FreeformPolygon scale must be positive.")
+        normalized: list[Point] = [(float(pt[0]), float(pt[1])) for pt in self.points]
+        if len(normalized) < 3:
+            raise ValueError("FreeformPolygon must have at least 3 points.")
+        self.points = normalized
+        self.rotation_deg = float(self.rotation_deg) % 360.0
+
+    def world_points(self) -> list[Point]:
+        """Return polygon vertices transformed into quilt-inch coordinates."""
+        rad = math.radians(self.rotation_deg)
+        cos_a = math.cos(rad)
+        sin_a = math.sin(rad)
+        result: list[Point] = []
+        for lx, ly in self.points:
+            sx, sy = lx * self.scale, ly * self.scale
+            rx = sx * cos_a - sy * sin_a
+            ry = sx * sin_a + sy * cos_a
+            result.append((self.x_in + rx, self.y_in + ry))
+        return result
+
+
+@dataclass
+class FloatingBlock:
+    """Freely positioned, scaled, and rotated reusable Block on a FreeformLayer."""
+
+    id: str
+    block_key: str
+    x_in: float = 0.0
+    y_in: float = 0.0
+    width_in: float = 12.0
+    height_in: float = 12.0
+    scale: float = 1.0
+    rotation_deg: float = 0.0
+    flip_h: bool = False
+    flip_v: bool = False
+    slot_fabrics: dict[int, str] = field(default_factory=dict)
+    patch_overrides: dict[int, str] = field(default_factory=dict)
+    name: str = ""
+    fussy_cuts: dict[int, FussyCutTransform] = field(default_factory=dict)
+
+    def __post_init__(self) -> None:
+        if not self.id or not self.id.strip():
+            raise ValueError("FloatingBlock id must not be empty.")
+        if not self.block_key:
+            raise ValueError("FloatingBlock block_key must not be empty.")
+        if self.width_in <= 0 or self.height_in <= 0:
+            raise ValueError("FloatingBlock width_in and height_in must be positive.")
+        if self.scale <= 0:
+            raise ValueError("FloatingBlock scale must be positive.")
+        self.rotation_deg = float(self.rotation_deg) % 360.0
+        self.slot_fabrics = {int(k): v for k, v in self.slot_fabrics.items()}
+        self.patch_overrides = {int(k): v for k, v in self.patch_overrides.items()}
+        self.fussy_cuts = {int(k): v for k, v in self.fussy_cuts.items()}
+
+    def cell_polygon(self) -> list[Point]:
+        """Return the 4 rotated/scaled corners of this floating block in quilt inches."""
+        hw = (self.width_in * self.scale) / 2.0
+        hh = (self.height_in * self.scale) / 2.0
+        rad = math.radians(self.rotation_deg)
+        cos_a = math.cos(rad)
+        sin_a = math.sin(rad)
+        corners = [(-hw, -hh), (hw, -hh), (hw, hh), (-hw, hh)]
+        return [
+            (self.x_in + cx * cos_a - cy * sin_a, self.y_in + cx * sin_a + cy * cos_a)
+            for cx, cy in corners
+        ]
+
+
+@dataclass
+class FreeformLayer(Layer):
+    """Vector layer holding freely placed appliqué polygons and floating blocks."""
+
+    type: str = "freeform"
+    polygons: list[FreeformPolygon] = field(default_factory=list)
+    blocks: list[FloatingBlock] = field(default_factory=list)
+
+    def __post_init__(self) -> None:
+        super().__post_init__()
+        if self.type != "freeform":
+            raise ValueError(f"FreeformLayer must have type='freeform', got {self.type!r}.")
+        poly_ids = [p.id for p in self.polygons]
+        block_ids = [b.id for b in self.blocks]
+        if len(poly_ids) != len(set(poly_ids)):
+            raise ValueError("FreeformPolygon IDs within a FreeformLayer must be unique.")
+        if len(block_ids) != len(set(block_ids)):
+            raise ValueError("FloatingBlock IDs within a FreeformLayer must be unique.")
+
+    def get_polygon(self, item_id: str) -> FreeformPolygon:
+        for poly in self.polygons:
+            if poly.id == item_id:
+                return poly
+        raise KeyError(f"FreeformPolygon {item_id!r} not found on layer '{self.id}'.")
+
+    def get_block(self, item_id: str) -> FloatingBlock:
+        for fb in self.blocks:
+            if fb.id == item_id:
+                return fb
+        raise KeyError(f"FloatingBlock {item_id!r} not found on layer '{self.id}'.")
+
+
+@dataclass
+class ReferenceLayer(Layer):
+    """Background photo/sketch layer with adjustable opacity for tracing."""
+
+    type: str = "reference"
+    locked: bool = True
+    opacity: float = 0.45
+    image_path: str = ""
+    x_in: float = 0.0
+    y_in: float = 0.0
+    width_in: float = 48.0
+    height_in: float = 48.0
+    rotation_deg: float = 0.0
+
+    def __post_init__(self) -> None:
+        super().__post_init__()
+        if self.type != "reference":
+            raise ValueError(f"ReferenceLayer must have type='reference', got {self.type!r}.")
+        if self.width_in <= 0 or self.height_in <= 0:
+            raise ValueError("ReferenceLayer width_in and height_in must be positive.")
+        self.rotation_deg = float(self.rotation_deg) % 360.0
+
+
+@dataclass
+class FPPPiece:
+    """Single numbered piece inside a Foundation Paper Piecing section (normalized [0, 1])."""
+
+    piece_number: int
+    points: list[Point]
+    color_slot: int = 1
+    fabric_id: str | None = None
+    label: str = ""
+    fussy_cut: FussyCutTransform | None = None
+
+    def __post_init__(self) -> None:
+        if self.piece_number < 1:
+            raise ValueError("FPPPiece piece_number must be >= 1.")
+        if self.color_slot < 1:
+            raise ValueError("FPPPiece color_slot must be >= 1.")
+        normalized: list[Point] = [(float(pt[0]), float(pt[1])) for pt in self.points]
+        if len(normalized) < 3:
+            raise ValueError("FPPPiece must have at least 3 points.")
+        self.points = normalized
+
+
+@dataclass
+class FPPSection:
+    """Foundation Paper Piecing section with sewing-order pieces and physical dimensions."""
+
+    id: str
+    label: str = "A"
+    x_in: float = 0.0
+    y_in: float = 0.0
+    width_in: float = 12.0
+    height_in: float = 12.0
+    rotation_deg: float = 0.0
+    pieces: list[FPPPiece] = field(default_factory=list)
+
+    def __post_init__(self) -> None:
+        if not self.id or not self.id.strip():
+            raise ValueError("FPPSection id must not be empty.")
+        if not self.label or not self.label.strip():
+            self.label = "A"
+        if self.width_in <= 0 or self.height_in <= 0:
+            raise ValueError("FPPSection width_in and height_in must be positive.")
+        self.rotation_deg = float(self.rotation_deg) % 360.0
+        nums = [p.piece_number for p in self.pieces]
+        if len(nums) != len(set(nums)):
+            raise ValueError("FPPPiece piece_number values within a section must be unique.")
+
+    def get_piece(self, piece_number: int) -> FPPPiece:
+        for piece in self.pieces:
+            if piece.piece_number == piece_number:
+                return piece
+        raise KeyError(f"Piece #{piece_number} not found in FPP section '{self.label}'.")
+
+    def piece_display_label(self, piece: FPPPiece) -> str:
+        return piece.label if piece.label else f"{self.label}{piece.piece_number}"
+
+    def section_quad_in(self) -> list[Point]:
+        """Return the 4 rotated corners of this FPP section in quilt inches."""
+        cx = self.x_in + self.width_in / 2.0
+        cy = self.y_in + self.height_in / 2.0
+        hw = self.width_in / 2.0
+        hh = self.height_in / 2.0
+        rad = math.radians(self.rotation_deg)
+        cos_a = math.cos(rad)
+        sin_a = math.sin(rad)
+        corners = [(-hw, -hh), (hw, -hh), (hw, hh), (-hw, hh)]
+        return [
+            (cx + dx * cos_a - dy * sin_a, cy + dx * sin_a + dy * cos_a)
+            for dx, dy in corners
+        ]
+
+
+@dataclass
+class FPPLayer(Layer):
+    """Foundation Paper Piecing layer holding numbered sections for template export."""
+
+    type: str = "fpp"
+    sections: list[FPPSection] = field(default_factory=list)
+    show_numbers: bool = True
+
+    def __post_init__(self) -> None:
+        super().__post_init__()
+        if self.type != "fpp":
+            raise ValueError(f"FPPLayer must have type='fpp', got {self.type!r}.")
+        sec_ids = [s.id for s in self.sections]
+        if len(sec_ids) != len(set(sec_ids)):
+            raise ValueError("FPPSection IDs within an FPPLayer must be unique.")
+
+    def get_section(self, section_id: str) -> FPPSection:
+        for section in self.sections:
+            if section.id == section_id:
+                return section
+        raise KeyError(f"FPPSection {section_id!r} not found on layer '{self.id}'.")
+
+
+@dataclass
+class FPPPattern:
+    """Reusable multi-section Foundation Paper Piecing pattern stored in the FPP Library."""
+
+    name: str
+    width_in: float = 12.0
+    height_in: float = 12.0
+    sections: list[FPPSection] = field(default_factory=list)
+    notes: str = ""
+    assembly_steps: list[str] = field(default_factory=list)
+    is_builtin: bool = False
+    source_library_id: int | None = None
+    created_at: str | None = None
+
+    def __post_init__(self) -> None:
+        if not self.name or not self.name.strip():
+            raise ValueError("FPPPattern name must not be empty.")
+        if self.width_in <= 0 or self.height_in <= 0:
+            raise ValueError("FPPPattern width_in and height_in must be positive.")
+        sec_ids = [s.id for s in self.sections]
+        if len(sec_ids) != len(set(sec_ids)):
+            raise ValueError("FPPSection IDs within an FPPPattern must be unique.")
+
+    @property
+    def total_piece_count(self) -> int:
+        return sum(len(sec.pieces) for sec in self.sections)
+
+    @property
+    def section_labels(self) -> list[str]:
+        return [sec.label for sec in self.sections]
+
+    def color_slots(self) -> list[int]:
+        return sorted({p.color_slot for sec in self.sections for p in sec.pieces})

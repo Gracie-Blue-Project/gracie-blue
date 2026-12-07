@@ -1,0 +1,14 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=Gracie Blue
+GenericName=Quilt Designer
+Comment=Linux-native quilt design studio with blocks, swatches, stash, and printable patterns
+Exec=@EXEC_PATH@ %f
+Icon=gracie-blue
+Terminal=false
+Categories=Graphics;2DGraphics;VectorGraphics;
+Keywords=quilt;quilting;sewing;patchwork;fpp;fabric;
+MimeType=application/x-gracie-blue-quilt;
+StartupNotify=true
+StartupWMClass=gracie-blue

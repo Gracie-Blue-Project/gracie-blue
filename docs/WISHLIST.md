@@ -1,0 +1,56 @@
+# Gracie Blue — Wishlist, Rough Edges & Testing Notes
+
+A living scratchpad for bugs, rough edges, UX tweaks, and future feature ideas discovered while using **Gracie Blue**.
+Referenced by [DESIGN.md](DESIGN.md).
+
+---
+
+## Rough Edges & Bugs
+*Jot down anything that feels clunky, breaks, or doesn't behave the way you expected.*
+
+- [ ] *(Add new items here as you test!)*
+
+---
+
+## UX & Workflow Tweaks
+*Small quality-of-life improvements, shortcuts, labels, or layout adjustments.*
+
+- [ ] *(Add new ideas here!)*
+
+---
+
+## Feature Wishlist & Exploratory R&D
+*Bigger features and future capabilities to consider beyond Phase 3.*
+
+- [ ] *(Add new big ideas here!)*
+
+---
+
+## Promoted to Phase 3 Roadmap (in [DESIGN.md](DESIGN.md))
+- **Milestone 13 (Icon-First UI, Tooltips & Label Polish) *(Done)*:**
+  - Fix squished/clipped text labels on buttons.
+  - Remove underscores (`snake_case`) from UI labels.
+  - Replace Layers panel arrows with crisp custom vector arrow icons.
+  - Expand tooltips across tool panel, toolbars, and menus.
+  - Move toward icon-first UI controls with info in tooltips.
+- **Milestone 14 (Effortless Stash Entry, Smart Swatch Capture & Stash-Driven Design) *(Done)*:**
+  - Low-friction stash entry (palette quick-add, spreadsheet bulk grid, shorthand parser, bundle adder, swatch-import-to-stash, CSV import/export, inline `±¼ yd` steppers).
+  - Smart swatch capture & ingestion (scanner DPI auto-scale, multi-swatch scan splitter, 4-corner perspective flatten + white-balance eyedropper, `Ctrl+V` clipboard paste, auto-trim vendor borders, filename metadata parsing, and watched inbox / LAN phone upload — see [SWATCH_CAPTURE_GUIDE.md](SWATCH_CAPTURE_GUIDE.md)).
+  - Smart stash sufficiency & eligible-fabric matcher ("which fabrics in my stash have enough yardage / cut size for this design?"), live stash usage meter, Auto-Color From Stash, wideback/backing finder, and precut calculator.
+- **Milestone 15 (Color Harmony, Value Balance & Modular Layouts) *(Done)*:**
+  - Hero Print → Matching Palette Extractor, Live Value Distribution Bar, Modular / Mixed-Size Snapping Grid (`Snap Together` toggleable seam-to-seam placement), and On-Point setting & corner triangle cutting math.
+- **Milestone 16 (Sewing Room Companion) *(Done)*:**
+  - Project Spec Card (`File → Project Spec Card…`, live Quilt Label preview, stored in `.gracie` & printed on Pattern PDF) and interactive Cutting Mat Checklist (checkable WOF strips in `Yardage & Cutting Estimator` + printable checkboxes on Pattern PDF).
+- **Milestone 17 (Dedicated FPP Designer Workshop & FPP Library) *(Done)*:**
+  - First-class reusable `FPPPattern` assets in SQLite (schema v4) + dedicated **FPP** tab in the Library palette (4 built-in multi-section starters, `.graciefpp` pack import/export, direct placement onto quilt layouts).
+  - Dedicated **FPP Designer** workshop (`Library → FPP Designer Workshop…` / `Ctrl+Shift+F`, or `gracie-blue --fpp`): reference photo underlay, freeform straight-line polygon splitting, piece merging, multi-section grouping (`A–F`), automatic Y-seam & sewing-order validator, step-through sewing preview, live Library/Stash fabric coloring, and Page 1 Assembly Key + 1:1 mirrored section PDF export.
+- **Milestone 18 (Photo-to-Quilt & Photo-to-FPP Pipeline) *(Done)*:**
+  - Stage 1: Photo-to-Mosaic / Postage-Stamp & HST Quilt matched to personal stash or solids library (`Pattern → Photo-to-Quilt Studio…`).
+  - Stage 2: Zero-Y-seam BSP straight-line Photo-to-FPP Vectorization (1/2/4 sections) with automatic valid sewing order, opening directly in the FPP Designer with the source photo loaded.
+
+---
+
+## Notes & Ideas Scratchpad
+*Freeform notes while designing quilts.*
+
+- 

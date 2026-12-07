@@ -1,0 +1,977 @@
+{
+  "schema_version": 1,
+  "quilt": {
+    "name": "Harvest Stars On-Point",
+    "display_units": "in",
+    "width_in": 59.5,
+    "height_in": 52.43,
+    "seam_allowance_in": 0.25
+  },
+  "fabrics": {
+    "fab_1": {
+      "source_library_id": 48,
+      "name": "Bella Porcelain",
+      "color_hex": "#F5F1E8",
+      "image_path": null,
+      "swatch_scale_in": 4.0,
+      "width_in": 42.0,
+      "manufacturer": "Moda"
+    },
+    "fab_2": {
+      "source_library_id": 57,
+      "name": "AGF Terracotta Tile",
+      "color_hex": "#B95C42",
+      "image_path": null,
+      "swatch_scale_in": 4.0,
+      "width_in": 42.0,
+      "manufacturer": "Art Gallery"
+    },
+    "fab_3": {
+      "source_library_id": 53,
+      "name": "Bella Mustard Seed",
+      "color_hex": "#C99636",
+      "image_path": null,
+      "swatch_scale_in": 4.0,
+      "width_in": 42.0,
+      "manufacturer": "Moda"
+    },
+    "fab_4": {
+      "source_library_id": 54,
+      "name": "Bella Olive Branch",
+      "color_hex": "#63734C",
+      "image_path": null,
+      "swatch_scale_in": 4.0,
+      "width_in": 42.0,
+      "manufacturer": "Moda"
+    },
+    "fab_5": {
+      "source_library_id": 17,
+      "name": "Kona Espresso",
+      "color_hex": "#4B362A",
+      "image_path": null,
+      "swatch_scale_in": 4.0,
+      "width_in": 42.0,
+      "manufacturer": "Robert Kaufman"
+    },
+    "fab_6": {
+      "source_library_id": 52,
+      "name": "Bella Barn Red",
+      "color_hex": "#9B2C2C",
+      "image_path": null,
+      "swatch_scale_in": 4.0,
+      "width_in": 42.0,
+      "manufacturer": "Moda"
+    }
+  },
+  "blocks": {
+    "blk_1": {
+      "source_library_id": 12,
+      "name": "Churn Dash",
+      "geometry_family": "square",
+      "grid_cols": 3,
+      "grid_rows": 3,
+      "patches": [
+        {
+          "patch_index": 0,
+          "shape_type": "polygon",
+          "points": [
+            [
+              0.3333333333333333,
+              0.16666666666666666
+            ],
+            [
+              0.3333333333333333,
+              0.0
+            ],
+            [
+              0.6666666666666667,
+              0.0
+            ],
+            [
+              0.6666666666666667,
+              0.16666666666666666
+            ]
+          ],
+          "color_slot": 1
+        },
+        {
+          "patch_index": 1,
+          "shape_type": "polygon",
+          "points": [
+            [
+              0.0,
+              0.0
+            ],
+            [
+              0.3333333333333333,
+              0.0
+            ],
+            [
+              0.0,
+              0.33333333333333337
+            ]
+          ],
+          "color_slot": 1
+        },
+        {
+          "patch_index": 2,
+          "shape_type": "polygon",
+          "points": [
+            [
+              1.0,
+              0.0
+            ],
+            [
+              1.0,
+              0.3333333333333333
+            ],
+            [
+              0.6666666666666667,
+              0.0
+            ]
+          ],
+          "color_slot": 1
+        },
+        {
+          "patch_index": 3,
+          "shape_type": "polygon",
+          "points": [
+            [
+              0.3333333333333333,
+              0.3333333333333333
+            ],
+            [
+              0.0,
+              0.33333333333333337
+            ],
+            [
+              0.3333333333333333,
+              0.0
+            ]
+          ],
+          "color_slot": 2
+        },
+        {
+          "patch_index": 4,
+          "shape_type": "polygon",
+          "points": [
+            [
+              0.6666666666666667,
+              0.3333333333333333
+            ],
+            [
+              0.6666666666666667,
+              0.0
+            ],
+            [
+              1.0,
+              0.3333333333333333
+            ]
+          ],
+          "color_slot": 2
+        },
+        {
+          "patch_index": 5,
+          "shape_type": "polygon",
+          "points": [
+            [
+              0.6666666666666667,
+              0.3333333333333333
+            ],
+            [
+              0.3333333333333333,
+              0.3333333333333333
+            ],
+            [
+              0.3333333333333333,
+              0.16666666666666666
+            ],
+            [
+              0.6666666666666667,
+              0.16666666666666666
+            ]
+          ],
+          "color_slot": 2
+        },
+        {
+          "patch_index": 6,
+          "shape_type": "polygon",
+          "points": [
+            [
+              0.0,
+              0.33333333333333337
+            ],
+            [
+              0.16666666666666666,
+              0.3333333333333333
+            ],
+            [
+              0.16666666666666666,
+              0.6666666666666667
+            ],
+            [
+              0.0,
+              0.6666666666666667
+            ]
+          ],
+          "color_slot": 1
+        },
+        {
+          "patch_index": 7,
+          "shape_type": "polygon",
+          "points": [
+            [
+              0.3333333333333333,
+              0.3333333333333333
+            ],
+            [
+              0.3333333333333333,
+              0.6666666666666667
+            ],
+            [
+              0.16666666666666666,
+              0.6666666666666667
+            ],
+            [
+              0.16666666666666666,
+              0.3333333333333333
+            ]
+          ],
+          "color_slot": 2
+        },
+        {
+          "patch_index": 8,
+          "shape_type": "polygon",
+          "points": [
+            [
+              0.6666666666666667,
+              0.3333333333333333
+            ],
+            [
+              0.6666666666666667,
+              0.6666666666666667
+            ],
+            [
+              0.3333333333333333,
+              0.6666666666666667
+            ],
+            [
+              0.3333333333333333,
+              0.3333333333333333
+            ]
+          ],
+          "color_slot": 1
+        },
+        {
+          "patch_index": 9,
+          "shape_type": "polygon",
+          "points": [
+            [
+              0.6666666666666667,
+              0.3333333333333333
+            ],
+            [
+              0.8333333333333334,
+              0.3333333333333333
+            ],
+            [
+              0.8333333333333334,
+              0.6666666666666667
+            ],
+            [
+              0.6666666666666667,
+              0.6666666666666667
+            ]
+          ],
+          "color_slot": 2
+        },
+        {
+          "patch_index": 10,
+          "shape_type": "polygon",
+          "points": [
+            [
+              0.8333333333333334,
+              0.3333333333333333
+            ],
+            [
+              1.0,
+              0.3333333333333333
+            ],
+            [
+              1.0,
+              0.6666666666666667
+            ],
+            [
+              0.8333333333333334,
+              0.6666666666666667
+            ]
+          ],
+          "color_slot": 1
+        },
+        {
+          "patch_index": 11,
+          "shape_type": "polygon",
+          "points": [
+            [
+              0.3333333333333333,
+              0.6666666666666667
+            ],
+            [
+              0.6666666666666667,
+              0.6666666666666667
+            ],
+            [
+              0.6666666666666667,
+              0.8333333333333334
+            ],
+            [
+              0.3333333333333333,
+              0.8333333333333334
+            ]
+          ],
+          "color_slot": 2
+        },
+        {
+          "patch_index": 12,
+          "shape_type": "polygon",
+          "points": [
+            [
+              0.33333333333333326,
+              1.0
+            ],
+            [
+              0.0,
+              0.6666666666666667
+            ],
+            [
+              0.3333333333333333,
+              0.6666666666666667
+            ]
+          ],
+          "color_slot": 2
+        },
+        {
+          "patch_index": 13,
+          "shape_type": "polygon",
+          "points": [
+            [
+              1.0,
+              0.6666666666666667
+            ],
+            [
+              0.6666666666666667,
+              1.0
+            ],
+            [
+              0.6666666666666667,
+              0.6666666666666667
+            ]
+          ],
+          "color_slot": 2
+        },
+        {
+          "patch_index": 14,
+          "shape_type": "polygon",
+          "points": [
+            [
+              0.33333333333333326,
+              1.0
+            ],
+            [
+              0.0,
+              1.0
+            ],
+            [
+              0.0,
+              0.6666666666666667
+            ]
+          ],
+          "color_slot": 1
+        },
+        {
+          "patch_index": 15,
+          "shape_type": "polygon",
+          "points": [
+            [
+              1.0,
+              0.6666666666666667
+            ],
+            [
+              1.0,
+              1.0
+            ],
+            [
+              0.6666666666666667,
+              1.0
+            ]
+          ],
+          "color_slot": 1
+        },
+        {
+          "patch_index": 16,
+          "shape_type": "polygon",
+          "points": [
+            [
+              0.6666666666666667,
+              1.0
+            ],
+            [
+              0.33333333333333326,
+              1.0
+            ],
+            [
+              0.3333333333333333,
+              0.8333333333333334
+            ],
+            [
+              0.6666666666666667,
+              0.8333333333333334
+            ]
+          ],
+          "color_slot": 1
+        }
+      ]
+    },
+    "blk_2": {
+      "source_library_id": 18,
+      "name": "Friendship Star",
+      "geometry_family": "square",
+      "grid_cols": 3,
+      "grid_rows": 3,
+      "patches": [
+        {
+          "patch_index": 0,
+          "shape_type": "polygon",
+          "points": [
+            [
+              0.3333333333333333,
+              0.3333333333333333
+            ],
+            [
+              0.3333333333333333,
+              0.0
+            ],
+            [
+              0.6666666666666666,
+              0.0
+            ]
+          ],
+          "color_slot": 1
+        },
+        {
+          "patch_index": 1,
+          "shape_type": "polygon",
+          "points": [
+            [
+              0.3333333333333333,
+              0.3333333333333333
+            ],
+            [
+              0.0,
+              0.33333333333333337
+            ],
+            [
+              0.0,
+              0.0
+            ],
+            [
+              0.3333333333333333,
+              0.0
+            ]
+          ],
+          "color_slot": 1
+        },
+        {
+          "patch_index": 2,
+          "shape_type": "polygon",
+          "points": [
+            [
+              1.0,
+              0.0
+            ],
+            [
+              1.0,
+              0.3333333333333333
+            ],
+            [
+              0.6666666666666667,
+              0.3333333333333333
+            ],
+            [
+              0.6666666666666666,
+              0.0
+            ]
+          ],
+          "color_slot": 1
+        },
+        {
+          "patch_index": 3,
+          "shape_type": "polygon",
+          "points": [
+            [
+              0.3333333333333333,
+              0.3333333333333333
+            ],
+            [
+              0.6666666666666666,
+              0.0
+            ],
+            [
+              0.6666666666666667,
+              0.3333333333333333
+            ]
+          ],
+          "color_slot": 2
+        },
+        {
+          "patch_index": 4,
+          "shape_type": "polygon",
+          "points": [
+            [
+              0.3333333333333333,
+              0.3333333333333333
+            ],
+            [
+              0.3333333333333333,
+              0.6666666666666667
+            ],
+            [
+              0.0,
+              0.33333333333333337
+            ]
+          ],
+          "color_slot": 2
+        },
+        {
+          "patch_index": 5,
+          "shape_type": "polygon",
+          "points": [
+            [
+              1.0,
+              0.3333333333333333
+            ],
+            [
+              1.0,
+              0.6666666666666666
+            ],
+            [
+              0.6666666666666667,
+              0.3333333333333333
+            ]
+          ],
+          "color_slot": 1
+        },
+        {
+          "patch_index": 6,
+          "shape_type": "polygon",
+          "points": [
+            [
+              0.3333333333333333,
+              0.3333333333333333
+            ],
+            [
+              0.6666666666666667,
+              0.3333333333333333
+            ],
+            [
+              0.6666666666666667,
+              0.6666666666666667
+            ],
+            [
+              0.3333333333333333,
+              0.6666666666666667
+            ]
+          ],
+          "color_slot": 2
+        },
+        {
+          "patch_index": 7,
+          "shape_type": "polygon",
+          "points": [
+            [
+              0.3333333333333333,
+              0.6666666666666667
+            ],
+            [
+              0.0,
+              0.6666666666666667
+            ],
+            [
+              0.0,
+              0.33333333333333337
+            ]
+          ],
+          "color_slot": 1
+        },
+        {
+          "patch_index": 8,
+          "shape_type": "polygon",
+          "points": [
+            [
+              0.6666666666666667,
+              0.3333333333333333
+            ],
+            [
+              1.0,
+              0.6666666666666666
+            ],
+            [
+              0.6666666666666667,
+              0.6666666666666667
+            ]
+          ],
+          "color_slot": 2
+        },
+        {
+          "patch_index": 9,
+          "shape_type": "polygon",
+          "points": [
+            [
+              0.33333333333333337,
+              1.0
+            ],
+            [
+              0.3333333333333333,
+              0.6666666666666667
+            ],
+            [
+              0.6666666666666667,
+              0.6666666666666667
+            ]
+          ],
+          "color_slot": 2
+        },
+        {
+          "patch_index": 10,
+          "shape_type": "polygon",
+          "points": [
+            [
+              0.33333333333333337,
+              1.0
+            ],
+            [
+              0.0,
+              1.0
+            ],
+            [
+              0.0,
+              0.6666666666666667
+            ],
+            [
+              0.3333333333333333,
+              0.6666666666666667
+            ]
+          ],
+          "color_slot": 1
+        },
+        {
+          "patch_index": 11,
+          "shape_type": "polygon",
+          "points": [
+            [
+              1.0,
+              0.6666666666666666
+            ],
+            [
+              1.0,
+              1.0
+            ],
+            [
+              0.6666666666666667,
+              1.0
+            ],
+            [
+              0.6666666666666667,
+              0.6666666666666667
+            ]
+          ],
+          "color_slot": 1
+        },
+        {
+          "patch_index": 12,
+          "shape_type": "polygon",
+          "points": [
+            [
+              0.33333333333333337,
+              1.0
+            ],
+            [
+              0.6666666666666667,
+              0.6666666666666667
+            ],
+            [
+              0.6666666666666667,
+              1.0
+            ]
+          ],
+          "color_slot": 1
+        }
+      ]
+    }
+  },
+  "layers": [
+    {
+      "id": "layer_on_point",
+      "name": "On-Point Stars",
+      "type": "grid",
+      "visible": true,
+      "locked": false,
+      "opacity": 1.0,
+      "grid_spec": {
+        "grid_type": "on_point",
+        "cols": 3,
+        "rows": 5,
+        "cell_width_in": 10.0,
+        "cell_height_in": 10.0,
+        "origin_x_in": 5.0,
+        "origin_y_in": 5.0,
+        "clip_width_in": 49.5,
+        "clip_height_in": 42.43
+      },
+      "cells": {
+        "0,0": {
+          "block_key": "blk_1",
+          "rotation_deg": 0,
+          "flip_h": false,
+          "flip_v": false,
+          "slot_fabrics": {
+            "1": "fab_2",
+            "2": "fab_1"
+          },
+          "patch_overrides": {}
+        },
+        "1,0": {
+          "block_key": "blk_2",
+          "rotation_deg": 0,
+          "flip_h": false,
+          "flip_v": false,
+          "slot_fabrics": {
+            "1": "fab_4",
+            "2": "fab_1"
+          },
+          "patch_overrides": {}
+        },
+        "2,0": {
+          "block_key": "blk_1",
+          "rotation_deg": 0,
+          "flip_h": false,
+          "flip_v": false,
+          "slot_fabrics": {
+            "1": "fab_2",
+            "2": "fab_1"
+          },
+          "patch_overrides": {}
+        },
+        "0,1": {
+          "block_key": "blk_2",
+          "rotation_deg": 0,
+          "flip_h": false,
+          "flip_v": false,
+          "slot_fabrics": {
+            "1": "fab_3",
+            "2": "fab_1"
+          },
+          "patch_overrides": {}
+        },
+        "1,1": {
+          "block_key": "blk_1",
+          "rotation_deg": 0,
+          "flip_h": false,
+          "flip_v": false,
+          "slot_fabrics": {
+            "1": "fab_2",
+            "2": "fab_1"
+          },
+          "patch_overrides": {}
+        },
+        "2,1": {
+          "block_key": "blk_2",
+          "rotation_deg": 0,
+          "flip_h": false,
+          "flip_v": false,
+          "slot_fabrics": {
+            "1": "fab_3",
+            "2": "fab_1"
+          },
+          "patch_overrides": {}
+        },
+        "0,2": {
+          "block_key": "blk_1",
+          "rotation_deg": 0,
+          "flip_h": false,
+          "flip_v": false,
+          "slot_fabrics": {
+            "1": "fab_2",
+            "2": "fab_1"
+          },
+          "patch_overrides": {}
+        },
+        "1,2": {
+          "block_key": "blk_2",
+          "rotation_deg": 0,
+          "flip_h": false,
+          "flip_v": false,
+          "slot_fabrics": {
+            "1": "fab_4",
+            "2": "fab_1"
+          },
+          "patch_overrides": {}
+        },
+        "2,2": {
+          "block_key": "blk_1",
+          "rotation_deg": 0,
+          "flip_h": false,
+          "flip_v": false,
+          "slot_fabrics": {
+            "1": "fab_2",
+            "2": "fab_1"
+          },
+          "patch_overrides": {}
+        },
+        "0,3": {
+          "block_key": "blk_2",
+          "rotation_deg": 0,
+          "flip_h": false,
+          "flip_v": false,
+          "slot_fabrics": {
+            "1": "fab_3",
+            "2": "fab_1"
+          },
+          "patch_overrides": {}
+        },
+        "1,3": {
+          "block_key": "blk_1",
+          "rotation_deg": 0,
+          "flip_h": false,
+          "flip_v": false,
+          "slot_fabrics": {
+            "1": "fab_2",
+            "2": "fab_1"
+          },
+          "patch_overrides": {}
+        },
+        "2,3": {
+          "block_key": "blk_2",
+          "rotation_deg": 0,
+          "flip_h": false,
+          "flip_v": false,
+          "slot_fabrics": {
+            "1": "fab_3",
+            "2": "fab_1"
+          },
+          "patch_overrides": {}
+        },
+        "0,4": {
+          "block_key": "blk_1",
+          "rotation_deg": 0,
+          "flip_h": false,
+          "flip_v": false,
+          "slot_fabrics": {
+            "1": "fab_2",
+            "2": "fab_1"
+          },
+          "patch_overrides": {}
+        },
+        "1,4": {
+          "block_key": "blk_2",
+          "rotation_deg": 0,
+          "flip_h": false,
+          "flip_v": false,
+          "slot_fabrics": {
+            "1": "fab_4",
+            "2": "fab_1"
+          },
+          "patch_overrides": {}
+        },
+        "2,4": {
+          "block_key": "blk_1",
+          "rotation_deg": 0,
+          "flip_h": false,
+          "flip_v": false,
+          "slot_fabrics": {
+            "1": "fab_2",
+            "2": "fab_1"
+          },
+          "patch_overrides": {}
+        }
+      }
+    },
+    {
+      "id": "border_inner",
+      "name": "Mustard Accent Border",
+      "type": "border",
+      "visible": true,
+      "locked": false,
+      "opacity": 1.0,
+      "border_spec": {
+        "inner_bounds_in": {
+          "x": 5.0,
+          "y": 5.0,
+          "width": 49.5,
+          "height": 42.43
+        },
+        "widths_in": {
+          "top": 1.5,
+          "right": 1.5,
+          "bottom": 1.5,
+          "left": 1.5
+        },
+        "corner_style": "mitered",
+        "fill_mode": "solid",
+        "edge_fabrics": {
+          "top": "fab_3",
+          "right": "fab_3",
+          "bottom": "fab_3",
+          "left": "fab_3"
+        },
+        "cornerstone_fabrics": {}
+      }
+    },
+    {
+      "id": "border_outer",
+      "name": "Espresso Outer Border",
+      "type": "border",
+      "visible": true,
+      "locked": false,
+      "opacity": 1.0,
+      "border_spec": {
+        "inner_bounds_in": {
+          "x": 3.5,
+          "y": 3.5,
+          "width": 52.5,
+          "height": 45.43
+        },
+        "widths_in": {
+          "top": 3.5,
+          "right": 3.5,
+          "bottom": 3.5,
+          "left": 3.5
+        },
+        "corner_style": "mitered",
+        "fill_mode": "solid",
+        "edge_fabrics": {
+          "top": "fab_5",
+          "right": "fab_5",
+          "bottom": "fab_5",
+          "left": "fab_5"
+        },
+        "cornerstone_fabrics": {}
+      }
+    }
+  ],
+  "quilting_overlay": {
+    "enabled": true,
+    "pattern": "crosshatch",
+    "spacing_in": 3.0,
+    "thread_color_hex": "#F5F1E8",
+    "opacity": 0.45,
+    "angle_deg": 45.0
+  },
+  "project_spec": {
+    "occasion": "Autumn Table / Wall Quilt",
+    "maker": "Gracie Blue Studio",
+    "batting": "Hobbs Heirloom 80/20",
+    "thread": "Aurifil 50wt #2000 Light Sand",
+    "assembly_notes": "Blocks are set on-point at 45\u00b0. Cut side setting triangles from oversized squares quartered on both diagonals so outer edges stay on straight grain."
+  }
+}
