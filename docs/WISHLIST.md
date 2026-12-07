@@ -22,7 +22,15 @@ Referenced by [DESIGN.md](DESIGN.md).
 ## Feature Wishlist & Exploratory R&D
 *Bigger features and future capabilities to consider beyond Phase 3.*
 
-- [ ] *(Add new big ideas here!)*
+- [ ] **Shaped / Non-Straight Outer Borders (Scalloped, Rounded Corners, Wavy / Swag, Sawtooth / Prairie-Point):**
+  - Outer edge shape option on the outermost border layer with automatic corner-turn / repeat fitting (target scallop width & depth that lands symmetrically at all 4 corners).
+  - Shaped quilt silhouette & canvas background clipping so curved/scalloped edges display cleanly against the studio surround.
+  - Keep rectangular strip yardage for the border fabric itself (sew straight, then trim after quilting), while computing true curved perimeter and flagging **Bias Binding** yardage in the Yardage Report.
+  - Future phase: concave clipping for *pieced* outer borders + 1:1 printable scallop/corner marking templates in the tiled PDF exporter.
+- [ ] **Laser Cutter / Digital Cutter Nested Cut-Sheet Export (SVG / DXF):**
+  - Export all quilt pieces grouped by fabric with seam allowances applied, **tightly 2D-nested** onto user-specified fabric/bed sheet dimensions (e.g., laser bed size or fat quarter / WOF sheet, auto-paginating across multiple sheets when needed).
+  - Support polygon nesting (triangles, diamonds, hexagons, curves, appliqué, FPP pieces) with configurable **piece spacing / kerf**, **grain-direction constraint** (lock to straight-of-grain `0°/180°`, `90°` steps, or free rotation for non-directional fabrics), and optional **shared-edge / dog-ear trimming**.
+  - Color-coded vector layers for laser workflows (e.g., hairline **Cut** outlines vs. optional **Score / Etch** seam-line guides and piece ID labels, plus optional `1"` calibration square).
 
 ---
 
