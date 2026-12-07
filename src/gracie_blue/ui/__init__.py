@@ -29,6 +29,11 @@ from gracie_blue.ui.dialogs import (
     YardageDialog,
     create_new_quilt_document,
 )
+from gracie_blue.ui.fabric_color_picker import (
+    FabricColorPickerDialog,
+    MatchClosestFabricsDialog,
+    QuiltSketchMatchDialog,
+)
 from gracie_blue.ui.fpp_designer import (
     FPPDesignerDialog,
     FPPEditorCanvas,
@@ -125,6 +130,7 @@ __all__ = [
     "FPPEditorCanvas",
     "FPPEditorTool",
     "FPPPieceGraphicsItem",
+    "FabricColorPickerDialog",
     "FabricListModel",
     "FloatingBlockPatchGraphicsItem",
     "FreeformDrawMode",
@@ -139,6 +145,7 @@ __all__ = [
     "LIGHT_STUDIO",
     "LayersPanelWidget",
     "MainWindow",
+    "MatchClosestFabricsDialog",
     "NewQuiltDialog",
     "PatchGraphicsItem",
     "PhotoToQuiltDialog",
@@ -147,6 +154,7 @@ __all__ = [
     "QUILT_SIZE_PRESETS",
     "QuiltCanvasView",
     "QuiltSizePreset",
+    "QuiltSketchMatchDialog",
     "QuiltingOverlayDialog",
     "RotateClickAction",
     "SashingGraphicsItem",

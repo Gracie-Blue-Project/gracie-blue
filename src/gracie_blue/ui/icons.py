@@ -15,7 +15,7 @@ from PySide6.QtGui import (
 )
 
 from gracie_blue.models import Block, Fabric, FPPPattern
-from gracie_blue.ui.textures import load_swatch_pixmap
+from gracie_blue.ui.textures import build_fabric_brush, load_swatch_pixmap
 
 DEFAULT_SLOT_COLORS: tuple[str, ...] = (
     "#2B4C7E",  # Slot 1: Indigo
@@ -68,8 +68,17 @@ def slot_preview_color(color_slot: int) -> QColor:
     return QColor(DEFAULT_SLOT_COLORS[index])
 
 
-def render_block_icon(block: Block, size: int = 48) -> QIcon:
-    """Render a crisp vector thumbnail of a Block's normalized patches."""
+def render_block_icon(
+    block: Block,
+    size: int = 48,
+    *,
+    slot_fabrics: dict[int, Fabric] | None = None,
+) -> QIcon:
+    """Render a crisp vector thumbnail of a Block's normalized patches.
+
+    When ``slot_fabrics`` is supplied, patches are filled using those exact fabrics
+    (including patterned prints) instead of the default slot preview palette.
+    """
     pixmap = QPixmap(size, size)
     pixmap.fill(Qt.GlobalColor.transparent)
 
@@ -82,11 +91,22 @@ def render_block_icon(block: Block, size: int = 48) -> QIcon:
     seam_pen.setJoinStyle(Qt.PenJoinStyle.MiterJoin)
     painter.setPen(seam_pen)
 
+    upi = max(2.0, draw_size / 12.0)
     for patch in block.patches:
         polygon = QPolygonF(
             [QPointF(margin + x * draw_size, margin + y * draw_size) for x, y in patch.points]
         )
-        painter.setBrush(QBrush(slot_preview_color(patch.color_slot)))
+        fab = slot_fabrics.get(patch.color_slot) if slot_fabrics else None
+        if fab is not None:
+            brush = build_fabric_brush(
+                fab,
+                units_per_inch=upi,
+                offset_x=margin,
+                offset_y=margin,
+            )
+        else:
+            brush = QBrush(slot_preview_color(patch.color_slot))
+        painter.setBrush(brush)
         painter.drawPolygon(polygon)
 
     border_pen = QPen(QColor("#22262B"), 1.2)

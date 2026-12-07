@@ -5,7 +5,39 @@ from dataclasses import dataclass, field
 
 Point = tuple[float, float]
 
-FABRIC_TYPES: tuple[str, ...] = ("solid", "print", "batik", "blender", "wideback")
+FABRIC_TYPES: tuple[str, ...] = ("solid", "print", "batik", "blender", "wideback", "sketch")
+
+
+def normalize_hex_color(color_hex: str) -> str:
+    """Normalize a CSS hex color string to uppercase ``#RRGGBB``."""
+    cleaned = color_hex.strip().lstrip("#")
+    if len(cleaned) == 3:
+        cleaned = "".join(ch * 2 for ch in cleaned)
+    if len(cleaned) != 6:
+        return "#CCCCCC"
+    try:
+        int(cleaned, 16)
+    except ValueError:
+        return "#CCCCCC"
+    return f"#{cleaned.upper()}"
+
+
+def is_sketch_fabric(fabric: Fabric | None) -> bool:
+    """Return True when a fabric represents an ideal/concept sketch color."""
+    return fabric is not None and fabric.fabric_type == "sketch"
+
+
+def make_sketch_fabric(color_hex: str, name: str | None = None) -> Fabric:
+    """Build a lightweight first-class Sketch Color fabric for concept design."""
+    norm = normalize_hex_color(color_hex)
+    label = (name or "").strip() or f"Sketch {norm}"
+    return Fabric(
+        name=label,
+        color_hex=norm,
+        manufacturer="Sketch Palette",
+        fabric_type="sketch",
+        notes="Ideal concept color — match to a real library or stash fabric anytime.",
+    )
 
 
 def _hex_to_hue_value(color_hex: str) -> tuple[float, float]:

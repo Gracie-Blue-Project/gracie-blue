@@ -4,6 +4,8 @@ from enum import StrEnum
 
 from PySide6.QtCore import QSize, Qt, Signal
 from PySide6.QtWidgets import (
+    QAbstractItemView,
+    QApplication,
     QButtonGroup,
     QCheckBox,
     QComboBox,
@@ -17,7 +19,7 @@ from PySide6.QtWidgets import (
 
 from gracie_blue.geometry import AppliqueShapeKind
 from gracie_blue.models import Block, Fabric
-from gracie_blue.operations import RecolorScope
+from gracie_blue.operations import QuiltBlockVariant, RecolorScope
 from gracie_blue.ui.canvas import CanvasTool
 from gracie_blue.ui.icons import render_block_icon, render_fabric_icon, render_ui_icon
 from gracie_blue.ui.theme import ThemeName
@@ -47,11 +49,41 @@ TOOL_TITLES: dict[CanvasTool, str] = {
 }
 
 
+class _BoundedComboBox(QComboBox):
+    """QComboBox whose scrollable dropdown never exceeds ~48% of monitor height."""
+
+    def __init__(self, parent: QWidget | None = None, *, max_screen_fraction: float = 0.48) -> None:
+        super().__init__(parent)
+        self._max_screen_fraction = max(0.25, min(0.75, float(max_screen_fraction)))
+        self.setMaxVisibleItems(14)
+
+    def _compute_popup_bounds(self) -> tuple[int, int]:
+        screen = self.screen() or QApplication.primaryScreen()
+        avail_h = screen.availableGeometry().height() if screen is not None else 900
+        max_px = max(200, int(avail_h * self._max_screen_fraction))
+        row_h = max(24, self.iconSize().height() + 8, self.fontMetrics().height() + 10)
+        max_items = max(6, min(18, max_px // row_h))
+        return (max_px, max_items)
+
+    def showPopup(self) -> None:
+        max_px, max_items = self._compute_popup_bounds()
+        self.setMaxVisibleItems(max_items)
+        view = self.view()
+        if view is not None:
+            view.setVerticalScrollMode(QAbstractItemView.ScrollMode.ScrollPerPixel)
+            view.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
+            view.setMaximumHeight(max_px)
+        super().showPopup()
+
+
 class ToolOptionsBar(QWidget):
     """Context-sensitive options strip displaying controls relevant to the active tool."""
 
     block_selected_by_name = Signal(str)
     fabric_selected_by_name = Signal(str)
+    place_slot_pick_requested = Signal(int)  # color_slot (1..N)
+    place_cycle_slots_requested = Signal()
+    place_variant_selected = Signal(object)  # dict[int, Fabric]
     recolor_scope_selected = Signal(object)  # RecolorScope
     fill_empty_cells_requested = Signal()
     clear_layer_cells_requested = Signal()
@@ -71,6 +103,8 @@ class ToolOptionsBar(QWidget):
         self._fabric_grid_mode: bool = False
         self._modular_grid_mode: bool = False
         self._active_grid_type: str = "square"
+        self._active_place_slot_count: int = 0
+        self._active_place_variant_count: int = 0
         self._tool_pages: dict[CanvasTool, int] = {}
         self._dark_mode: bool = False
 
@@ -126,6 +160,7 @@ class ToolOptionsBar(QWidget):
 
     def _refresh_icons(self) -> None:
         dm = self._dark_mode
+        self.place_cycle_slots_button.setIcon(render_ui_icon("rotate_cw", size=14, dark_mode=dm))
         self.scrappy_randomize_button.setIcon(render_ui_icon("randomize", size=16, dark_mode=dm))
         self.clear_all_cells_button.setIcon(render_ui_icon("trash", size=16, dark_mode=dm))
         self.save_selection_button.setIcon(render_ui_icon("save_block", size=16, dark_mode=dm))
@@ -145,12 +180,45 @@ class ToolOptionsBar(QWidget):
         layout.setSpacing(6)
 
         self.place_block_label = QLabel("Block:")
-        self.place_block_combo = QComboBox()
-        self.place_block_combo.setMinimumWidth(150)
+        self.place_block_combo = _BoundedComboBox()
+        self.place_block_combo.setMinimumWidth(135)
         self.place_block_combo.setToolTip("Choose the block template to place when clicking cells")
         self.place_block_combo.currentIndexChanged.connect(self._on_place_block_combo_changed)
 
-        self.place_rot_label = QLabel("Rotation:")
+        # Live Place-Block slot swatch recipe + Cycle + auto-detected Quilt Variants
+        self.place_colors_label = QLabel("Colors:")
+        self.place_slot_buttons: list[QPushButton] = []
+        for _idx in range(6):
+            sbtn = QPushButton("")
+            sbtn.setProperty("iconOnly", True)
+            sbtn.setFixedSize(26, 26)
+            sbtn.setIconSize(QSize(18, 18))
+            sbtn.setVisible(False)
+            sbtn.clicked.connect(
+                lambda _c=False, b=sbtn: self._on_place_slot_button_clicked(b)
+            )
+            self.place_slot_buttons.append(sbtn)
+
+        self.place_cycle_slots_button = self._make_icon_button(
+            "Cycle / Invert Slot Colors — rotate slot fabrics (1→2→3) for alternating blocks"
+        )
+        self.place_cycle_slots_button.setFixedSize(24, 26)
+        self.place_cycle_slots_button.setVisible(False)
+        self.place_cycle_slots_button.clicked.connect(self.place_cycle_slots_requested.emit)
+
+        self.place_variants_combo = _BoundedComboBox()
+        self.place_variants_combo.setMinimumWidth(145)
+        self.place_variants_combo.setMaximumWidth(215)
+        self.place_variants_combo.setIconSize(QSize(20, 20))
+        self.place_variants_combo.setToolTip(
+            "Color variations of this block already used on your quilt — pick one to stamp copies"
+        )
+        self.place_variants_combo.setVisible(False)
+        self.place_variants_combo.currentIndexChanged.connect(
+            self._on_place_variant_combo_changed
+        )
+
+        self.place_rot_label = QLabel("Rot:")
         self.place_rotation_combo = QComboBox()
         self.place_rotation_combo.setToolTip("Initial clockwise rotation for newly placed blocks")
         for deg in (0, 90, 180, 270):
@@ -209,7 +277,7 @@ class ToolOptionsBar(QWidget):
 
         # Fabric-first tessellation controls (shown for hex, diamond, triangle, wedding_ring)
         self.place_fabric_label = QLabel("Fabric:")
-        self.place_fabric_combo = QComboBox()
+        self.place_fabric_combo = _BoundedComboBox()
         self.place_fabric_combo.setMinimumWidth(160)
         self.place_fabric_combo.setToolTip("Choose the fabric swatch to paint onto cells")
         self.place_fabric_combo.currentIndexChanged.connect(self._on_place_fabric_combo_changed)
@@ -224,6 +292,11 @@ class ToolOptionsBar(QWidget):
 
         layout.addWidget(self.place_block_label)
         layout.addWidget(self.place_block_combo)
+        layout.addWidget(self.place_colors_label)
+        for sbtn in self.place_slot_buttons:
+            layout.addWidget(sbtn)
+        layout.addWidget(self.place_cycle_slots_button)
+        layout.addWidget(self.place_variants_combo)
         layout.addWidget(self.place_rot_label)
         layout.addWidget(self.place_rotation_combo)
         layout.addWidget(self.place_flip_h_check)
@@ -310,7 +383,7 @@ class ToolOptionsBar(QWidget):
             layout.addWidget(btn)
         self.scope_buttons[RecolorScope.PATCH].setChecked(True)
 
-        self.recolor_fabric_combo = QComboBox()
+        self.recolor_fabric_combo = _BoundedComboBox()
         self.recolor_fabric_combo.setMinimumWidth(150)
         self.recolor_fabric_combo.setToolTip("Fabric swatch applied when clicking patches")
         self.recolor_fabric_combo.currentIndexChanged.connect(self._on_recolor_fabric_changed)
@@ -550,6 +623,7 @@ class ToolOptionsBar(QWidget):
         ):
             widget.setVisible(not enabled)
         self.place_symmetry_check.setVisible((not enabled) and (not self._modular_grid_mode))
+        self._sync_place_coloring_visibility()
 
         for mw in (
             self.modular_size_label,
@@ -607,6 +681,83 @@ class ToolOptionsBar(QWidget):
                 block_scope_btn.setToolTip("Recolor Scope: Block (2)")
 
         self._refresh_tool_badge()
+
+    def set_place_block_coloring(
+        self,
+        block: Block | None,
+        slot_fabrics: dict[int, Fabric],
+        variants: list[QuiltBlockVariant],
+    ) -> None:
+        """Update Place Block slot chips, Cycle button, and auto-detected Quilt Variants."""
+        slots = block.color_slots()[: len(self.place_slot_buttons)] if block is not None else []
+        self._active_place_slot_count = len(slots)
+        self._active_place_variant_count = len(variants)
+
+        for idx, sbtn in enumerate(self.place_slot_buttons):
+            if idx < len(slots):
+                slot_num = slots[idx]
+                sbtn.setProperty("colorSlot", slot_num)
+                fab = slot_fabrics.get(slot_num)
+                if fab is not None:
+                    sbtn.setIcon(render_fabric_icon(fab, 18))
+                    sbtn.setToolTip(
+                        f"Slot {slot_num}: {fab.name} ({fab.color_hex}) — click to pick "
+                        "any Library Fabric or Sketch Color"
+                    )
+                else:
+                    sbtn.setToolTip(f"Slot {slot_num} — click to pick fabric or sketch color")
+            else:
+                sbtn.setProperty("colorSlot", None)
+
+        self._syncing = True
+        try:
+            self.place_variants_combo.clear()
+            if block is not None and variants:
+                self.place_variants_combo.addItem(f"Quilt Variants ({len(variants)})", None)
+                active_sig = tuple(
+                    (s, slot_fabrics[s].name, slot_fabrics[s].color_hex.upper())
+                    for s in slots
+                    if s in slot_fabrics
+                )
+                matched_idx = 0
+                for v_idx, variant in enumerate(variants, start=1):
+                    ico = render_block_icon(block, 20, slot_fabrics=variant.slot_fabrics)
+                    self.place_variants_combo.addItem(ico, variant.label, variant.slot_fabrics)
+                    v_sig = tuple(
+                        (s, variant.slot_fabrics[s].name, variant.slot_fabrics[s].color_hex.upper())
+                        for s in slots
+                        if s in variant.slot_fabrics
+                    )
+                    if v_sig == active_sig and matched_idx == 0:
+                        matched_idx = v_idx
+                self.place_variants_combo.setCurrentIndex(matched_idx)
+        finally:
+            self._syncing = False
+        self._sync_place_coloring_visibility()
+
+    def _sync_place_coloring_visibility(self) -> None:
+        show_block_colors = (not self._fabric_grid_mode) and self._active_place_slot_count > 0
+        self.place_colors_label.setVisible(show_block_colors)
+        for idx, sbtn in enumerate(self.place_slot_buttons):
+            sbtn.setVisible(show_block_colors and idx < self._active_place_slot_count)
+        self.place_cycle_slots_button.setVisible(
+            show_block_colors and self._active_place_slot_count >= 2
+        )
+        self.place_variants_combo.setVisible(
+            show_block_colors and self._active_place_variant_count > 0
+        )
+
+    def _on_place_slot_button_clicked(self, button: QPushButton) -> None:
+        slot = button.property("colorSlot")
+        if isinstance(slot, int):
+            self.place_slot_pick_requested.emit(slot)
+
+    def _on_place_variant_combo_changed(self, _index: int) -> None:
+        if self._syncing:
+            return
+        data = self.place_variants_combo.currentData()
+        if isinstance(data, dict) and data:
+            self.place_variant_selected.emit(dict(data))
 
     def set_active_tool(self, tool: CanvasTool) -> None:
         self._active_tool = tool

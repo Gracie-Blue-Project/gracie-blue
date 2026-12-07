@@ -57,10 +57,13 @@ and Foundation Paper Pieced (FPP) quilts with accurate yardage and 1:1 printable
 All drafting tools live on the left vertical rail, and the **Top Options Bar** automatically
 adapts to show controls for whichever tool is active.
 
-- **Place Block (`B`):** Click an empty cell to place the active block. Click an occupied cell
-  again (or **Right-Click**) to rotate it 90° (`Shift+Click` rotates counter-clockwise). On
-  fabric-only grids (*Hexagon, Diamond, Triangle, Double Wedding Ring*), click or drag to paint
-  fabric cells directly.
+- **Place Block (`B`):** Click an empty cell to place the active block. Use the **Colors**
+  slot chips in the top bar to pick any fabric or sketch color per slot, click **Cycle** to
+  invert/rotate slots for alternating positive/negative blocks, or pick any auto-detected
+  **Quilt Variant** already used on your quilt to stamp exact colored copies without cluttering
+  your Block Library. Click an occupied cell again (or **Right-Click**) to rotate it 90°
+  (`Shift+Click` rotates counter-clockwise). On fabric-only grids (*Hexagon, Diamond, Triangle,
+  Double Wedding Ring*), click or drag to paint fabric cells directly.
 - **Rotate / Flip (`R`):** Left-click any placed block to rotate 90° (or choose Rotate CCW /
   Flip H / Flip V in the top options bar). **Right-Click** flips the block.
 - **Recolor / Paint Bucket (`G`):** Click any patch, border piece, sashing strip, appliqué
@@ -168,7 +171,10 @@ Open the Block Designer via **Library → Design New Block… (`Ctrl+B`)**, or c
   QST, Flying Geese, Half Split*) or curved units (*Drunkard's Path, Orange Peel, Arch/
   Clamshell, Circle in Square*). Press **`R`** or **Right-Click** to rotate the stamp 90°.
 - **Paint Slot (`P`):** Click or drag across patches to assign Color Slots `1`–`6` (keys
-  **`1`–`6`** switch slots directly; each drag commits as a single Undo step).
+  **`1`–`6`** switch slots directly; each drag commits as a single Undo step). Click **Fabric
+  / Color…** (or right-click any slot chip or click a row in **Slot Fabrics & Colors**) to
+  preview any real Library Fabric (solid or print) or ideal Sketch Color live on the block and
+  its `2×2`/`3×3` repeat preview.
 - **Erase Seam (`E`):** Hover any straight seam or entire curved arc (highlighted red) and
   click to remove it cleanly.
 
@@ -198,8 +204,10 @@ Open the workshop via **Library → FPP Designer Workshop…** or click **+** / 
   existing vertices, edge midpoints, edges, and the optional snap grid).
 - **Assign Section (`A`):** Click or drag across pieces to group them into sections **A–F**
   using the color-coded chips in the top bar (keys **`1`–`6`**).
-- **Paint Fabric (`P`):** Click or drag across pieces to assign Color Slots `1`–`6` or specific
-  Library Fabrics (each drag is one Undo step).
+- **Paint Fabric (`P`):** Click or drag across pieces to assign Color Slots `1`–`6`, any
+  Library Fabric (via the searchable **Fabrics | Colors** picker), or an ideal Sketch Color
+  (each drag is one Undo step), and click **Find Closest Fabric…** anytime to match a sketch
+  color to a real fabric.
 - **Merge Pieces (`E`):** Click two adjacent pieces to merge them across their shared seam.
 - Toggle **Numbers** (`A1, A2…`) in the top bar, or use **Mouse Wheel** / **`Space+Drag`** /
   **`Ctrl+0`** to zoom and pan.
@@ -264,11 +272,16 @@ quilt pattern matched to your fabric library or personal stash.
 
 # 8. Fabrics, Fussy Cutting & Color Harmony
 
-## Palette Browser (Blocks, FPP & Fabrics)
-- All three tabs (**Blocks**, **FPP**, and **Fabrics**) support **Instant Search**, **Category
-  Filters**, **Sorting**, and a **Grid / List View** toggle in their headers.
-- Right-click any fabric swatch for quick stash actions, favorite toggling, or **Extract
-  Matching Palette…**.
+## Palette Browser (Blocks, FPP, Fabrics & Colors)
+- **Blocks**, **FPP**, and **Fabrics** support **Instant Search**, **Category Filters**,
+  **Sorting**, and a **Grid / List View** toggle in their headers.
+- Switch to the **Colors** tab next to **Fabrics** to sketch freely with curated artist hues
+  or any custom **Color Wheel** swatch without cluttering your fabric library. Click **Find
+  Closest Fabric…** or **Match Quilt…** (**Pattern → Color & Fabric Tools → Match Sketch
+  Colors to Real Fabrics…**) to match ideal sketch colors to the closest real Library or
+  Personal Stash fabrics via CIE L*a*b* color matching.
+- Right-click any fabric swatch for quick stash actions, favorite toggling, **Find Closest
+  Fabrics…**, or **Extract Matching Palette…**.
 
 ## Importing & Calibrating Patterned Swatches
 - Use **Library → Fabrics & Swatches → Add Fabric Swatch…** to import a photo of real fabric,

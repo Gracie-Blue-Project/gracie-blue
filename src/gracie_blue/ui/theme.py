@@ -285,6 +285,7 @@ QLineEdit, QComboBox, QSpinBox, QDoubleSpinBox {{
 }}
 QComboBox {{
     padding-right: 22px;
+    combobox-popup: 0;
 }}
 QSpinBox, QDoubleSpinBox {{
     padding-right: 22px;
@@ -393,6 +394,7 @@ QComboBox QAbstractItemView {{
     selection-background-color: {p.accent};
     selection-color: #FFFFFF;
     border: 1px solid {p.border};
+    outline: 0px;
 }}
 
 QTreeWidget, QListWidget, QListView, QTableWidget {{

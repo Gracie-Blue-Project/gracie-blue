@@ -208,6 +208,9 @@ class QuiltCanvasView(QGraphicsView):
     zoom_changed = Signal(float)
     selection_changed = Signal(list)  # list[str] selected cell keys
     eyedropper_sampled = Signal(str, str)  # fabric_key (or ""), block_key (or "")
+    eyedropper_block_coloring_sampled = Signal(
+        str, object
+    )  # block_key, dict[int, str] (slot -> fabric_key)
     viewport_changed = Signal()
 
     def __init__(self, parent: QWidget | None = None) -> None:
@@ -1862,6 +1865,55 @@ class QuiltCanvasView(QGraphicsView):
                 return (spec.sashing_fabric_id or "", "")
         return ("", "")
 
+    def _sample_block_coloring_at_scene_pos(
+        self, scene_pos: QPointF
+    ) -> tuple[str, dict[int, str]]:
+        """Resolve ``(block_key, {slot: fabric_key})`` for full-block Eyedropper cloning."""
+        doc = self._document
+        if doc is None:
+            return ("", {})
+        target = self._recolor_item_at_scene_pos(scene_pos)
+        block_key = ""
+        slot_map: dict[int, str] = {}
+        overrides: dict[int, str] = {}
+        if isinstance(target, PatchGraphicsItem):
+            layer = doc.get_layer(target.layer_id)
+            if isinstance(layer, GridLayer) and target.cell_key in layer.cells:
+                cell = layer.cells[target.cell_key]
+                block_key = cell.block_key
+                slot_map = dict(cell.slot_fabrics)
+                overrides = dict(cell.patch_overrides)
+        elif isinstance(target, FloatingBlockPatchGraphicsItem):
+            layer = doc.get_layer(target.layer_id)
+            if isinstance(layer, (FreeformLayer, GridLayer)):
+                fb = (
+                    layer.get_block(target.item_id)
+                    if isinstance(layer, FreeformLayer)
+                    else layer.get_modular_block(target.item_id)
+                )
+                block_key = fb.block_key
+                slot_map = dict(fb.slot_fabrics)
+                overrides = dict(fb.patch_overrides)
+        elif isinstance(target, BorderGraphicsItem):
+            layer = doc.get_layer(target.layer_id)
+            if isinstance(layer, BorderLayer) and layer.border_spec.fill_mode == "pieced":
+                block_key = layer.border_spec.pieced_block_key or ""
+                slot_map = dict(layer.border_spec.pieced_slot_fabrics)
+
+        if not block_key or block_key not in doc.blocks:
+            return ("", {})
+        blk = doc.blocks[block_key]
+        resolved: dict[int, str] = {}
+        for slot in blk.color_slots():
+            fid = slot_map.get(slot, "")
+            slot_patches = [p.patch_index for p in blk.patches if p.color_slot == slot]
+            ov_fids = {overrides[idx] for idx in slot_patches if idx in overrides}
+            if len(ov_fids) == 1 and all(idx in overrides for idx in slot_patches):
+                fid = next(iter(ov_fids))
+            if fid:
+                resolved[slot] = fid
+        return (block_key, resolved)
+
     def _handle_canvas_click(
         self,
         scene_pos: QPointF,
@@ -1874,8 +1926,11 @@ class QuiltCanvasView(QGraphicsView):
             or bool(modifiers & Qt.KeyboardModifier.AltModifier)
         ):
             fab_key, blk_key = self._sample_at_scene_pos(scene_pos)
+            sampled_blk, sampled_slots = self._sample_block_coloring_at_scene_pos(scene_pos)
             if fab_key or blk_key:
                 self.eyedropper_sampled.emit(fab_key, blk_key)
+            if sampled_blk and sampled_slots:
+                self.eyedropper_block_coloring_sampled.emit(sampled_blk, sampled_slots)
             return
 
         x_in, y_in = self.scene_to_inches(scene_pos)

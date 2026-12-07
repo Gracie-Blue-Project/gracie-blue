@@ -55,8 +55,16 @@ from gracie_blue.geometry.fpp import (
     FPPDesignerState,
     FPPSectionValidation,
 )
-from gracie_blue.models import Block, Fabric, FPPPattern, Point
+from gracie_blue.models import (
+    Block,
+    Fabric,
+    FPPPattern,
+    Point,
+    is_sketch_fabric,
+    make_sketch_fabric,
+)
 from gracie_blue.ui.dialogs import IMAGE_FILE_FILTER
+from gracie_blue.ui.fabric_color_picker import FabricColorPickerDialog, MatchClosestFabricsDialog
 from gracie_blue.ui.icons import (
     DEFAULT_SLOT_COLORS,
     render_fabric_icon,
@@ -65,7 +73,7 @@ from gracie_blue.ui.icons import (
     slot_preview_color,
 )
 from gracie_blue.ui.properties_panel import CollapsibleSection
-from gracie_blue.ui.textures import load_swatch_pixmap
+from gracie_blue.ui.textures import build_fabric_brush, load_swatch_pixmap
 from gracie_blue.ui.theme import get_studio_palette
 
 FPP_CANVAS_PX = 460.0
@@ -152,12 +160,16 @@ class FPPEditorCanvas(QGraphicsView):
         state: FPPDesignerState,
         *,
         fabrics_by_name: dict[str, Fabric] | None = None,
+        slot_fabrics: dict[int, Fabric] | None = None,
         dark_mode: bool = False,
         parent: QWidget | None = None,
     ) -> None:
         super().__init__(parent)
         self._state = state
-        self._fabrics_by_name: dict[str, Fabric] = dict(fabrics_by_name or {})
+        self._fabrics_by_name: dict[str, Fabric] = (
+            fabrics_by_name if fabrics_by_name is not None else {}
+        )
+        self._slot_fabrics: dict[int, Fabric] = slot_fabrics if slot_fabrics is not None else {}
         self._tool: FPPEditorTool = FPPEditorTool.SPLIT_LINE
         self._active_section: str = "A"
         self._active_slot: int = 1
@@ -489,16 +501,36 @@ class FPPEditorCanvas(QGraphicsView):
         v = (pos.y() - r.top()) / max(1.0, r.height())
         return (max(0.0, min(1.0, u)), max(0.0, min(1.0, v)))
 
-    def _fill_color_for_piece(self, piece: FPPDesignerPiece) -> QColor:
+    def _fabric_for_piece(self, piece: FPPDesignerPiece) -> Fabric | None:
         if piece.fabric_name and piece.fabric_name in self._fabrics_by_name:
-            col = QColor(self._fabrics_by_name[piece.fabric_name].color_hex)
+            return self._fabrics_by_name[piece.fabric_name]
+        return self._slot_fabrics.get(piece.color_slot)
+
+    def _fill_color_for_piece(self, piece: FPPDesignerPiece) -> QColor:
+        fab = self._fabric_for_piece(piece)
+        if fab is not None:
+            col = QColor(fab.color_hex)
             if col.isValid():
                 return col
+        if piece.fabric_name:
+            # Support persisted sketch names containing #RRGGBB
+            import re
+
+            m = re.search(r"#[0-9A-Fa-f]{6}", piece.fabric_name)
+            if m:
+                col = QColor(m.group(0))
+                if col.isValid():
+                    return col
         return slot_preview_color(piece.color_slot)
 
     def _active_paint_qcolor(self) -> QColor:
         if self._active_fabric_name and self._active_fabric_name in self._fabrics_by_name:
             col = QColor(self._fabrics_by_name[self._active_fabric_name].color_hex)
+            if col.isValid():
+                return col
+        slot_fab = self._slot_fabrics.get(self._active_slot)
+        if slot_fab is not None:
+            col = QColor(slot_fab.color_hex)
             if col.isValid():
                 return col
         return slot_preview_color(self._active_slot)
@@ -593,15 +625,30 @@ class FPPEditorCanvas(QGraphicsView):
             self._piece_polys[piece.piece_id] = qpoly
             poly_item = QGraphicsPolygonItem(qpoly)
 
-            fill = QColor(self._fill_color_for_piece(piece))
-            if self._tool == FPPEditorTool.POSITION_PHOTO and is_adjusting_photo:
-                fill.setAlpha(32)
-            elif hidden_by_step:
-                fill = QColor(229, 231, 235, 75)
-            elif is_conflict:
-                fill = QColor(239, 68, 68, 175)
-            elif ref_has_img:
-                fill.setAlpha(125)
+            piece_fab = self._fabric_for_piece(piece)
+            use_texture = (
+                piece_fab is not None
+                and bool(piece_fab.image_path)
+                and not hidden_by_step
+                and not is_conflict
+                and not (self._tool == FPPEditorTool.POSITION_PHOTO and is_adjusting_photo)
+            )
+            if use_texture and piece_fab is not None:
+                upi = FPP_CANVAS_PX / max(1.0, max(self._state.width_in, self._state.height_in))
+                poly_item.setBrush(build_fabric_brush(piece_fab, units_per_inch=upi))
+                if ref_has_img:
+                    poly_item.setOpacity(125.0 / 255.0)
+            else:
+                fill = QColor(self._fill_color_for_piece(piece))
+                if self._tool == FPPEditorTool.POSITION_PHOTO and is_adjusting_photo:
+                    fill.setAlpha(32)
+                elif hidden_by_step:
+                    fill = QColor(229, 231, 235, 75)
+                elif is_conflict:
+                    fill = QColor(239, 68, 68, 175)
+                elif ref_has_img:
+                    fill.setAlpha(125)
+                poly_item.setBrush(QBrush(fill))
 
             sec_col = section_accent_qcolor(piece.section_label)
             if is_active_step:
@@ -613,7 +660,6 @@ class FPPEditorCanvas(QGraphicsView):
             else:
                 pen = QPen(sec_col, 1.8)
             pen.setJoinStyle(Qt.PenJoinStyle.MiterJoin)
-            poly_item.setBrush(QBrush(fill))
             poly_item.setPen(pen)
             poly_item.setZValue(60.0)
             self._scene.addItem(poly_item)
@@ -1072,13 +1118,24 @@ class FPPDesignerDialog(QDialog):
         initial_pattern: FPPPattern | None = None,
         fabrics: list[Fabric] | None = None,
         blocks: list[Block] | None = None,
+        stash_ids: set[int] | None = None,
         dark_mode: bool | None = None,
         parent: QWidget | None = None,
     ) -> None:
         super().__init__(parent)
         self._fabrics = list(fabrics or [])
         self._blocks = list(blocks or [])
-        self._fabrics_by_name = {f.name: f for f in self._fabrics}
+        self._stash_ids: set[int] = set(stash_ids or ())
+        self._fabrics_by_name: dict[str, Fabric] = {f.name: f for f in self._fabrics}
+        default_slot_names = ("Indigo", "Snow", "Ochre", "Sage", "Terracotta", "Slate")
+        self._slot_fabrics: dict[int, Fabric] = {
+            slot_num: make_sketch_fabric(
+                hex_col,
+                default_slot_names[(slot_num - 1) % len(default_slot_names)],
+            )
+            for slot_num, hex_col in enumerate(DEFAULT_SLOT_COLORS, start=1)
+        }
+        self._active_fabric_override: Fabric | None = None
         self._dark_mode: bool = (
             bool(dark_mode)
             if dark_mode is not None
@@ -1158,6 +1215,7 @@ class FPPDesignerDialog(QDialog):
         self.canvas = FPPEditorCanvas(
             self._state,
             fabrics_by_name=self._fabrics_by_name,
+            slot_fabrics=self._slot_fabrics,
             dark_mode=self._dark_mode,
             parent=self,
         )
@@ -1229,25 +1287,26 @@ class FPPDesignerDialog(QDialog):
         self._slot_chip_group = QButtonGroup(self)
         self._slot_chip_group.setExclusive(True)
         self.slot_chip_buttons: list[QPushButton] = []
-        for slot_num, hex_col in enumerate(DEFAULT_SLOT_COLORS, start=1):
+        for slot_num, _hex_col in enumerate(DEFAULT_SLOT_COLORS, start=1):
             sbtn = QPushButton(str(slot_num))
             sbtn.setCheckable(True)
             sbtn.setFixedSize(26, 24)
-            sbtn.setToolTip(
-                f"Color Slot {slot_num} (Key {slot_num}) — click or drag pieces to paint slot "
-                f"{slot_num}"
-            )
-            text_color = "#111827" if QColor(hex_col).lightness() > 150 else "#FFFFFF"
-            sbtn.setStyleSheet(
-                f"QPushButton {{ background-color: {hex_col}; color: {text_color}; "
-                f"padding: 0px; border: 1px solid {palette.border_strong}; "
-                "border-radius: 3px; font-weight: 600; } "
-                f"QPushButton:checked {{ border: 2.5px solid {palette.accent}; }}"
+            sbtn.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+            sbtn.customContextMenuRequested.connect(
+                lambda _pos, s=slot_num: self.pick_slot_fabric(s)
             )
             sbtn.clicked.connect(lambda _c=False, s=slot_num: self._select_slot_chip(s))
             self._slot_chip_group.addButton(sbtn, slot_num)
             self.slot_chip_buttons.append(sbtn)
         self.slot_chip_buttons[0].setChecked(True)
+
+        self.btn_pick_fpp_fabric = QPushButton("Fabric / Color…")
+        self.btn_pick_fpp_fabric.setIconSize(QSize(16, 16))
+        self.btn_pick_fpp_fabric.setToolTip(
+            "Choose any Library Fabric or ideal Sketch Color for painting pieces "
+            "(right-click any slot chip 1–6 to assign that slot)"
+        )
+        self.btn_pick_fpp_fabric.clicked.connect(self.pick_active_fabric_or_color)
 
         # Contextual: Merge / Photo inline helpers
         self._merge_inline_label = QLabel(
@@ -1277,6 +1336,7 @@ class FPPDesignerDialog(QDialog):
         opt_layout.addWidget(self._lbl_quick_slot)
         for sbtn in self.slot_chip_buttons:
             opt_layout.addWidget(sbtn)
+        opt_layout.addWidget(self.btn_pick_fpp_fabric)
         opt_layout.addWidget(self._merge_inline_label)
         opt_layout.addWidget(self._quick_set_crop_btn)
         opt_layout.addWidget(self._quick_fit_photo_btn)
@@ -1426,21 +1486,47 @@ class FPPDesignerDialog(QDialog):
         # 3. Piece Color / Fabric
         self.paint_section = CollapsibleSection("Piece Color / Fabric", expanded=True)
         self.paint_section.set_dark_mode(self._dark_mode)
-        paint_form = QFormLayout(self.paint_section.body)
-        paint_form.setContentsMargins(2, 6, 2, 4)
+        paint_layout = QVBoxLayout(self.paint_section.body)
+        paint_layout.setContentsMargins(2, 6, 2, 4)
+        paint_layout.setSpacing(6)
+
+        paint_form = QFormLayout()
+        paint_form.setContentsMargins(0, 0, 0, 0)
         paint_form.setSpacing(6)
 
         self.slot_combo = QComboBox()
         for slot in range(1, 7):
             self.slot_combo.addItem(f"Color Slot {slot}", slot)
         self.slot_combo.currentIndexChanged.connect(self._on_paint_choice_changed)
-        self.fabric_combo = QComboBox()
-        self.fabric_combo.addItem("(Use Color Slot)", "")
-        for fab in self._fabrics[:120]:
-            self.fabric_combo.addItem(render_fabric_icon(fab, 16), fab.name, fab.name)
-        self.fabric_combo.currentIndexChanged.connect(self._on_paint_choice_changed)
+
+        self.active_fabric_btn = QPushButton("Choose Fabric / Color…")
+        self.active_fabric_btn.setIconSize(QSize(18, 18))
+        self.active_fabric_btn.setStyleSheet("text-align: left; padding: 3px 6px;")
+        self.active_fabric_btn.setToolTip(
+            "Browse all Library Fabrics (with search & swatch grid) or pick an ideal Sketch Color"
+        )
+        self.active_fabric_btn.clicked.connect(self.pick_active_fabric_or_color)
+
         paint_form.addRow("Color Slot:", self.slot_combo)
-        paint_form.addRow("Library Fabric:", self.fabric_combo)
+        paint_form.addRow("Fill:", self.active_fabric_btn)
+        paint_layout.addLayout(paint_form)
+
+        fpp_paint_btns = QHBoxLayout()
+        fpp_paint_btns.setSpacing(4)
+        self.match_closest_fpp_btn = QPushButton("Find Closest Fabric…")
+        self.match_closest_fpp_btn.setToolTip(
+            "Find the closest real library or stash fabric for the active slot or sketch color"
+        )
+        self.match_closest_fpp_btn.setEnabled(bool(self._fabrics))
+        self.match_closest_fpp_btn.clicked.connect(self._on_match_closest_fpp_fabric)
+        self.clear_fabric_override_btn = QPushButton("Use Slot")
+        self.clear_fabric_override_btn.setToolTip(
+            "Paint pieces using only the slot number without a fixed fabric name override"
+        )
+        self.clear_fabric_override_btn.clicked.connect(self._on_clear_fabric_override)
+        fpp_paint_btns.addWidget(self.match_closest_fpp_btn, 1)
+        fpp_paint_btns.addWidget(self.clear_fabric_override_btn)
+        paint_layout.addLayout(fpp_paint_btns)
         right_layout.addWidget(self.paint_section)
 
         # 4. Reference Tracing Photo (collapsed until used; auto-expands when loaded!)
@@ -1637,6 +1723,7 @@ class FPPDesignerDialog(QDialog):
         QShortcut(QKeySequence.StandardKey.Undo, self, activated=self._on_undo)
         QShortcut(QKeySequence.StandardKey.Redo, self, activated=self._on_redo)
 
+        self._sync_paint_ui()
         self._update_contextual_options(FPPEditorTool.SPLIT_LINE)
         self._sync_ui_from_state()
         self._sync_ref_controls()
@@ -1707,6 +1794,7 @@ class FPPDesignerDialog(QDialog):
         self._lbl_quick_slot.setVisible(show_paint)
         for sbtn in self.slot_chip_buttons:
             sbtn.setVisible(show_paint)
+        self.btn_pick_fpp_fabric.setVisible(show_paint)
 
         self._merge_inline_label.setVisible(show_merge)
         self._quick_set_crop_btn.setVisible(show_photo)
@@ -1726,12 +1814,138 @@ class FPPDesignerDialog(QDialog):
         idx = self.slot_combo.findData(slot)
         if idx >= 0:
             self.slot_combo.setCurrentIndex(idx)
-        # Clear fabric override so clicking a color slot chip paints that slot directly
-        if self.fabric_combo.currentIndex() != 0:
-            self.fabric_combo.setCurrentIndex(0)
+        slot_fab = self._slot_fabrics.get(slot)
+        if slot_fab is not None and not is_sketch_fabric(slot_fab):
+            self._active_fabric_override = slot_fab
+        else:
+            self._active_fabric_override = None
         if 1 <= slot <= len(self.slot_chip_buttons):
             self.slot_chip_buttons[slot - 1].setChecked(True)
+        self._sync_paint_ui()
         self.set_tool(FPPEditorTool.PAINT_FABRIC)
+
+    def set_slot_fabric(self, slot: int, fabric: Fabric) -> None:
+        """Assign a Library Fabric or Sketch Color to an FPP color slot."""
+        self._slot_fabrics[slot] = fabric
+        self._fabrics_by_name[fabric.name] = fabric
+        if not is_sketch_fabric(fabric):
+            self._active_fabric_override = fabric
+        else:
+            self._active_fabric_override = fabric
+        idx = self.slot_combo.findData(slot)
+        if idx >= 0:
+            self.slot_combo.blockSignals(True)
+            self.slot_combo.setCurrentIndex(idx)
+            self.slot_combo.blockSignals(False)
+        if 1 <= slot <= len(self.slot_chip_buttons):
+            self.slot_chip_buttons[slot - 1].setChecked(True)
+        self._sync_paint_ui()
+        self.canvas.rebuild()
+
+    def pick_slot_fabric(self, slot: int) -> bool:
+        """Open the shared Fabrics | Colors picker for an FPP slot."""
+        cur = self._slot_fabrics.get(slot)
+        dlg = FabricColorPickerDialog(
+            fabrics=self._fabrics,
+            current_fabric=cur,
+            current_color_hex=(
+                cur.color_hex
+                if cur is not None
+                else DEFAULT_SLOT_COLORS[(slot - 1) % len(DEFAULT_SLOT_COLORS)]
+            ),
+            stash_ids=self._stash_ids,
+            title=f"FPP Slot {slot} — Choose Fabric or Sketch Color",
+            dark_mode=self._dark_mode,
+            parent=self,
+        )
+        if dlg.exec() != QDialog.DialogCode.Accepted:
+            return False
+        chosen = dlg.selected_fabric()
+        if chosen is None:
+            return False
+        self.set_slot_fabric(slot, chosen)
+        self.set_tool(FPPEditorTool.PAINT_FABRIC)
+        return True
+
+    def pick_active_fabric_or_color(self) -> bool:
+        slot = int(self.slot_combo.currentData() or 1)
+        return self.pick_slot_fabric(slot)
+
+    def _on_clear_fabric_override(self) -> None:
+        self._active_fabric_override = None
+        self._sync_paint_ui()
+
+    def _on_match_closest_fpp_fabric(self) -> None:
+        slot = int(self.slot_combo.currentData() or 1)
+        cur = self._active_fabric_override or self._slot_fabrics.get(slot)
+        if cur is None or not self._fabrics:
+            return
+        old_name = cur.name
+        dlg = MatchClosestFabricsDialog(
+            target_color_hex=cur.color_hex,
+            target_label=cur.name,
+            library_fabrics=self._fabrics,
+            stash_ids=self._stash_ids,
+            exclude_name=None if is_sketch_fabric(cur) else cur.name,
+            accept_button_text="Assign Matched Fabric",
+            dark_mode=self._dark_mode,
+            parent=self,
+        )
+        if dlg.exec() != QDialog.DialogCode.Accepted:
+            return
+        matched = dlg.selected_fabric()
+        if matched is None:
+            return
+        # Update pieces painted with the old sketch name as well as the active slot
+        if is_sketch_fabric(cur):
+            for piece in self._state.pieces:
+                if piece.fabric_name == old_name or (
+                    not piece.fabric_name and piece.color_slot == slot
+                ):
+                    piece.fabric_name = matched.name
+        self.set_slot_fabric(slot, matched)
+
+    def _sync_paint_ui(self) -> None:
+        palette = get_studio_palette("dark" if self._dark_mode else "light")
+        slot = int(self.slot_combo.currentData() or 1)
+        for s_num, sbtn in enumerate(self.slot_chip_buttons, start=1):
+            sfab = self._slot_fabrics.get(s_num)
+            hex_col = (
+                sfab.color_hex
+                if sfab is not None
+                else DEFAULT_SLOT_COLORS[(s_num - 1) % len(DEFAULT_SLOT_COLORS)]
+            )
+            label = sfab.name if sfab is not None else f"Slot {s_num}"
+            text_color = "#111827" if QColor(hex_col).lightness() > 150 else "#FFFFFF"
+            sbtn.setStyleSheet(
+                f"QPushButton {{ background-color: {hex_col}; color: {text_color}; "
+                f"padding: 0px; border: 1px solid {palette.border_strong}; "
+                "border-radius: 3px; font-weight: 600; } "
+                f"QPushButton:checked {{ border: 2.5px solid {palette.accent}; }}"
+            )
+            sbtn.setToolTip(
+                f"Slot {s_num}: {label} (Key {s_num}) — right-click to pick fabric/color"
+            )
+
+        active_fab = self._active_fabric_override or self._slot_fabrics.get(slot)
+        if active_fab is not None:
+            ico = render_fabric_icon(active_fab, 18)
+            short = (
+                active_fab.name
+                if len(active_fab.name) <= 18
+                else f"{active_fab.name[:17]}…"
+            )
+            suffix = " (sketch)" if is_sketch_fabric(active_fab) else ""
+            self.active_fabric_btn.setIcon(ico)
+            self.active_fabric_btn.setText(f"{short}{suffix} ▾")
+            self.btn_pick_fpp_fabric.setIcon(render_fabric_icon(active_fab, 16))
+            self.btn_pick_fpp_fabric.setText(f"{short} ▾")
+        fab_name = (
+            self._active_fabric_override.name
+            if self._active_fabric_override is not None
+            else ""
+        )
+        self.canvas.set_active_paint(slot, fab_name)
 
     @property
     def designer_state(self) -> FPPDesignerState:
@@ -1789,10 +2003,13 @@ class FPPDesignerDialog(QDialog):
 
     def _on_paint_choice_changed(self) -> None:
         slot = int(self.slot_combo.currentData() or 1)
-        fab_name = str(self.fabric_combo.currentData() or "")
         if 1 <= slot <= len(self.slot_chip_buttons):
             self.slot_chip_buttons[slot - 1].setChecked(True)
-        self.canvas.set_active_paint(slot, fab_name)
+        sfab = self._slot_fabrics.get(slot)
+        self._active_fabric_override = (
+            sfab if (sfab is not None and not is_sketch_fabric(sfab)) else None
+        )
+        self._sync_paint_ui()
 
     def _on_undo(self) -> None:
         if self._state.undo():

@@ -30,6 +30,7 @@ from PySide6.QtGui import (
 )
 from PySide6.QtWidgets import (
     QAbstractItemView,
+    QColorDialog,
     QComboBox,
     QHBoxLayout,
     QLabel,
@@ -45,9 +46,22 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from gracie_blue.models import Block, Fabric, FPPPattern
+from gracie_blue.models import (
+    Block,
+    Fabric,
+    FPPPattern,
+    is_sketch_fabric,
+    make_sketch_fabric,
+    normalize_hex_color,
+)
+from gracie_blue.operations.color_harmony import SKETCH_COLOR_PALETTE
 from gracie_blue.storage.library import LibraryRepository
-from gracie_blue.ui.icons import render_block_icon, render_fpp_pattern_icon, render_ui_icon
+from gracie_blue.ui.icons import (
+    render_block_icon,
+    render_fabric_icon,
+    render_fpp_pattern_icon,
+    render_ui_icon,
+)
 from gracie_blue.ui.theme import ThemeName
 
 LRU_ICON_CACHE_MAX = 512
@@ -403,6 +417,8 @@ class AssetPaletteWidget(QWidget):
         object, str, float, float, int
     )  # Fabric, cut_kind, width_in, length_in, qty
     extract_palette_requested = Signal(object)  # Fabric
+    find_closest_fabric_requested = Signal(object)  # Fabric
+    match_quilt_sketch_colors_requested = Signal()
     fabric_favorite_toggled = Signal(object, bool)  # Fabric, is_favorite
     design_block_requested = Signal()
     edit_block_requested = Signal(object)  # Block
@@ -426,6 +442,7 @@ class AssetPaletteWidget(QWidget):
         self._dark_mode: bool = False
         self._block_icon_cache: dict[tuple[int, int], QIcon] = {}
         self._fpp_icon_cache: dict[tuple[int, int], QIcon] = {}
+        self._custom_sketch_colors: list[Fabric] = []
 
         # Blocks section
         blocks_container = QWidget()
@@ -729,15 +746,82 @@ class AssetPaletteWidget(QWidget):
         fabrics_layout.addLayout(meta_filter_row)
         fabrics_layout.addWidget(self.fabric_list)
 
+        # Sketch Colors tab (parallel to Fabrics tab in the lower fills dock)
+        colors_container = QWidget()
+        colors_layout = QVBoxLayout(colors_container)
+        colors_layout.setContentsMargins(6, 6, 6, 6)
+        colors_layout.setSpacing(5)
+
+        colors_header_row = QHBoxLayout()
+        colors_header_row.setContentsMargins(0, 0, 0, 0)
+        colors_header_row.setSpacing(4)
+        self.colors_header = QLabel("Sketch Colors")
+        self.colors_header.setStyleSheet("font-weight: 600;")
+        self.pick_sketch_color_button = QPushButton("+ Pick Color…")
+        self.pick_sketch_color_button.setToolTip(
+            "Pick any custom ideal color from the color wheel to add to your Sketch Palette"
+        )
+        self.pick_sketch_color_button.clicked.connect(self._on_pick_custom_sketch_color)
+        colors_header_row.addWidget(self.colors_header)
+        colors_header_row.addStretch(1)
+        colors_header_row.addWidget(self.pick_sketch_color_button)
+
+        self.sketch_color_list = _SmoothPaletteListWidget()
+        self.sketch_color_list.setViewMode(QListWidget.ViewMode.IconMode)
+        self.sketch_color_list.setResizeMode(QListWidget.ResizeMode.Adjust)
+        self.sketch_color_list.setMovement(QListWidget.Movement.Static)
+        self.sketch_color_list.setWrapping(True)
+        self.sketch_color_list.setUniformItemSizes(True)
+        self.sketch_color_list.setIconSize(QSize(32, 32))
+        self.sketch_color_list.setGridSize(QSize(44, 42))
+        self.sketch_color_list.setSpacing(2)
+        self.sketch_color_list.setVerticalScrollMode(QAbstractItemView.ScrollMode.ScrollPerPixel)
+        self.sketch_color_list.verticalScrollBar().setSingleStep(40)
+        self.sketch_color_list.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+        self.sketch_color_list.customContextMenuRequested.connect(
+            self._on_sketch_color_context_menu
+        )
+        self.sketch_color_list.currentItemChanged.connect(self._on_sketch_color_changed)
+
+        sketch_actions_row = QHBoxLayout()
+        sketch_actions_row.setContentsMargins(0, 0, 0, 0)
+        sketch_actions_row.setSpacing(4)
+        self.find_closest_color_button = QPushButton("Find Closest Fabric…")
+        self.find_closest_color_button.setToolTip(
+            "Find the closest matching real library or stash fabric for the selected sketch color"
+        )
+        self.find_closest_color_button.clicked.connect(self._on_find_closest_sketch_clicked)
+        self.match_all_sketch_button = QPushButton("Match Quilt…")
+        self.match_all_sketch_button.setToolTip(
+            "Match every sketch color currently used on the quilt to real library or stash fabrics"
+        )
+        self.match_all_sketch_button.clicked.connect(
+            self.match_quilt_sketch_colors_requested.emit
+        )
+        sketch_actions_row.addWidget(self.find_closest_color_button, 1)
+        sketch_actions_row.addWidget(self.match_all_sketch_button)
+
+        colors_layout.addLayout(colors_header_row)
+        colors_layout.addWidget(self.sketch_color_list, 1)
+        colors_layout.addLayout(sketch_actions_row)
+
+        self.lower_tabs = QTabWidget()
+        self.lower_tabs.setDocumentMode(True)
+        self.lower_tabs.addTab(fabrics_container, "Fabrics")
+        self.lower_tabs.addTab(colors_container, "Colors")
+        self.lower_tabs.currentChanged.connect(self._on_lower_tab_changed)
+
         splitter = QSplitter(Qt.Orientation.Vertical)
         splitter.addWidget(self.upper_tabs)
-        splitter.addWidget(fabrics_container)
+        splitter.addWidget(self.lower_tabs)
         splitter.setStretchFactor(0, 1)
         splitter.setStretchFactor(1, 2)
 
         root_layout = QVBoxLayout(self)
         root_layout.setContentsMargins(0, 0, 0, 0)
         root_layout.addWidget(splitter)
+
+        self._rebuild_sketch_color_list()
 
         self.block_list.currentItemChanged.connect(self._on_block_changed)
         self.fpp_list.currentItemChanged.connect(self._on_fpp_changed)
@@ -1086,10 +1170,121 @@ class AssetPaletteWidget(QWidget):
         return block if isinstance(block, Block) else None
 
     def selected_fabric(self) -> Fabric | None:
+        if self.lower_tabs.currentIndex() == 1:
+            return self.selected_sketch_color()
         idx = self.fabric_list.currentIndex()
         if not idx.isValid():
             return None
         return self.fabric_model.fabric_at(idx.row())
+
+    def selected_sketch_color(self) -> Fabric | None:
+        item = self.sketch_color_list.currentItem()
+        if item is None:
+            return None
+        fab = item.data(Qt.ItemDataRole.UserRole)
+        return fab if isinstance(fab, Fabric) else None
+
+    def _rebuild_sketch_color_list(self, *, select_hex: str | None = None) -> None:
+        prev = self.selected_sketch_color()
+        target_hex = (
+            normalize_hex_color(select_hex)
+            if select_hex
+            else (prev.color_hex if prev is not None else None)
+        )
+        self.sketch_color_list.blockSignals(True)
+        self.sketch_color_list.clear()
+        seen_hex: set[str] = set()
+        combined: list[Fabric] = []
+        for custom in self._custom_sketch_colors:
+            hx = normalize_hex_color(custom.color_hex)
+            if hx not in seen_hex:
+                seen_hex.add(hx)
+                combined.append(custom)
+        for cname, chex in SKETCH_COLOR_PALETTE:
+            hx = normalize_hex_color(chex)
+            if hx not in seen_hex:
+                seen_hex.add(hx)
+                combined.append(make_sketch_fabric(hx, f"Sketch: {cname}"))
+
+        sel_row = 0
+        for idx, fab in enumerate(combined):
+            item = QListWidgetItem(render_fabric_icon(fab, 32), "")
+            item.setToolTip(f"{fab.name} ({fab.color_hex}) — Sketch Color")
+            item.setData(Qt.ItemDataRole.UserRole, fab)
+            self.sketch_color_list.addItem(item)
+            if target_hex is not None and fab.color_hex.upper() == target_hex.upper():
+                sel_row = idx
+        self.sketch_color_list.blockSignals(False)
+        if combined:
+            self.sketch_color_list.setCurrentRow(sel_row)
+
+    def add_sketch_color(self, color_hex: str, name: str | None = None) -> Fabric:
+        """Add (or select) a custom sketch color in the Colors tab."""
+        fab = make_sketch_fabric(color_hex, name)
+        norm = fab.color_hex.upper()
+        self._custom_sketch_colors = [
+            f for f in self._custom_sketch_colors if f.color_hex.upper() != norm
+        ]
+        self._custom_sketch_colors.insert(0, fab)
+        self._rebuild_sketch_color_list(select_hex=norm)
+        self.lower_tabs.setCurrentIndex(1)
+        self.fabric_selected.emit(fab)
+        return fab
+
+    def _on_pick_custom_sketch_color(self) -> None:
+        cur = self.selected_sketch_color()
+        initial = QColor(cur.color_hex) if cur is not None else QColor("#2B4C7E")
+        chosen = QColorDialog.getColor(initial, self, "Pick Sketch Color")
+        if chosen.isValid():
+            self.add_sketch_color(chosen.name())
+
+    def _on_lower_tab_changed(self, _index: int) -> None:
+        fab = self.selected_fabric()
+        if fab is not None:
+            self.fabric_selected.emit(fab)
+
+    def _on_sketch_color_changed(
+        self,
+        current: QListWidgetItem | None,
+        _previous: QListWidgetItem | None,
+    ) -> None:
+        if current is None or self.lower_tabs.currentIndex() != 1:
+            return
+        fab = current.data(Qt.ItemDataRole.UserRole)
+        if isinstance(fab, Fabric):
+            self.fabric_selected.emit(fab)
+
+    def _on_find_closest_sketch_clicked(self) -> None:
+        fab = self.selected_sketch_color()
+        if fab is not None:
+            self.find_closest_fabric_requested.emit(fab)
+
+    def _on_sketch_color_context_menu(self, pos: QPoint) -> None:
+        item = self.sketch_color_list.itemAt(pos)
+        if item is not None:
+            self.sketch_color_list.setCurrentItem(item)
+        fab = self.selected_sketch_color()
+        if fab is None:
+            return
+        menu = QMenu(self)
+        menu.setToolTipsVisible(True)
+        match_act = QAction("Find Closest Real Fabric…", menu)
+        match_act.setToolTip("Search your library and stash for the closest color match")
+        match_act.triggered.connect(lambda: self.find_closest_fabric_requested.emit(fab))
+        menu.addAction(match_act)
+        if any(c.color_hex.upper() == fab.color_hex.upper() for c in self._custom_sketch_colors):
+            menu.addSeparator()
+            rem_act = QAction("Remove Custom Color", menu)
+            rem_act.triggered.connect(lambda: self._remove_custom_sketch_color(fab.color_hex))
+            menu.addAction(rem_act)
+        menu.exec(self.sketch_color_list.viewport().mapToGlobal(pos))
+
+    def _remove_custom_sketch_color(self, color_hex: str) -> None:
+        norm = normalize_hex_color(color_hex).upper()
+        self._custom_sketch_colors = [
+            c for c in self._custom_sketch_colors if c.color_hex.upper() != norm
+        ]
+        self._rebuild_sketch_color_list()
 
     def select_block_by_name(self, name: str) -> bool:
         for row in range(self.block_list.count()):
@@ -1112,8 +1307,17 @@ class AssetPaletteWidget(QWidget):
     def select_fabric_by_name(self, name: str) -> bool:
         row = self.fabric_model.find_row_by_name(name)
         if row >= 0:
+            self.lower_tabs.setCurrentIndex(0)
             self.fabric_list.setCurrentIndex(self.fabric_model.index(row, 0))
             return True
+        # Check Sketch Colors tab
+        for srow in range(self.sketch_color_list.count()):
+            item = self.sketch_color_list.item(srow)
+            fab = item.data(Qt.ItemDataRole.UserRole)
+            if isinstance(fab, Fabric) and fab.name == name:
+                self.lower_tabs.setCurrentIndex(1)
+                self.sketch_color_list.setCurrentRow(srow)
+                return True
         # If hidden by active filter, clear filter and try once more
         if (
             self.fabric_search_edit.text()
@@ -1124,9 +1328,17 @@ class AssetPaletteWidget(QWidget):
             self.clear_fabric_filters()
             row = self.fabric_model.find_row_by_name(name)
             if row >= 0:
+                self.lower_tabs.setCurrentIndex(0)
                 self.fabric_list.setCurrentIndex(self.fabric_model.index(row, 0))
                 return True
         return False
+
+    def select_fabric(self, fabric: Fabric) -> bool:
+        """Select a real fabric or sketch color (adding the sketch color if custom)."""
+        if is_sketch_fabric(fabric):
+            self.add_sketch_color(fabric.color_hex, fabric.name)
+            return True
+        return self.select_fabric_by_name(fabric.name)
 
     def clear_fabric_filters(self) -> None:
         self._syncing_filters = True
@@ -1384,6 +1596,12 @@ class AssetPaletteWidget(QWidget):
         pal_act.setToolTip("Extract dominant colors and suggest coordinating library/stash solids")
         pal_act.triggered.connect(lambda: self.extract_palette_requested.emit(fabric))
         menu.addAction(pal_act)
+        closest_act = QAction("Find Closest Fabrics…", menu)
+        closest_act.setToolTip(
+            "Find the closest color-matched fabrics in your library or personal stash"
+        )
+        closest_act.triggered.connect(lambda: self.find_closest_fabric_requested.emit(fabric))
+        menu.addAction(closest_act)
         fav_label = "Remove from Favorites" if fabric.is_favorite else "Add to Favorites"
         fav_act = QAction(fav_label, menu)
         fav_act.triggered.connect(

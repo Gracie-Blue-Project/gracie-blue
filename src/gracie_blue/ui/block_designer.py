@@ -55,17 +55,19 @@ from gracie_blue.geometry import (
     polygon_interior_point,
 )
 from gracie_blue.geometry.block_builder import _DesignerSnapshot
-from gracie_blue.models import Block, Point
+from gracie_blue.models import Block, Fabric, Point, is_sketch_fabric, make_sketch_fabric
 from gracie_blue.storage import import_block_from_svg
 from gracie_blue.ui.dialogs import IMAGE_FILE_FILTER
+from gracie_blue.ui.fabric_color_picker import FabricColorPickerDialog, MatchClosestFabricsDialog
 from gracie_blue.ui.icons import (
     DEFAULT_SLOT_COLORS,
     render_block_icon,
+    render_fabric_icon,
     render_ui_icon,
     slot_preview_color,
 )
 from gracie_blue.ui.properties_panel import CollapsibleSection
-from gracie_blue.ui.textures import load_swatch_pixmap
+from gracie_blue.ui.textures import build_fabric_brush, load_swatch_pixmap
 from gracie_blue.ui.theme import get_studio_palette
 
 BLOCK_CANVAS_SIZE = 440.0
@@ -127,15 +129,21 @@ class BlockRepeatPreview(QWidget):
         self,
         state: BlockDesignerState,
         *,
+        slot_fabrics: dict[int, Fabric] | None = None,
         dark_mode: bool = False,
         parent: QWidget | None = None,
     ) -> None:
         super().__init__(parent)
         self._state = state
+        self._slot_fabrics: dict[int, Fabric] = slot_fabrics if slot_fabrics is not None else {}
         self._repeat_count: int = 2
         self._alternating_rotate: bool = False
         self._dark_mode: bool = dark_mode
         self.setFixedSize(216, 216)
+
+    def set_slot_fabrics(self, slot_fabrics: dict[int, Fabric]) -> None:
+        self._slot_fabrics = slot_fabrics
+        self.update()
 
     @property
     def repeat_count(self) -> int:
@@ -193,7 +201,17 @@ class BlockRepeatPreview(QWidget):
                     poly = QPolygonF(
                         [QPointF(ox + x * tile_size, oy + y * tile_size) for x, y in pts]
                     )
-                    painter.setBrush(QBrush(slot_preview_color(patch.color_slot)))
+                    slot_fab = self._slot_fabrics.get(patch.color_slot)
+                    if slot_fab is not None:
+                        brush = build_fabric_brush(
+                            slot_fab,
+                            units_per_inch=max(4.0, tile_size / 12.0),
+                            offset_x=ox,
+                            offset_y=oy,
+                        )
+                    else:
+                        brush = QBrush(slot_preview_color(patch.color_slot))
+                    painter.setBrush(brush)
                     painter.drawPolygon(poly)
 
         outer_pen = QPen(QColor(p.border_strong), 1.2)
@@ -215,11 +233,13 @@ class BlockEditorCanvas(QGraphicsView):
         self,
         state: BlockDesignerState,
         *,
+        slot_fabrics: dict[int, Fabric] | None = None,
         dark_mode: bool = False,
         parent: QWidget | None = None,
     ) -> None:
         super().__init__(parent)
         self._state = state
+        self._slot_fabrics: dict[int, Fabric] = slot_fabrics if slot_fabrics is not None else {}
         self._scene = QGraphicsScene(self)
         self.setScene(self._scene)
 
@@ -410,9 +430,26 @@ class BlockEditorCanvas(QGraphicsView):
         for patch in self._state.patches:
             poly = QPolygonF([self._norm_to_scene(pt) for pt in patch.points])
             item = QGraphicsPolygonItem(poly)
-            fill_color = slot_preview_color(patch.color_slot)
-            fill_color.setAlpha(patch_alpha)
-            item.setBrush(QBrush(fill_color))
+            slot_fab = self._slot_fabrics.get(patch.color_slot)
+            if slot_fab is not None and slot_fab.image_path:
+                item.setBrush(
+                    build_fabric_brush(
+                        slot_fab,
+                        units_per_inch=BLOCK_CANVAS_SIZE / 12.0,
+                    )
+                )
+                if has_ref:
+                    item.setOpacity(patch_alpha / 255.0)
+            else:
+                fill_color = (
+                    QColor(slot_fab.color_hex)
+                    if slot_fab is not None
+                    else slot_preview_color(patch.color_slot)
+                )
+                if not fill_color.isValid():
+                    fill_color = slot_preview_color(patch.color_slot)
+                fill_color.setAlpha(patch_alpha)
+                item.setBrush(QBrush(fill_color))
             item.setPen(seam_pen)
             item.setZValue(1.0)
             self._scene.addItem(item)
@@ -579,7 +616,12 @@ class BlockEditorCanvas(QGraphicsView):
                             if s_idx is not None:
                                 indices.add(s_idx)
                     hi_pen = QPen(QColor("#2563EB"), 2.4)
-                    hi_col = slot_preview_color(self.active_color_slot)
+                    active_fab = self._slot_fabrics.get(self.active_color_slot)
+                    hi_col = (
+                        QColor(active_fab.color_hex)
+                        if active_fab is not None
+                        else slot_preview_color(self.active_color_slot)
+                    )
                     hi_col.setAlpha(75)
                     for p in self._state.patches:
                         if p.patch_index in indices:
@@ -850,12 +892,14 @@ class BlockDesignerDialog(QDialog):
         initial_block: Block | None = None,
         edit_in_place: bool = False,
         library_blocks: list[Block] | None = None,
+        fabrics: list[Fabric] | None = None,
+        stash_ids: set[int] | None = None,
         dark_mode: bool | None = None,
         parent: QWidget | None = None,
     ) -> None:
         super().__init__(parent)
         self.setWindowTitle("Block Designer Studio")
-        self.resize(1040, 710)
+        self.resize(1060, 720)
 
         self._edit_source_id: int | None = (
             initial_block.source_library_id
@@ -863,6 +907,16 @@ class BlockDesignerDialog(QDialog):
             else None
         )
         self._library_blocks: list[Block] = list(library_blocks or [])
+        self._library_fabrics: list[Fabric] = list(fabrics or [])
+        self._stash_ids: set[int] = set(stash_ids or ())
+        default_slot_names = ("Indigo", "Snow", "Ochre", "Sage", "Terracotta", "Slate")
+        self._slot_fabrics: dict[int, Fabric] = {
+            slot_num: make_sketch_fabric(
+                hex_col,
+                default_slot_names[(slot_num - 1) % len(default_slot_names)],
+            )
+            for slot_num, hex_col in enumerate(DEFAULT_SLOT_COLORS, start=1)
+        }
         self._dark_mode: bool = (
             bool(dark_mode)
             if dark_mode is not None
@@ -874,9 +928,17 @@ class BlockDesignerDialog(QDialog):
         if initial_block is not None:
             self.state.load_from_block(initial_block)
 
-        self.canvas = BlockEditorCanvas(self.state, dark_mode=self._dark_mode, parent=self)
+        self.canvas = BlockEditorCanvas(
+            self.state,
+            slot_fabrics=self._slot_fabrics,
+            dark_mode=self._dark_mode,
+            parent=self,
+        )
         self.repeat_preview = BlockRepeatPreview(
-            self.state, dark_mode=self._dark_mode, parent=self
+            self.state,
+            slot_fabrics=self._slot_fabrics,
+            dark_mode=self._dark_mode,
+            parent=self,
         )
 
         # ---- Left Vertical Icon-First Tool Rail (matches MainWindow) ----
@@ -997,24 +1059,28 @@ class BlockDesignerDialog(QDialog):
         self._slot_group = QButtonGroup(self)
         self._slot_group.setExclusive(True)
         self.slot_buttons: list[QPushButton] = []
-        for slot_num, hex_col in enumerate(DEFAULT_SLOT_COLORS, start=1):
+        for slot_num, _hex_col in enumerate(DEFAULT_SLOT_COLORS, start=1):
             sbtn = QPushButton(str(slot_num))
             sbtn.setCheckable(True)
             sbtn.setFixedSize(26, 24)
-            sbtn.setToolTip(
-                f"Color Slot {slot_num} (Key {slot_num}) — paint patches with slot {slot_num}"
-            )
-            text_color = "#111827" if QColor(hex_col).lightness() > 150 else "#FFFFFF"
-            sbtn.setStyleSheet(
-                f"QPushButton {{ background-color: {hex_col}; color: {text_color}; "
-                f"padding: 0px; border: 1px solid {palette.border_strong}; "
-                "border-radius: 3px; font-weight: 600; } "
-                f"QPushButton:checked {{ border: 2.5px solid {palette.accent}; }}"
+            sbtn.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+            sbtn.customContextMenuRequested.connect(
+                lambda _pos, s=slot_num: self.pick_slot_fabric(s)
             )
             sbtn.clicked.connect(lambda _c=False, s=slot_num: self._set_active_slot(s))
             self._slot_group.addButton(sbtn, slot_num)
             self.slot_buttons.append(sbtn)
         self.slot_buttons[0].setChecked(True)
+
+        self.btn_pick_slot_fabric = QPushButton("Fabric / Color…")
+        self.btn_pick_slot_fabric.setToolTip(
+            "Assign any Library Fabric or custom Sketch Color to the active slot "
+            "(you can also right-click any slot chip 1–6)"
+        )
+        self.btn_pick_slot_fabric.setIconSize(QSize(16, 16))
+        self.btn_pick_slot_fabric.clicked.connect(
+            lambda: self.pick_slot_fabric(self.canvas.active_color_slot)
+        )
 
         self._lbl_sym = QLabel("Symmetry:")
         self._lbl_sym.setStyleSheet("border: none;")
@@ -1048,6 +1114,7 @@ class BlockDesignerDialog(QDialog):
         opt_layout.addWidget(self._lbl_slot)
         for sbtn in self.slot_buttons:
             opt_layout.addWidget(sbtn)
+        opt_layout.addWidget(self.btn_pick_slot_fabric)
         opt_layout.addWidget(self._lbl_grid)
         opt_layout.addWidget(self.grid_combo)
         opt_layout.addWidget(self.half_step_check)
@@ -1174,6 +1241,48 @@ class BlockDesignerDialog(QDialog):
         prev_layout.addLayout(prev_controls)
         prev_layout.addWidget(self.repeat_preview, alignment=Qt.AlignmentFlag.AlignCenter)
         right_col.addWidget(self.preview_section)
+
+        # 2b. Slot Fabrics & Sketch Colors (live preview palette for slots 1-6)
+        self.slot_palette_section = CollapsibleSection("Slot Fabrics & Colors", expanded=True)
+        self.slot_palette_section.set_dark_mode(self._dark_mode)
+        sp_layout = QVBoxLayout(self.slot_palette_section.body)
+        sp_layout.setContentsMargins(2, 6, 2, 4)
+        sp_layout.setSpacing(4)
+
+        sp_hint = QLabel(
+            "Assign any library fabric or ideal color to preview each block slot live."
+        )
+        sp_hint.setWordWrap(True)
+        sp_hint.setStyleSheet(f"color: {palette.text_secondary}; font-size: 11px;")
+        sp_layout.addWidget(sp_hint)
+
+        self._slot_row_buttons: dict[int, QPushButton] = {}
+        for slot_num in range(1, len(DEFAULT_SLOT_COLORS) + 1):
+            row_btn = QPushButton()
+            row_btn.setIconSize(QSize(18, 18))
+            row_btn.setStyleSheet("text-align: left; padding: 3px 6px;")
+            row_btn.setToolTip(
+                f"Click to choose a Library Fabric or Sketch Color for Slot {slot_num}"
+            )
+            row_btn.clicked.connect(lambda _c=False, s=slot_num: self.pick_slot_fabric(s))
+            sp_layout.addWidget(row_btn)
+            self._slot_row_buttons[slot_num] = row_btn
+
+        sp_actions = QHBoxLayout()
+        sp_actions.setSpacing(4)
+        self.btn_match_slot_fabric = QPushButton("Match Closest…")
+        self.btn_match_slot_fabric.setToolTip(
+            "Find the closest real library or stash fabric for the active slot's color"
+        )
+        self.btn_match_slot_fabric.setEnabled(bool(self._library_fabrics))
+        self.btn_match_slot_fabric.clicked.connect(self._on_match_active_slot_fabric)
+        self.btn_reset_slots = QPushButton("Reset")
+        self.btn_reset_slots.setToolTip("Reset slots 1–6 to default preview colors")
+        self.btn_reset_slots.clicked.connect(self._on_reset_slot_fabrics)
+        sp_actions.addWidget(self.btn_match_slot_fabric, 1)
+        sp_actions.addWidget(self.btn_reset_slots)
+        sp_layout.addLayout(sp_actions)
+        right_col.addWidget(self.slot_palette_section)
 
         # 3. Start From Existing Block (collapsed by default to keep inspector clean!)
         self.template_section = CollapsibleSection("Start From Existing Block", expanded=False)
@@ -1307,6 +1416,7 @@ class BlockDesignerDialog(QDialog):
         self.canvas.zoom_changed.connect(self._on_zoom_changed)
         self.name_edit.textChanged.connect(self._sync_ui)
 
+        self._refresh_slot_palette_ui()
         self._update_contextual_options(BlockEditorTool.DRAW_SEAM)
         self._sync_ui()
 
@@ -1380,6 +1490,7 @@ class BlockDesignerDialog(QDialog):
         self._lbl_slot.setVisible(show_slots)
         for sbtn in self.slot_buttons:
             sbtn.setVisible(show_slots)
+        self.btn_pick_slot_fabric.setVisible(show_slots)
 
         self._lbl_sym.setVisible(show_sym)
         self.symmetry_combo.setVisible(show_sym)
@@ -1403,7 +1514,114 @@ class BlockDesignerDialog(QDialog):
 
     def _set_active_slot(self, slot: int) -> None:
         self.canvas.active_color_slot = slot
+        self._refresh_slot_palette_ui()
         self.set_tool(BlockEditorTool.PAINT_SLOT)
+
+    def slot_fabric(self, slot: int) -> Fabric | None:
+        return self._slot_fabrics.get(slot)
+
+    def set_slot_fabric(self, slot: int, fabric: Fabric) -> None:
+        """Assign a Library Fabric or Sketch Color to a block slot and update previews."""
+        self._slot_fabrics[slot] = fabric
+        self._refresh_slot_palette_ui()
+        self.canvas.rebuild_scene()
+        self.repeat_preview.update()
+
+    def pick_slot_fabric(self, slot: int) -> bool:
+        """Open the shared Fabrics | Colors picker for the given slot."""
+        current = self._slot_fabrics.get(slot)
+        dlg = FabricColorPickerDialog(
+            fabrics=self._library_fabrics,
+            current_fabric=current,
+            current_color_hex=(
+                current.color_hex
+                if current is not None
+                else DEFAULT_SLOT_COLORS[(slot - 1) % len(DEFAULT_SLOT_COLORS)]
+            ),
+            stash_ids=self._stash_ids,
+            title=f"Slot {slot} — Choose Fabric or Sketch Color",
+            dark_mode=self._dark_mode,
+            parent=self,
+        )
+        if dlg.exec() != QDialog.DialogCode.Accepted:
+            return False
+        chosen = dlg.selected_fabric()
+        if chosen is None:
+            return False
+        self.set_slot_fabric(slot, chosen)
+        if 1 <= slot <= len(self.slot_buttons):
+            self.slot_buttons[slot - 1].setChecked(True)
+            self.canvas.active_color_slot = slot
+            self._refresh_slot_palette_ui()
+        return True
+
+    def _on_match_active_slot_fabric(self) -> None:
+        slot = self.canvas.active_color_slot
+        cur = self._slot_fabrics.get(slot)
+        if cur is None or not self._library_fabrics:
+            return
+        dlg = MatchClosestFabricsDialog(
+            target_color_hex=cur.color_hex,
+            target_label=f"Slot {slot}: {cur.name}",
+            library_fabrics=self._library_fabrics,
+            stash_ids=self._stash_ids,
+            exclude_name=None if is_sketch_fabric(cur) else cur.name,
+            accept_button_text=f"Assign to Slot {slot}",
+            dark_mode=self._dark_mode,
+            parent=self,
+        )
+        if dlg.exec() == QDialog.DialogCode.Accepted:
+            matched = dlg.selected_fabric()
+            if matched is not None:
+                self.set_slot_fabric(slot, matched)
+
+    def _on_reset_slot_fabrics(self) -> None:
+        default_slot_names = ("Indigo", "Snow", "Ochre", "Sage", "Terracotta", "Slate")
+        for slot_num, hex_col in enumerate(DEFAULT_SLOT_COLORS, start=1):
+            self._slot_fabrics[slot_num] = make_sketch_fabric(
+                hex_col,
+                default_slot_names[(slot_num - 1) % len(default_slot_names)],
+            )
+        self._refresh_slot_palette_ui()
+        self.canvas.rebuild_scene()
+        self.repeat_preview.update()
+
+    def _refresh_slot_palette_ui(self) -> None:
+        palette = get_studio_palette("dark" if self._dark_mode else "light")
+        for slot_num, sbtn in enumerate(self.slot_buttons, start=1):
+            fab = self._slot_fabrics.get(slot_num)
+            hex_col = (
+                fab.color_hex
+                if fab is not None
+                else DEFAULT_SLOT_COLORS[(slot_num - 1) % len(DEFAULT_SLOT_COLORS)]
+            )
+            label = fab.name if fab is not None else f"Slot {slot_num}"
+            text_color = "#111827" if QColor(hex_col).lightness() > 150 else "#FFFFFF"
+            sbtn.setStyleSheet(
+                f"QPushButton {{ background-color: {hex_col}; color: {text_color}; "
+                f"padding: 0px; border: 1px solid {palette.border_strong}; "
+                "border-radius: 3px; font-weight: 600; } "
+                f"QPushButton:checked {{ border: 2.5px solid {palette.accent}; }}"
+            )
+            sbtn.setToolTip(
+                f"Slot {slot_num}: {label} (Key {slot_num}) — right-click to change fabric/color"
+            )
+            row_btn = self._slot_row_buttons.get(slot_num)
+            if row_btn is not None and fab is not None:
+                row_btn.setIcon(render_fabric_icon(fab, 18))
+                short = label if len(label) <= 22 else f"{label[:21]}…"
+                suffix = " (sketch)" if is_sketch_fabric(fab) else ""
+                row_btn.setText(f"Slot {slot_num}: {short}{suffix}")
+
+        active_fab = self._slot_fabrics.get(self.canvas.active_color_slot)
+        if active_fab is not None:
+            self.btn_pick_slot_fabric.setIcon(render_fabric_icon(active_fab, 16))
+            short = (
+                active_fab.name
+                if len(active_fab.name) <= 18
+                else f"{active_fab.name[:17]}…"
+            )
+            self.btn_pick_slot_fabric.setText(f"{short} ▾")
 
     def _populate_template_combo(self) -> None:
         query = self.template_search_edit.text().strip().lower()

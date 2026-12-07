@@ -1,4 +1,13 @@
-from gracie_blue.models.assets import Block, Fabric, Patch, Point
+from gracie_blue.models.assets import (
+    FABRIC_TYPES,
+    Block,
+    Fabric,
+    Patch,
+    Point,
+    is_sketch_fabric,
+    make_sketch_fabric,
+    normalize_hex_color,
+)
 from gracie_blue.models.document import (
     CURRENT_SCHEMA_VERSION,
     QUILTING_PATTERNS,
@@ -53,6 +62,7 @@ __all__ = [
     "BORDER_FILL_MODES",
     "CORNER_STYLES",
     "CURRENT_SCHEMA_VERSION",
+    "FABRIC_TYPES",
     "QUILTING_PATTERNS",
     "STASH_CUT_KINDS",
     "STASH_CUT_LABELS",
@@ -93,4 +103,7 @@ __all__ = [
     "StashTransaction",
     "StashTransactionReason",
     "cutting_strip_key",
+    "is_sketch_fabric",
+    "make_sketch_fabric",
+    "normalize_hex_color",
 ]

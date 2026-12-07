@@ -88,7 +88,9 @@ from gracie_blue.operations import (
     compute_quilt_value_distribution,
     copy_grid_cells,
     cycle_next_colorway,
+    cycle_slot_fabrics,
     estimate_yardage,
+    extract_quilt_block_variants,
     fill_alternating_checkerboard,
     format_length,
     paste_grid_cells,
@@ -134,6 +136,11 @@ from gracie_blue.ui.dialogs import (
     ProjectSpecDialog,
     YardageDialog,
     create_new_quilt_document,
+)
+from gracie_blue.ui.fabric_color_picker import (
+    FabricColorPickerDialog,
+    MatchClosestFabricsDialog,
+    QuiltSketchMatchDialog,
 )
 from gracie_blue.ui.fpp_designer import FPPDesignerDialog
 from gracie_blue.ui.fussy_cut_dialog import FussyCutApplyScope, FussyCutDialog
@@ -299,6 +306,7 @@ class MainWindow(QMainWindow):
         )
         self._current_file: Path | None = None
         self._is_modified: bool = False
+        self._place_slot_overrides: dict[str, dict[int, Fabric]] = {}
         self._recolor_scope: RecolorScope = RecolorScope.PATCH
         self._cell_clipboard: CellClipboard | None = None
         self._paint_stroke_dirty: bool = False
@@ -393,6 +401,9 @@ class MainWindow(QMainWindow):
         self.canvas.canvas_point_clicked.connect(self._on_canvas_point_clicked)
         self.canvas.freeform_polygon_finished.connect(self._on_freeform_polygon_finished)
         self.canvas.eyedropper_sampled.connect(self._on_eyedropper_sampled)
+        self.canvas.eyedropper_block_coloring_sampled.connect(
+            self._on_eyedropper_block_coloring_sampled
+        )
         self.canvas.cursor_moved_in.connect(self._on_cursor_moved)
         self.canvas.zoom_changed.connect(self._on_zoom_changed)
         self.canvas.selection_changed.connect(self._on_selection_changed)
@@ -405,6 +416,10 @@ class MainWindow(QMainWindow):
         self.palette.manage_stash_requested.connect(self._on_manage_stash)
         self.palette.quick_stash_add_requested.connect(self._on_quick_stash_add)
         self.palette.extract_palette_requested.connect(self._on_extract_hero_palette)
+        self.palette.find_closest_fabric_requested.connect(self._on_find_closest_fabric)
+        self.palette.match_quilt_sketch_colors_requested.connect(
+            self._on_match_quilt_sketch_colors
+        )
         self.palette.fabric_favorite_toggled.connect(self._on_toggle_fabric_favorite)
         self.palette.design_block_requested.connect(self._on_design_new_block)
         self.palette.edit_block_requested.connect(self._on_edit_block)
@@ -423,6 +438,11 @@ class MainWindow(QMainWindow):
         # Connect context-sensitive Tool Options signals
         self.tool_options.block_selected_by_name.connect(self.palette.select_block_by_name)
         self.tool_options.fabric_selected_by_name.connect(self.palette.select_fabric_by_name)
+        self.tool_options.place_slot_pick_requested.connect(
+            self._on_pick_place_block_slot_fabric
+        )
+        self.tool_options.place_cycle_slots_requested.connect(self._on_cycle_place_block_slots)
+        self.tool_options.place_variant_selected.connect(self._on_select_place_block_variant)
         self.tool_options.recolor_scope_selected.connect(self.set_recolor_scope)
         self.tool_options.fill_empty_cells_requested.connect(self.fill_empty_cells_on_active_layer)
         self.tool_options.clear_layer_cells_requested.connect(self.clear_all_cells_on_active_layer)
@@ -504,6 +524,7 @@ class MainWindow(QMainWindow):
         self.restore_studio_settings()
         self._update_window_title()
         self.update_live_stash_meter()
+        self._refresh_place_block_coloring_bar()
 
     # ------------------------------------------------------------------
     # Properties
@@ -1000,6 +1021,13 @@ class MainWindow(QMainWindow):
             lambda: self._on_extract_hero_palette(self.palette.selected_fabric())
         )
 
+        self.action_match_sketch_colors = QAction("Match &Sketch Colors to Real Fabrics...", self)
+        self._set_action_help(
+            self.action_match_sketch_colors,
+            "Find closest real library or stash fabrics for all sketch colors used on the quilt",
+        )
+        self.action_match_sketch_colors.triggered.connect(self._on_match_quilt_sketch_colors)
+
         self.action_photo_to_quilt = QAction("&Photo-to-Quilt Studio…", self)
         self._set_action_help(
             self.action_photo_to_quilt,
@@ -1235,6 +1263,7 @@ class MainWindow(QMainWindow):
         color_tools_menu.addSeparator()
         color_tools_menu.addAction(self.action_fussy_cut_mode)
         color_tools_menu.addAction(self.action_hero_palette)
+        color_tools_menu.addAction(self.action_match_sketch_colors)
         color_tools_menu.addAction(self.action_auto_color_stash)
 
         planning_menu = pattern_menu.addMenu("Planning && &Calculators")
@@ -1508,9 +1537,17 @@ class MainWindow(QMainWindow):
 
     def _on_palette_block_selected(self, block: Block) -> None:
         self.tool_options.set_selected_block_name(block.name)
+        self._refresh_place_block_coloring_bar()
 
     def _on_palette_fabric_selected(self, fabric: Fabric) -> None:
         self.tool_options.set_selected_fabric_name(fabric.name)
+        # Keep Slot 1 live with the active fabric selection while preserving custom Slots 2..N
+        active_block = self.palette.selected_block()
+        if active_block is not None and active_block.name in self._place_slot_overrides:
+            slots = active_block.color_slots()
+            if slots:
+                self._place_slot_overrides[active_block.name][slots[0]] = fabric
+        self._refresh_place_block_coloring_bar()
 
     def _refresh_palette(self) -> None:
         blocks = list(self._library_repo.list_blocks())
@@ -1660,6 +1697,89 @@ class MainWindow(QMainWindow):
         )
         dialog.fabric_selected_for_palette.connect(self.palette.select_fabric_by_name)
         dialog.exec()
+
+    def _on_find_closest_fabric(self, fabric: object) -> None:
+        if not isinstance(fabric, Fabric):
+            self.statusBar().showMessage("Select a color or fabric swatch first.", 2500)
+            return
+        dialog = MatchClosestFabricsDialog(
+            target_color_hex=fabric.color_hex,
+            target_label=fabric.name,
+            library_fabrics=self._library_repo.list_fabrics(),
+            stash_ids=self._library_repo.stash_fabric_ids(),
+            exclude_name=None if fabric.fabric_type == "sketch" else fabric.name,
+            accept_button_text="Select Matched Fabric",
+            dark_mode=self.current_theme == "dark",
+            parent=self,
+        )
+        if dialog.exec() != MatchClosestFabricsDialog.DialogCode.Accepted:
+            return
+        matched = dialog.selected_fabric()
+        if matched is None:
+            return
+        self.palette.select_fabric_by_name(matched.name)
+        # If the source color/fabric is currently used in the quilt, offer to swap it everywhere
+        matching_doc_ids = [
+            fid
+            for fid, existing in self._document.fabrics.items()
+            if existing.name == fabric.name
+            and existing.color_hex.upper() == fabric.color_hex.upper()
+        ]
+        if matching_doc_ids:
+            reply = QMessageBox.question(
+                self,
+                "Replace On Quilt?",
+                f"Selected '{matched.name}' in the Fabrics tab.\n\n"
+                f"Also replace all uses of '{fabric.name}' across this quilt with "
+                f"'{matched.name}'?",
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                QMessageBox.StandardButton.Yes,
+            )
+            if reply == QMessageBox.StandardButton.Yes:
+                new_key = self._ensure_document_fabric_key(matched)
+                changed = 0
+                for old_fid in matching_doc_ids:
+                    if old_fid != new_key:
+                        changed += swap_fabric_in_document(
+                            self._document, old_fid, new_key
+                        ).changed_count
+                if changed:
+                    self.canvas.rebuild()
+                    self._mark_modified(f"Match Fabric ({matched.name})")
+                    self.statusBar().showMessage(
+                        f"Swapped {changed} patch(es) from '{fabric.name}' to '{matched.name}'",
+                        3500,
+                    )
+                    return
+        self.statusBar().showMessage(f"Selected closest fabric: {matched.name}", 3000)
+
+    def _on_match_quilt_sketch_colors(self) -> None:
+        dialog = QuiltSketchMatchDialog(
+            doc=self._document,
+            library_fabrics=self._library_repo.list_fabrics(),
+            stash_ids=self._library_repo.stash_fabric_ids(),
+            dark_mode=self.current_theme == "dark",
+            parent=self,
+        )
+        if dialog.exec() != QuiltSketchMatchDialog.DialogCode.Accepted:
+            return
+        replacements = dialog.chosen_replacements()
+        if not replacements:
+            return
+        total_changed = 0
+        for old_fid, matched_fab in replacements.items():
+            new_key = self._ensure_document_fabric_key(matched_fab)
+            if new_key != old_fid:
+                total_changed += swap_fabric_in_document(
+                    self._document, old_fid, new_key
+                ).changed_count
+        if total_changed:
+            self.canvas.rebuild()
+            self._mark_modified("Match Sketch Colors to Fabrics")
+            self.statusBar().showMessage(
+                f"Matched {len(replacements)} sketch color(s) across {total_changed} patch(es)",
+                4000,
+            )
 
     def _on_manage_stash(self, fabric: Fabric | None = None) -> None:
         selected = fabric if isinstance(fabric, Fabric) else self.palette.selected_fabric()
@@ -1883,6 +2003,8 @@ class MainWindow(QMainWindow):
     def _on_design_new_block(self) -> None:
         dialog = BlockDesignerDialog(
             library_blocks=self._library_repo.list_blocks(),
+            fabrics=self._library_repo.list_fabrics(),
+            stash_ids=self._library_repo.stash_fabric_ids(),
             parent=self,
         )
         if dialog.exec() == BlockDesignerDialog.DialogCode.Accepted:
@@ -1899,6 +2021,8 @@ class MainWindow(QMainWindow):
             initial_block=block,
             edit_in_place=edit_in_place,
             library_blocks=self._library_repo.list_blocks(),
+            fabrics=self._library_repo.list_fabrics(),
+            stash_ids=self._library_repo.stash_fabric_ids(),
             parent=self,
         )
         if dialog.exec() == BlockDesignerDialog.DialogCode.Accepted:
@@ -1930,6 +2054,8 @@ class MainWindow(QMainWindow):
             initial_block=composed,
             edit_in_place=False,
             library_blocks=self._library_repo.list_blocks(),
+            fabrics=self._library_repo.list_fabrics(),
+            stash_ids=self._library_repo.stash_fabric_ids(),
             parent=self,
         )
         dialog.name_edit.setText("Composed Block")
@@ -1952,6 +2078,8 @@ class MainWindow(QMainWindow):
             initial_block=imported,
             edit_in_place=False,
             library_blocks=self._library_repo.list_blocks(),
+            fabrics=self._library_repo.list_fabrics(),
+            stash_ids=self._library_repo.stash_fabric_ids(),
             parent=self,
         )
         dialog.name_edit.setText(imported.name)
@@ -2019,12 +2147,11 @@ class MainWindow(QMainWindow):
                 return key
         return self._document.add_block(block)
 
-    def _default_slot_fabrics(
-        self,
-        block: Block,
-        existing_slots: dict[int, str] | None = None,
-    ) -> dict[int, str]:
-        slot_fabrics: dict[int, str] = dict(existing_slots) if existing_slots else {}
+    def _active_place_slot_fabrics(self, block: Block) -> dict[int, Fabric]:
+        """Resolve the live ``slot -> Fabric`` recipe used when placing ``block``."""
+        overrides = self._place_slot_overrides.get(block.name, {})
+        resolved: dict[int, Fabric] = {}
+
         primary = self.palette.selected_fabric()
         secondary = self.palette.secondary_fabric()
         palette_fabrics = self.palette.all_fabrics()
@@ -2038,13 +2165,90 @@ class MainWindow(QMainWindow):
             if fab not in ordered_candidates:
                 ordered_candidates.append(fab)
 
-        if not ordered_candidates:
-            return slot_fabrics
-
         for idx, slot in enumerate(block.color_slots()):
-            if slot not in slot_fabrics:
-                chosen = ordered_candidates[idx % len(ordered_candidates)]
-                slot_fabrics[slot] = self._ensure_document_fabric_key(chosen)
+            if slot in overrides:
+                resolved[slot] = overrides[slot]
+            elif ordered_candidates:
+                resolved[slot] = ordered_candidates[idx % len(ordered_candidates)]
+        return resolved
+
+    def _refresh_place_block_coloring_bar(self) -> None:
+        block = self.palette.selected_block()
+        if block is None:
+            self.tool_options.set_place_block_coloring(None, {}, [])
+            return
+        slot_fabrics = self._active_place_slot_fabrics(block)
+        variants = extract_quilt_block_variants(self._document, block.name)
+        self.tool_options.set_place_block_coloring(block, slot_fabrics, variants)
+
+    def _on_pick_place_block_slot_fabric(self, slot: int) -> None:
+        block = self.palette.selected_block()
+        if block is None:
+            return
+        current_map = self._active_place_slot_fabrics(block)
+        cur_fab = current_map.get(slot)
+        dlg = FabricColorPickerDialog(
+            fabrics=self._library_repo.list_fabrics(),
+            current_fabric=cur_fab,
+            current_color_hex=cur_fab.color_hex if cur_fab is not None else None,
+            stash_ids=self._library_repo.stash_fabric_ids(),
+            title=f"{block.name} — Slot {slot} Fabric / Color",
+            dark_mode=self.current_theme == "dark",
+            parent=self,
+        )
+        if dlg.exec() != FabricColorPickerDialog.DialogCode.Accepted:
+            return
+        chosen = dlg.selected_fabric()
+        if chosen is None:
+            return
+        recipe = dict(current_map)
+        recipe[slot] = chosen
+        self._place_slot_overrides[block.name] = recipe
+        self._refresh_place_block_coloring_bar()
+        self.statusBar().showMessage(
+            f"{block.name} Slot {slot} set to {chosen.name}", 2500
+        )
+
+    def _on_cycle_place_block_slots(self) -> None:
+        block = self.palette.selected_block()
+        if block is None:
+            return
+        slots = block.color_slots()
+        if len(slots) < 2:
+            return
+        current_map = self._active_place_slot_fabrics(block)
+        cycled = cycle_slot_fabrics(current_map, slots)
+        self._place_slot_overrides[block.name] = cycled
+        self._refresh_place_block_coloring_bar()
+        summary = " / ".join(cycled[s].name for s in slots if s in cycled)
+        self.statusBar().showMessage(f"Cycled {block.name} slots: {summary}", 2500)
+
+    def _on_select_place_block_variant(self, slot_fabrics: object) -> None:
+        block = self.palette.selected_block()
+        if block is None or not isinstance(slot_fabrics, dict):
+            return
+        recipe: dict[int, Fabric] = {
+            int(k): v for k, v in slot_fabrics.items() if isinstance(v, Fabric)
+        }
+        if not recipe:
+            return
+        self._place_slot_overrides[block.name] = recipe
+        self._refresh_place_block_coloring_bar()
+        summary = " / ".join(recipe[s].name for s in sorted(recipe))
+        self.statusBar().showMessage(
+            f"Loaded {block.name} quilt variant: {summary}", 2500
+        )
+
+    def _default_slot_fabrics(
+        self,
+        block: Block,
+        existing_slots: dict[int, str] | None = None,
+    ) -> dict[int, str]:
+        slot_fabrics: dict[int, str] = dict(existing_slots) if existing_slots else {}
+        active_map = self._active_place_slot_fabrics(block)
+        for slot in block.color_slots():
+            if slot not in slot_fabrics and slot in active_map:
+                slot_fabrics[slot] = self._ensure_document_fabric_key(active_map[slot])
         return slot_fabrics
 
     # ------------------------------------------------------------------
@@ -2057,6 +2261,7 @@ class MainWindow(QMainWindow):
             active_layer_id=self.canvas.active_layer_id,
         )
         self._refresh_properties_panel()
+        self._refresh_place_block_coloring_bar()
 
     def _refresh_properties_panel(self) -> None:
         layer_id = self.canvas.active_layer_id
@@ -3019,6 +3224,7 @@ class MainWindow(QMainWindow):
         self._is_modified = True
         self._update_window_title()
         self.update_live_stash_meter()
+        self._refresh_place_block_coloring_bar()
         self._refresh_layers_panel()
 
     def reorder_layers(self, ordered_layer_ids: list[str]) -> None:
@@ -3574,6 +3780,7 @@ class MainWindow(QMainWindow):
             self._sync_history_actions()
         self._update_window_title()
         self.update_live_stash_meter()
+        self._refresh_place_block_coloring_bar()
 
     # ------------------------------------------------------------------
     # Status bar updates
@@ -3845,6 +4052,7 @@ class MainWindow(QMainWindow):
             self._sync_history_actions()
         self._update_window_title()
         self.update_live_stash_meter()
+        self._refresh_place_block_coloring_bar()
 
     # ------------------------------------------------------------------
     # Undo / Redo, Eyedropper, Display Units, Copy/Paste, Scrappy, Autosave (Milestone 8)
@@ -3876,6 +4084,7 @@ class MainWindow(QMainWindow):
         self._sync_history_actions()
         self._update_window_title()
         self.update_live_stash_meter()
+        self._refresh_place_block_coloring_bar()
 
     def undo(self) -> bool:
         entry = self.history.undo()
@@ -3908,7 +4117,7 @@ class MainWindow(QMainWindow):
         sampled_parts: list[str] = []
         if fabric_key and fabric_key in self._document.fabrics:
             fab = self._document.fabrics[fabric_key]
-            if self.palette.select_fabric_by_name(fab.name):
+            if self.palette.select_fabric(fab):
                 sampled_parts.append(f"Fabric: {fab.name}")
         if (
             block_key
@@ -3920,6 +4129,30 @@ class MainWindow(QMainWindow):
                 sampled_parts.append(f"Block: {blk.name}")
         if sampled_parts:
             self.statusBar().showMessage("Sampled " + " | ".join(sampled_parts), 2500)
+
+    def _on_eyedropper_block_coloring_sampled(
+        self, block_key: str, slot_fid_map: object
+    ) -> None:
+        if (
+            not block_key
+            or block_key not in self._document.blocks
+            or not isinstance(slot_fid_map, dict)
+            or not self.tool_options.eyedropper_samples_block()
+        ):
+            return
+        blk = self._document.blocks[block_key]
+        recipe: dict[int, Fabric] = {}
+        for slot_raw, fid in slot_fid_map.items():
+            if isinstance(fid, str) and fid in self._document.fabrics:
+                recipe[int(slot_raw)] = self._document.fabrics[fid]
+        if not recipe:
+            return
+        self._place_slot_overrides[blk.name] = recipe
+        self._refresh_place_block_coloring_bar()
+        summary = " / ".join(recipe[s].name for s in sorted(recipe))
+        self.statusBar().showMessage(
+            f"Sampled {blk.name} coloring: {summary}", 3000
+        )
 
     def set_display_units(
         self,
@@ -4306,6 +4539,7 @@ class MainWindow(QMainWindow):
         self._is_modified = True
         self._update_window_title()
         self.update_live_stash_meter()
+        self._refresh_place_block_coloring_bar()
         self.statusBar().showMessage("Recovered unsaved quilt from autosave", 4000)
         return True
 
@@ -4421,6 +4655,7 @@ class MainWindow(QMainWindow):
             initial_pattern=pat_arg,
             fabrics=self._library_repo.list_fabrics(),
             blocks=self._library_repo.list_blocks(),
+            stash_ids=self._library_repo.stash_fabric_ids(),
             dark_mode=(self.current_theme == "dark"),
             parent=self,
         )
@@ -5285,6 +5520,7 @@ class MainWindow(QMainWindow):
             self._refresh_recent_files_menu()
         self._update_window_title()
         self.update_live_stash_meter()
+        self._refresh_place_block_coloring_bar()
 
     def open_file(self, path: Path | str) -> bool:
         target = Path(path)
@@ -5323,6 +5559,7 @@ class MainWindow(QMainWindow):
         self._autosave.clear_recovery()
         self._update_window_title()
         self.update_live_stash_meter()
+        self._refresh_place_block_coloring_bar()
         self.statusBar().showMessage(f"Saved {target.name}", 3000)
         return True
 
