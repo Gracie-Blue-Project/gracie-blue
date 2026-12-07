@@ -355,13 +355,57 @@ class LibraryRepository:
         if missing_fabrics:
             self.add_fabrics_bulk(missing_fabrics)
 
-        existing_block_names = {
-            row["name"]
-            for row in self._conn.execute("SELECT name FROM blocks").fetchall()
+        starter_blocks = builtin_starter_blocks()
+        starter_by_name = {block.name: block for block in starter_blocks}
+        existing_block_rows = self._conn.execute(
+            "SELECT id, name, is_builtin FROM blocks"
+        ).fetchall()
+        existing_by_name: dict[str, tuple[int, bool]] = {
+            str(row["name"]): (int(row["id"]), bool(row["is_builtin"]))
+            for row in existing_block_rows
         }
-        for block in builtin_starter_blocks():
-            if block.name not in existing_block_names:
+
+        # Prune retired built-in blocks without ever touching user custom blocks.
+        retired_builtin_ids = [
+            block_id
+            for name, (block_id, is_builtin) in existing_by_name.items()
+            if is_builtin and name not in starter_by_name
+        ]
+        if retired_builtin_ids:
+            with self._conn:
+                self._conn.executemany(
+                    "DELETE FROM blocks WHERE id = ? AND is_builtin = 1",
+                    [(block_id,) for block_id in retired_builtin_ids],
+                )
+
+        # Insert new built-ins and refresh existing built-ins if geometry/colors changed.
+        for block in starter_blocks:
+            existing_entry = existing_by_name.get(block.name)
+            if existing_entry is None:
                 self.add_block(block)
+                continue
+            block_id, is_builtin = existing_entry
+            if not is_builtin:
+                continue
+            current = self.get_block(block_id)
+            if current is None:
+                continue
+            if (
+                current.geometry_family != block.geometry_family
+                or current.grid_cols != block.grid_cols
+                or current.grid_rows != block.grid_rows
+                or current.patches != block.patches
+            ):
+                refreshed = Block(
+                    source_library_id=block_id,
+                    name=block.name,
+                    geometry_family=block.geometry_family,
+                    grid_cols=block.grid_cols,
+                    grid_rows=block.grid_rows,
+                    is_builtin=True,
+                    patches=block.patches,
+                )
+                self.update_block(refreshed)
 
         existing_fpp_names = {
             row["name"]

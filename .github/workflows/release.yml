@@ -65,8 +65,8 @@ jobs:
           )) {
             if (-not (Test-Path $p)) { throw "Missing expected bundled file: $p" }
           }
-          if ((Get-ChildItem "$internal/examples/*.gracie").Count -lt 7) {
-            throw "Expected bundled example quilts in $internal/examples"
+          if ((Get-ChildItem "$internal/examples/*.gracie").Count -lt 1) {
+            throw "Expected bundled example quilt in $internal/examples"
           }
       - name: Package Windows ZIP
         shell: pwsh
@@ -137,7 +137,7 @@ jobs:
           test -f dist/GracieBlue/_internal/assets/gracie-blue.svg
           test -f "dist/GracieBlue/_internal/assets/Gracie Blue Herself.JPEG"
           test -f dist/GracieBlue/_internal/gracie_blue/ui/chevron_down_light.svg
-          test "$(ls -1 dist/GracieBlue/_internal/examples/*.gracie | wc -l)" -ge 7
+          test "$(ls -1 dist/GracieBlue/_internal/examples/*.gracie | wc -l)" -ge 1
       - name: Package Linux tar.gz
         env:
           VERSION: ${{ needs.meta.outputs.version }}
@@ -221,7 +221,7 @@ jobs:
             - **Linux AppImage:** Run `chmod +x GracieBlue-${{ needs.meta.outputs.version }}-Linux-x86_64.AppImage` then double-click or launch from Terminal.
 
             ### Getting Started & Feedback
-            - Open **File → Open Example Quilt…** to try all 7 bundled showcase quilts immediately.
+            - Open **File → Open Example Quilt…** to try the bundled Simple Sampler starter quilt right away.
             - Press **`F1`** (or **Help → User Guide…**) for the built-in searchable manual.
             - Please report bugs or ideas on the **Issues** tab or email `graciebluequiltstudio@proton.me`.
 

@@ -15,7 +15,7 @@ Built for quilters and textile artists on **Windows, macOS, and Linux**.
 - **Photo-to-Quilt & Photo-to-FPP Wizard:** Convert any photograph into a pixel/HST mosaic quilt or an organic non-grid zero-Y-seam geometric FPP pattern matched to your fabric library or personal stash.
 - **Fabrics, Fussy Cutting & Color Harmony:** Calibrated patterned swatch import, interactive fussy cutting (drag/rotate/scale/mirror with `1/4"` seam guides), saved colorways, grayscale value checks, and hero-print palette extraction.
 - **Sewing-Room Planning & Printing:** Exact yardage & cutting lists, visual 42" WOF cutting diagrams, interactive Cutting Mat Checklists, Personal Fabric Stash & Smart Stash Planner, Project Spec Cards, and PNG / SVG / Pattern Summary PDF / Tiled 1:1 Template PDF / Mirrored FPP PDF exports.
-- **7 Bundled Showcase Quilts:** Open via **File → Open Example Quilt…** to explore layouts right away.
+- **Bundled Starter Example Quilt:** Open via **File → Open Example Quilt…** to explore a clean starter layout right away.
 
 ---
 

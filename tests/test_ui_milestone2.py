@@ -41,7 +41,7 @@ def window(qapp: QApplication) -> Iterator[MainWindow]:
 
 
 def test_main_window_populates_palette_and_default_grid(window: MainWindow) -> None:
-    assert window.palette.block_list.count() >= 24
+    assert window.palette.block_list.count() == 16
     assert window.palette.fabric_list.count() >= 60
     assert window.palette.selected_block() is not None
     assert window.palette.selected_block().name == "Half-Square Triangle"

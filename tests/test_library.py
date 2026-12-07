@@ -29,21 +29,25 @@ def test_library_seeds_starter_fabrics_and_blocks_idempotently(tmp_path: Path) -
         }.issubset(fabric_names)
 
         block_by_name = {b.name: b for b in blocks}
-        assert len(blocks) >= 24
+        assert len(blocks) == 16
         assert {
             "Solid Square",
             "Half-Square Triangle",
             "Quarter-Square Triangle",
+            "Four-Patch",
             "Nine-Patch",
+            "Rail Fence",
+            "Flying Geese",
+            "Pinwheel",
             "Sawtooth Star",
             "Ohio Star",
             "Churn Dash",
+            "Shoo Fly",
+            "Economy Block",
+            "Snowball",
             "Log Cabin",
-            "Courthouse Steps",
-            "Dutchman's Puzzle",
-            "Bear's Paw",
-            "Irish Chain (Single)",
-        }.issubset(block_by_name)
+            "Drunkard's Path",
+        } == set(block_by_name)
         assert len(block_by_name["Solid Square"].patches) == 1
         assert len(block_by_name["Half-Square Triangle"].patches) == 2
         assert len(block_by_name["Quarter-Square Triangle"].patches) == 4
@@ -162,3 +166,60 @@ def test_snapshot_isolation_between_library_and_quilt() -> None:
         assert doc.fabrics[fab_key].source_library_id == indigo.source_library_id
         assert doc.blocks[blk_key].name == "Half-Square Triangle"
         assert doc.blocks[blk_key].source_library_id == hst.source_library_id
+
+
+def test_seed_defaults_prunes_retired_and_refreshes_builtins_without_touching_custom(
+    tmp_path: Path,
+) -> None:
+    db_file = tmp_path / "upgrade_library.db"
+    with LibraryRepository(db_file, seed=False) as repo:
+        # Simulate an older library.db containing a retired built-in, an outdated built-in,
+        # and a user-created custom block.
+        retired = repo.add_block(
+            Block(
+                name="Bear's Paw",
+                geometry_family="square",
+                grid_cols=4,
+                grid_rows=4,
+                is_builtin=True,
+                patches=[Patch(0, [(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0)], 1)],
+            )
+        )
+        outdated_star = repo.add_block(
+            Block(
+                name="Sawtooth Star",
+                geometry_family="square",
+                grid_cols=4,
+                grid_rows=4,
+                is_builtin=True,
+                patches=[Patch(0, [(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0)], 1)],
+            )
+        )
+        custom = repo.add_block(
+            Block(
+                name="My Studio Star",
+                geometry_family="square",
+                grid_cols=2,
+                grid_rows=2,
+                is_builtin=False,
+                patches=[Patch(0, [(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0)], 1)],
+            )
+        )
+        assert retired.source_library_id is not None
+        assert outdated_star.source_library_id is not None
+        assert custom.source_library_id is not None
+
+    # Re-opening with seed=True upgrades built-ins in place and preserves custom blocks
+    with LibraryRepository(db_file, seed=True) as repo:
+        assert repo.get_block_by_name("Bear's Paw") is None
+        refreshed_star = repo.get_block_by_name("Sawtooth Star")
+        assert refreshed_star is not None
+        assert refreshed_star.source_library_id == outdated_star.source_library_id
+        assert len(refreshed_star.patches) == 17
+        assert refreshed_star.is_builtin is True
+
+        kept_custom = repo.get_block_by_name("My Studio Star")
+        assert kept_custom is not None
+        assert kept_custom.source_library_id == custom.source_library_id
+        assert kept_custom.is_builtin is False
+        assert len(repo.list_blocks()) == 17  # 16 curated built-ins + 1 custom block

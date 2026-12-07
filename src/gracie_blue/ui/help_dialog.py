@@ -48,9 +48,8 @@ and Foundation Paper Pieced (FPP) quilts with accurate yardage and 1:1 printable
 - Use **File → Welcome / Start Screen** or **File → New Quilt… (`Ctrl+N`)** to pick a standard
   preset (*Baby, Crib, Throw, Twin, Queen, King*) or enter custom dimensions, grid type, and
   seam allowance.
-- Open any of the bundled showcase projects via **File → Open Example Quilt…** (or the
-  `examples/` folder) to explore sashing, on-point layouts, Log Cabin barn-raising diamonds,
-  curved Drunkard's Path, EPP hexagons, Double Wedding Ring, and Modular + FPP medallions.
+- Open the bundled starter project via **File → Open Example Quilt…** (in the `examples/`
+  folder) to explore a simple classic block sampler with a solid border right away.
 
 ### Navigating the Quilt Canvas
 - **Zoom:** Scroll the **Mouse Wheel**, press **`Ctrl++` / `Ctrl+-`**, or use the bottom-right

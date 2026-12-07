@@ -35,32 +35,30 @@ def qapp() -> QApplication:
     return app  # type: ignore[return-value]
 
 
-def test_all_42_starter_blocks_including_specialty_and_curved_have_exact_unit_area() -> None:
+def test_all_curated_starter_blocks_have_exact_unit_area() -> None:
     blocks = builtin_starter_blocks()
-    assert len(blocks) == 42
+    assert len(blocks) == 16
     by_name = {b.name: b for b in blocks}
 
-    expected_specialty = {
-        "Pineapple Block",
-        "Cat's Cradle",
-        "2 Peaks in 1",
-        "Wonky Log Cabin",
-        "Spider Web",
-        "Kitty Cornered",
-        "Kaleidoscope (8-Slice)",
+    expected_blocks = {
+        "Solid Square",
+        "Half-Square Triangle",
+        "Quarter-Square Triangle",
+        "Four-Patch",
+        "Nine-Patch",
+        "Rail Fence",
+        "Flying Geese",
+        "Pinwheel",
+        "Sawtooth Star",
+        "Ohio Star",
+        "Churn Dash",
+        "Shoo Fly",
+        "Economy Block",
         "Snowball",
-        "Half-Rectangle Triangle",
-        "French Braid",
-        "Scrap Crazy",
-        "Tumbling Block",
-        "Mariner's Compass",
-        "Curvy Log Cabin",
+        "Log Cabin",
         "Drunkard's Path",
-        "Orange Peel",
-        "Dresden Plate (12-Blade)",
-        "Clamshell",
     }
-    assert expected_specialty.issubset(by_name.keys())
+    assert set(by_name.keys()) == expected_blocks
 
     for blk in blocks:
         assert len(blk.patches) >= 1
@@ -161,14 +159,14 @@ def test_ui_wedding_ring_grid_smart_fill_and_block_search(qapp: QApplication) ->
     repo = LibraryRepository(":memory:")
     win = MainWindow(library_repo=repo)
     try:
-        # Blocks search bar filters 42 blocks cleanly
-        assert win.palette.block_list.count() == 42
-        win.palette.block_search_edit.setText("pineapple")
+        # Blocks search bar filters curated starter blocks cleanly
+        assert win.palette.block_list.count() == 16
+        win.palette.block_search_edit.setText("drunkard")
         assert win.palette.block_list.count() == 1
         assert win.palette.selected_block() is not None
-        assert win.palette.selected_block().name == "Pineapple Block"
+        assert win.palette.selected_block().name == "Drunkard's Path"
         win.palette.block_search_edit.clear()
-        assert win.palette.block_list.count() == 42
+        assert win.palette.block_list.count() == 16
 
         # Switch grid to Double Wedding Ring in Properties & click Fill Empty Cells
         wr_idx = win.properties_panel.grid_type_combo.findData("wedding_ring")
