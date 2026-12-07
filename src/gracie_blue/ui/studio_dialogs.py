@@ -215,7 +215,7 @@ class StartScreenDialog(QDialog):
             self.preset_buttons[preset.key] = btn
             preset_grid.addWidget(btn, idx // 2, idx % 2)
 
-        self.custom_new_button = QPushButton("Custom Dimensions & Grid…")
+        self.custom_new_button = QPushButton("Custom Dimensions && Grid…")
         self.custom_new_button.clicked.connect(self._on_custom_new)
 
         left_box.addWidget(left_header)

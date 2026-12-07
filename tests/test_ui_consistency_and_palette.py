@@ -268,3 +268,92 @@ def test_help_menu_user_guide_about_and_markdown_doc(
         win._is_modified = False
         win.close()
         repo.close()
+
+
+def test_no_unescaped_ampersands_in_any_dialog_or_widget(qt_app, tmp_path) -> None:
+    """Prevent single '&' mnemonic underscores on buttons, checkboxes, tabs, and group boxes."""
+    import re
+
+    from PySide6.QtWidgets import (
+        QCheckBox,
+        QGroupBox,
+        QPushButton,
+        QRadioButton,
+        QTabWidget,
+        QToolButton,
+        QWidget,
+    )
+
+    from gracie_blue.ui import (
+        BatchImportFabricsDialog,
+        BlockDesignerDialog,
+        FabricColorPickerDialog,
+        FPPDesignerDialog,
+        HeroPaletteDialog,
+        MatchClosestFabricsDialog,
+        PhotoToQuiltDialog,
+        QuiltSketchMatchDialog,
+        SettingsDialog,
+        SmartStashPlannerDialog,
+        StartScreenDialog,
+        StudioPreferences,
+        SwatchImportDialog,
+        YardageDialog,
+    )
+
+    _ = qt_app
+    repo = LibraryRepository(db_path=tmp_path / "lib.db")
+    fabrics = repo.list_fabrics()
+    blocks = repo.list_blocks()
+    win = MainWindow(library_repo=repo)
+    bad_pat = re.compile(r"(?<!&)&(?!&)")
+
+    def _check_widget_tree(name: str, root: QWidget) -> list[str]:
+        found: list[str] = []
+        for w in [root, *root.findChildren(QWidget)]:
+            if isinstance(w, (QPushButton, QCheckBox, QRadioButton, QToolButton)):
+                if bad_pat.search(w.text()):
+                    found.append(f"{name}.{type(w).__name__}: {w.text()!r}")
+            elif isinstance(w, QGroupBox):
+                if bad_pat.search(w.title()):
+                    found.append(f"{name}.QGroupBox: {w.title()!r}")
+            elif isinstance(w, QTabWidget):
+                for idx in range(w.count()):
+                    tab_t = w.tabText(idx)
+                    if bad_pat.search(tab_t):
+                        found.append(f"{name}.QTabWidget[{idx}]: {tab_t!r}")
+        return found
+
+    try:
+        offenders: list[str] = _check_widget_tree("MainWindow", win)
+        dialogs = [
+            ("BlockDesignerDialog", BlockDesignerDialog(library_blocks=blocks, fabrics=fabrics)),
+            ("FPPDesignerDialog", FPPDesignerDialog(fabrics=fabrics, blocks=blocks)),
+            ("SettingsDialog", SettingsDialog(StudioPreferences(), parent=win)),
+            ("YardageDialog", YardageDialog(win.document, parent=win)),
+            ("PhotoToQuiltDialog", PhotoToQuiltDialog(library_fabrics=fabrics, parent=win)),
+            ("SmartStashPlannerDialog", SmartStashPlannerDialog(win.document, repo, parent=win)),
+            ("StartScreenDialog", StartScreenDialog(parent=win)),
+            ("SwatchImportDialog", SwatchImportDialog(parent=win)),
+            ("BatchImportFabricsDialog", BatchImportFabricsDialog(parent=win)),
+            ("HeroPaletteDialog", HeroPaletteDialog(fabrics[0], fabrics, parent=win)),
+            ("FabricColorPickerDialog", FabricColorPickerDialog(fabrics=fabrics, parent=win)),
+            (
+                "MatchClosestFabricsDialog",
+                MatchClosestFabricsDialog(
+                    target_color_hex="#2B4C7E", library_fabrics=fabrics, parent=win
+                ),
+            ),
+            (
+                "QuiltSketchMatchDialog",
+                QuiltSketchMatchDialog(doc=win.document, library_fabrics=fabrics, parent=win),
+            ),
+        ]
+        for dname, dlg in dialogs:
+            offenders.extend(_check_widget_tree(dname, dlg))
+            dlg.close()
+        assert offenders == [], f"Found unescaped Qt '&' labels: {offenders}"
+    finally:
+        win._is_modified = False
+        win.close()
+        repo.close()

@@ -222,7 +222,7 @@ class SmartStashPlannerDialog(QDialog):
         bhdr.setSectionResizeMode(4, QHeaderView.ResizeMode.Stretch)
         layout.addWidget(self.backing_table, 1)
 
-        self.tabs.addTab(tab, "Backing & Wideback Finder")
+        self.tabs.addTab(tab, "Backing && Wideback Finder")
 
     # ------------------------------------------------------------------
     # Tab 4: Precut "What Can I Make?" Calculator

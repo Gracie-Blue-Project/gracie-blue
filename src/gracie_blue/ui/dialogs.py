@@ -666,8 +666,12 @@ class YardageDialog(QDialog):
         controls.addWidget(self.include_hidden_check)
         controls.addStretch(1)
 
+        dark_mode = getattr(parent, "current_theme", "light") == "dark"
+        from gracie_blue.ui.theme import get_studio_palette
+
+        pal = get_studio_palette("dark" if dark_mode else "light")
         self.meta_label = QLabel()
-        self.meta_label.setStyleSheet("color: #374151;")
+        self.meta_label.setStyleSheet(f"color: {pal.text_secondary};")
         controls.addWidget(self.meta_label)
 
         has_stash = library_repo is not None
@@ -694,7 +698,8 @@ class YardageDialog(QDialog):
         self.summary_label = QLabel()
         self.summary_label.setWordWrap(True)
         self.summary_label.setStyleSheet(
-            "background: #F3F4F6; padding: 8px; border-radius: 4px; color: #111827;"
+            f"background: {pal.surface_bg}; color: {pal.text_primary}; "
+            f"border: 1px solid {pal.border}; padding: 8px; border-radius: 4px;"
         )
 
         btn_row = QHBoxLayout()
@@ -745,7 +750,7 @@ class YardageDialog(QDialog):
         table_layout.setContentsMargins(0, 4, 0, 0)
         table_layout.addWidget(self.table, 1)
         table_layout.addWidget(self.summary_label)
-        self.tabs.addTab(table_tab, "Yardage & Stash Summary")
+        self.tabs.addTab(table_tab, "Yardage && Stash Summary")
 
         diag_tab = QWidget()
         diag_layout = QVBoxLayout(diag_tab)
@@ -783,7 +788,7 @@ class YardageDialog(QDialog):
         diag_layout.addWidget(self.diagram_widget, 1)
         diag_layout.addLayout(checklist_bar)
         diag_layout.addWidget(self.strip_list_widget)
-        self.tabs.addTab(diag_tab, "WOF Cutting Diagrams & Checklist")
+        self.tabs.addTab(diag_tab, "WOF Cutting Diagrams && Checklist")
         self._cutting_diagrams: dict[str, FabricCuttingDiagram] = {}
         self._syncing_checklist: bool = False
 

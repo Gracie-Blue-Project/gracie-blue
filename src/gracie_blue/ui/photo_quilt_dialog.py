@@ -82,14 +82,14 @@ class PhotoToQuiltDialog(QDialog):
 
         # ---- Left Controls Column ----
         left_panel = QWidget()
-        left_panel.setMinimumWidth(315)
-        left_panel.setMaximumWidth(350)
+        left_panel.setMinimumWidth(345)
+        left_panel.setMaximumWidth(390)
         left_layout = QVBoxLayout(left_panel)
         left_layout.setContentsMargins(0, 0, 6, 0)
         left_layout.setSpacing(8)
 
         # Shared Fabric & Photo Settings
-        shared_group = QGroupBox("Fabric Pool & Photo Framing")
+        shared_group = QGroupBox("Fabric Pool && Photo Framing")
         shared_form = QFormLayout(shared_group)
         self.name_edit = QLineEdit("Photo Quilt")
         self.pool_combo = QComboBox()
@@ -280,10 +280,15 @@ class PhotoToQuiltDialog(QDialog):
         img_row.addWidget(out_box, 1)
         prev_layout.addLayout(img_row, 1)
 
+        from gracie_blue.ui.theme import get_studio_palette
+
+        dark_mode = getattr(parent, "current_theme", "light") == "dark"
+        pal = get_studio_palette("dark" if dark_mode else "light")
         self.summary_label = QLabel("Choose a photo and click Generate Preview.")
         self.summary_label.setWordWrap(True)
         self.summary_label.setStyleSheet(
-            "background: #F3F4F6; color: #111827; padding: 8px; border-radius: 4px;"
+            f"background: {pal.surface_bg}; color: {pal.text_primary}; "
+            f"border: 1px solid {pal.border}; padding: 8px; border-radius: 4px;"
         )
         prev_layout.addWidget(self.summary_label)
 

@@ -181,7 +181,7 @@ class SettingsDialog(QDialog):
         tab = QWidget()
         layout = QVBoxLayout(tab)
 
-        appear_group = QGroupBox("Appearance & Startup")
+        appear_group = QGroupBox("Appearance && Startup")
         appear_form = QFormLayout(appear_group)
         self.theme_combo = QComboBox()
         self.theme_combo.addItem("Light Studio", "light")
@@ -193,7 +193,7 @@ class SettingsDialog(QDialog):
         self.units_combo.addItem("Centimeters (cm)", "cm")
 
         self.show_welcome_check = QCheckBox(
-            "Show Welcome / Start Screen when launching Gracie Blue"
+            "Show Welcome / Start Screen on launch"
         )
 
         appear_form.addRow("Studio Theme:", self.theme_combo)
@@ -217,13 +217,13 @@ class SettingsDialog(QDialog):
         layout.addWidget(appear_group)
         layout.addWidget(canvas_group)
         layout.addStretch(1)
-        self.tabs.addTab(tab, "General & Appearance")
+        self.tabs.addTab(tab, "General && Appearance")
 
     def _build_quilting_tab(self) -> None:
         tab = QWidget()
         layout = QVBoxLayout(tab)
 
-        defaults_group = QGroupBox("New Quilt & Cutting Defaults")
+        defaults_group = QGroupBox("New Quilt && Cutting Defaults")
         form = QFormLayout(defaults_group)
 
         self.seam_allowance_spin = QDoubleSpinBox()
@@ -253,7 +253,7 @@ class SettingsDialog(QDialog):
 
         layout.addWidget(defaults_group)
         layout.addStretch(1)
-        self.tabs.addTab(tab, "Quilting & Printing")
+        self.tabs.addTab(tab, "Quilting && Printing")
 
     def _build_storage_tab(
         self,
@@ -264,7 +264,7 @@ class SettingsDialog(QDialog):
         tab = QWidget()
         layout = QVBoxLayout(tab)
 
-        perf_group = QGroupBox("Autosave & History")
+        perf_group = QGroupBox("Autosave && History")
         form = QFormLayout(perf_group)
 
         self.autosave_enabled_check = QCheckBox("Enable periodic crash-recovery autosave")
@@ -283,7 +283,7 @@ class SettingsDialog(QDialog):
         form.addRow("Autosave Interval:", self.autosave_interval_spin)
         form.addRow("Undo History Limit:", self.undo_steps_spin)
 
-        paths_group = QGroupBox("Data Locations & Fabric Inbox")
+        paths_group = QGroupBox("Data Locations && Fabric Inbox")
         paths_form = QFormLayout(paths_group)
         inbox_row = QHBoxLayout()
         self.swatch_inbox_edit = QLineEdit()
@@ -307,7 +307,7 @@ class SettingsDialog(QDialog):
         layout.addWidget(perf_group)
         layout.addWidget(paths_group)
         layout.addStretch(1)
-        self.tabs.addTab(tab, "Autosave & Storage")
+        self.tabs.addTab(tab, "Autosave && Storage")
 
     # ------------------------------------------------------------------
     # State sync

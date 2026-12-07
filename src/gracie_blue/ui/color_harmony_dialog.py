@@ -153,7 +153,7 @@ class HeroPaletteDialog(QDialog):
         self.color_count_spin.setValue(5)
         self.color_count_spin.valueChanged.connect(self.recompute)
 
-        self.solids_only_check = QCheckBox("Solids & Blenders only")
+        self.solids_only_check = QCheckBox("Solids && Blenders only")
         self.solids_only_check.setChecked(True)
         self.solids_only_check.toggled.connect(self.recompute)
 

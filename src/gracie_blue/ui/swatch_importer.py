@@ -249,10 +249,14 @@ class SwatchCropCalibratorWidget(QWidget):
     def paintEvent(self, _event: QPaintEvent) -> None:
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
-        painter.fillRect(self.rect(), QColor("#E5E7EB"))
+        win_bg = self.palette().window().color()
+        is_dark = win_bg.lightness() < 128
+        bg_col = QColor("#262930") if is_dark else QColor("#E5E7EB")
+        fg_col = QColor("#9CA3AF") if is_dark else QColor("#6B7280")
+        painter.fillRect(self.rect(), bg_col)
 
         if self._display_pixmap is None or self._source_image is None:
-            painter.setPen(QColor("#6B7280"))
+            painter.setPen(fg_col)
             painter.drawText(
                 self.rect(),
                 Qt.AlignmentFlag.AlignCenter,
@@ -901,7 +905,9 @@ class BatchImportFabricsDialog(QDialog):
         self.folder_tags_edit = QLineEdit()
         self.folder_dpi_check = QCheckBox("Auto-scale from scanner DPI metadata")
         self.folder_dpi_check.setChecked(True)
-        self.folder_parse_names_check = QCheckBox("Parse brand, collection & SKU from filenames")
+        self.folder_parse_names_check = QCheckBox(
+            "Parse brand, collection && SKU from filenames"
+        )
         self.folder_parse_names_check.setChecked(True)
         self.folder_trim_check = QCheckBox("Auto-trim vendor borders / scan margins")
         self.folder_level_check = QCheckBox("Level uneven lighting (phone photos)")
