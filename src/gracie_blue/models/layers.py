@@ -332,6 +332,13 @@ class FloatingBlock:
             for cx, cy in corners
         ]
 
+    def footprint_size_in(self) -> tuple[float, float]:
+        """Return world axis-aligned ``(width_in, height_in)`` accounting for scale & rotation."""
+        pts = self.cell_polygon()
+        xs = [p[0] for p in pts]
+        ys = [p[1] for p in pts]
+        return (max(xs) - min(xs), max(ys) - min(ys))
+
 
 @dataclass
 class FreeformLayer(Layer):

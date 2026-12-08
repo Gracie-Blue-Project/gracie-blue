@@ -3,7 +3,7 @@ from __future__ import annotations
 import copy
 from pathlib import Path
 
-from PySide6.QtCore import QSettings, QSize, Qt, QTimer
+from PySide6.QtCore import QPoint, QSettings, QSize, Qt, QTimer
 from PySide6.QtGui import QAction, QActionGroup, QCloseEvent, QKeySequence
 from PySide6.QtWidgets import (
     QDockWidget,
@@ -71,10 +71,13 @@ from gracie_blue.models import (
     make_sketch_fabric,
 )
 from gracie_blue.operations import (
+    AlignMode,
     BorderCornerstoneTarget,
     BorderEdgeTarget,
+    CanvasItemClipboard,
     CellClipboard,
     DocumentHistory,
+    FillRunDirection,
     FloatingBlockPatchTarget,
     FPPPieceTarget,
     FreeformPolygonTarget,
@@ -84,18 +87,26 @@ from gracie_blue.operations import (
     QuiltYardageReport,
     RecolorScope,
     StashColorwayProposal,
+    align_canvas_items,
     apply_colorway,
     apply_stash_proposal_as_colorway,
     compare_yardage_with_stash,
     compose_block_from_cells,
     compute_quilt_value_distribution,
+    convert_square_grid_to_modular,
+    copy_canvas_items,
     copy_grid_cells,
     cycle_next_colorway,
     cycle_slot_fabrics,
+    distribute_canvas_items,
     estimate_yardage,
     extract_quilt_block_variants,
     fill_alternating_checkerboard,
+    fill_modular_empty_region,
+    fill_modular_quilt,
+    fill_modular_run,
     format_length,
+    paste_canvas_items,
     paste_grid_cells,
     recolor,
     resolve_floating_patch_fabric,
@@ -171,6 +182,7 @@ from gracie_blue.ui.settings_dialog import SettingsDialog, StudioPreferences
 from gracie_blue.ui.stash_dialog import StashManagerDialog
 from gracie_blue.ui.stash_planner_dialog import SmartStashPlannerDialog
 from gracie_blue.ui.studio_dialogs import (
+    ModularFillDialog,
     ScrappyRandomizeDialog,
     ShortcutsDialog,
     StartScreenDialog,
@@ -329,6 +341,7 @@ class MainWindow(QMainWindow):
         self._place_slot_overrides: dict[str, dict[int, Fabric]] = {}
         self._recolor_scope: RecolorScope = RecolorScope.PATCH
         self._cell_clipboard: CellClipboard | None = None
+        self._item_clipboard: CanvasItemClipboard | None = None
         self._paint_stroke_dirty: bool = False
         self._theme: ThemeName = "light"
         self._workspace_preset: str = "design"
@@ -423,6 +436,7 @@ class MainWindow(QMainWindow):
         self.canvas.freeform_drag_finished.connect(self._on_canvas_freeform_drag_finished)
         self.canvas.freeform_item_delete_requested.connect(self.delete_freeform_item)
         self.canvas.canvas_point_clicked.connect(self._on_canvas_point_clicked)
+        self.canvas.canvas_context_menu_requested.connect(self._on_canvas_context_menu_requested)
         self.canvas.freeform_polygon_finished.connect(self._on_freeform_polygon_finished)
         self.canvas.eyedropper_sampled.connect(self._on_eyedropper_sampled)
         self.canvas.eyedropper_block_coloring_sampled.connect(
@@ -432,6 +446,11 @@ class MainWindow(QMainWindow):
         self.canvas.cursor_moved_in.connect(self._on_cursor_moved)
         self.canvas.zoom_changed.connect(self._on_zoom_changed)
         self.canvas.selection_changed.connect(self._on_selection_changed)
+        self.canvas.freeform_multi_selection_changed.connect(
+            self._on_canvas_freeform_multi_selected
+        )
+        self.canvas.freeform_group_moved.connect(self._on_canvas_freeform_group_moved)
+        self.canvas.freeform_multi_delete_requested.connect(self.delete_freeform_items)
 
         # Connect palette signals
         self.palette.block_selected.connect(self._on_palette_block_selected)
@@ -449,6 +468,9 @@ class MainWindow(QMainWindow):
         self.palette.design_block_requested.connect(self._on_design_new_block)
         self.palette.edit_block_requested.connect(self._on_edit_block)
         self.palette.delete_block_requested.connect(self._on_delete_block)
+        self.palette.use_block_requested.connect(self._on_use_block_from_context_menu)
+        self.palette.fill_with_block_requested.connect(self._on_fill_with_block_from_context_menu)
+        self.palette.export_block_requested.connect(self._on_export_single_block)
         self.palette.design_fpp_requested.connect(self.open_fpp_designer)
         self.palette.edit_fpp_requested.connect(self._on_edit_fpp_pattern)
         self.palette.delete_fpp_requested.connect(self._on_delete_fpp_pattern)
@@ -491,6 +513,8 @@ class MainWindow(QMainWindow):
         self.tool_options.import_svg_applique_requested.connect(self._on_import_svg_applique)
         self.tool_options.add_text_applique_requested.connect(self._on_add_text_applique)
         self.tool_options.modular_snap_changed.connect(self._on_modular_snap_changed)
+        self.tool_options.modular_fill_requested.connect(self._on_modular_fill_requested)
+        self.tool_options.align_items_requested.connect(self.align_selected_canvas_items)
         self.tool_options.fussy_cut_mode_toggled.connect(self._on_fussy_cut_checkbox_toggled)
         self.tool_options.fit_view_requested.connect(self.canvas.fit_quilt_in_view)
         self.tool_options.clear_measurement_requested.connect(self.canvas.clear_measurement)
@@ -508,6 +532,12 @@ class MainWindow(QMainWindow):
         self.layers_panel.fpp_layer_added.connect(self._on_add_fpp_layer)
         self.layers_panel.layer_deleted.connect(self.delete_layer)
         self.layers_panel.layer_reordered.connect(self.reorder_layers)
+        self.layers_panel.layer_grid_color_requested.connect(
+            self._on_layer_grid_color_from_context_menu
+        )
+        self.layers_panel.layer_convert_to_modular_requested.connect(
+            self._on_layer_convert_to_modular_from_context_menu
+        )
 
         # Connect properties panel signals
         self.properties_panel.quilt_size_changed.connect(self.set_quilt_size)
@@ -750,31 +780,67 @@ class MainWindow(QMainWindow):
         )
         self.action_redo.triggered.connect(self.redo)
 
-        self.action_copy_cells = QAction("&Copy Selected Cells", self)
+        self.action_copy_cells = QAction("&Copy Selection", self)
         self.action_copy_cells.setShortcut(QKeySequence.StandardKey.Copy)
         self._set_action_help(
             self.action_copy_cells,
-            "Copy Selected Cells (Ctrl+C) — copy placed blocks and fabric overrides",
+            "Copy (Ctrl+C) — copy selected grid cells, Modular blocks, or Freeform shapes",
         )
         self.action_copy_cells.triggered.connect(self.copy_selected_cells)
 
-        self.action_paste_cells = QAction("&Paste Cells", self)
+        self.action_paste_cells = QAction("&Paste", self)
         self.action_paste_cells.setShortcut(QKeySequence.StandardKey.Paste)
         self.action_paste_cells.setEnabled(False)
         self._set_action_help(
             self.action_paste_cells,
-            "Paste Cells (Ctrl+V) — paste copied blocks into the active selection",
+            "Paste (Ctrl+V) — paste copied blocks or shapes onto the active layer",
         )
         self.action_paste_cells.triggered.connect(self.paste_cells)
 
-        self.action_duplicate_freeform = QAction("&Duplicate Selected Appliqué Shape", self)
+        self.action_duplicate_freeform = QAction("&Duplicate Selected Block / Shape", self)
         self.action_duplicate_freeform.setShortcut(QKeySequence("Ctrl+D"))
         self._set_action_help(
             self.action_duplicate_freeform,
-            "Duplicate (Ctrl+D) — copy the currently selected appliqué shape or floating block",
+            "Duplicate (Ctrl+D) — duplicate selected Modular block(s) or Appliqué shape(s)",
         )
         self.action_duplicate_freeform.triggered.connect(self._on_duplicate_selected_freeform)
         self.addAction(self.action_duplicate_freeform)
+
+        self.action_modular_fill_quilt = QAction("Fill Quilt with Block (&Modular)...", self)
+        self._set_action_help(
+            self.action_modular_fill_quilt,
+            "Fill the active Modular quilt layer with the selected block (quilt, brick, or run)",
+        )
+        self.action_modular_fill_quilt.triggered.connect(
+            lambda: self._on_modular_fill_requested("options")
+        )
+
+        self.action_modular_fill_row = QAction("Fill &Horizontally (Row Run)", self)
+        self._set_action_help(
+            self.action_modular_fill_row,
+            "Repeat the active or selected block horizontally across the row on a Modular layer",
+        )
+        self.action_modular_fill_row.triggered.connect(
+            lambda: self._on_modular_fill_requested("row")
+        )
+
+        self.action_modular_fill_col = QAction("Fill &Vertically (Column Run)", self)
+        self._set_action_help(
+            self.action_modular_fill_col,
+            "Repeat the active or selected block vertically down the column on a Modular layer",
+        )
+        self.action_modular_fill_col.triggered.connect(
+            lambda: self._on_modular_fill_requested("column")
+        )
+
+        self.action_convert_to_modular = QAction(
+            "&Convert Square Grid to Modular Layout", self
+        )
+        self._set_action_help(
+            self.action_convert_to_modular,
+            "Convert the active fixed grid layer to a Modular multi-size layout keeping all blocks",
+        )
+        self.action_convert_to_modular.triggered.connect(self.convert_active_grid_to_modular)
 
         self.action_scrappy_randomize = QAction("&Scrappy Randomize Fabrics...", self)
         self._set_action_help(
@@ -1327,11 +1393,17 @@ class MainWindow(QMainWindow):
         all_menus.append(layout_helpers_menu)
         layout_helpers_menu.addAction(self.action_alternating_layout)
         layout_helpers_menu.addAction(self.action_scrappy_randomize)
+        layout_helpers_menu.addSeparator()
+        layout_helpers_menu.addAction(self.action_modular_fill_quilt)
+        layout_helpers_menu.addAction(self.action_modular_fill_row)
+        layout_helpers_menu.addAction(self.action_modular_fill_col)
 
         layer_menu = self.menuBar().addMenu("&Layer")
         all_menus.append(layer_menu)
         layer_menu.addAction(self.action_add_layer)
         layer_menu.addAction(self.action_add_custom_grid)
+        layer_menu.addAction(self.action_convert_to_modular)
+        layer_menu.addSeparator()
         layer_menu.addAction(self.action_add_border)
         layer_menu.addAction(self.action_add_freeform)
         layer_menu.addAction(self.action_import_svg_applique)
@@ -1469,13 +1541,13 @@ class MainWindow(QMainWindow):
         self.tools_toolbar.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonIconOnly)
         self.addToolBar(Qt.ToolBarArea.LeftToolBarArea, self.tools_toolbar)
 
+        self.tools_toolbar.addAction(self.action_tool_select)
         self.tools_toolbar.addAction(self.action_tool_place)
         self.tools_toolbar.addAction(self.action_tool_rotate)
         self.tools_toolbar.addAction(self.action_tool_recolor)
         self.tools_toolbar.addAction(self.action_tool_eyedropper)
         self.tools_toolbar.addAction(self.action_fussy_cut_mode)
         self.tools_toolbar.addAction(self.action_tool_clear)
-        self.tools_toolbar.addAction(self.action_tool_select)
         self.tools_toolbar.addAction(self.action_tool_freeform)
         self.tools_toolbar.addAction(self.action_tool_pan)
         self.tools_toolbar.addAction(self.action_tool_measure)
@@ -1540,10 +1612,24 @@ class MainWindow(QMainWindow):
     # Tool, scope & asset helpers
     # ------------------------------------------------------------------
 
+    def _active_block_matches_polygon_grid(self, layer: GridLayer | None) -> Block | None:
+        """Return the selected Block when it is a native pieced polygon block for ``layer``."""
+        if layer is None:
+            return None
+        gtype = layer.grid_spec.grid_type
+        if gtype not in ("hex", "triangle", "diamond"):
+            return None
+        blk = self.palette.selected_block()
+        if blk is not None and blk.geometry_family == gtype:
+            return blk
+        return None
+
     def _sync_grid_mode_ui(self) -> None:
         layer = self.canvas.active_grid_layer()
         grid_type = layer.grid_spec.grid_type if layer is not None else "square"
-        fabric_mode = layer is not None and is_fabric_only_grid(grid_type)
+        poly_match = self._active_block_matches_polygon_grid(layer)
+        fabric_mode = layer is not None and is_fabric_only_grid(grid_type) and poly_match is None
+        self.canvas.set_polygon_block_placement_active(poly_match is not None)
         snap_on = layer.grid_spec.snap_blocks_together if layer is not None else True
         snap_inc = layer.grid_spec.snap_increment_in if layer is not None else 1.0
         self.tool_options.set_fabric_grid_mode(
@@ -1552,6 +1638,14 @@ class MainWindow(QMainWindow):
             modular_snap_together=snap_on,
             modular_snap_increment_in=snap_inc,
         )
+        is_mod = layer is not None and is_modular_grid(grid_type)
+        self.action_convert_to_modular.setEnabled(layer is not None and not is_mod)
+        for act in (
+            self.action_modular_fill_quilt,
+            self.action_modular_fill_row,
+            self.action_modular_fill_col,
+        ):
+            act.setEnabled(is_mod)
         if fabric_mode:
             self.action_tool_place.setText("&Paint Fabric")
             self._set_action_help(
@@ -1578,9 +1672,15 @@ class MainWindow(QMainWindow):
     def _update_hint(self) -> None:
         layer = self.canvas.active_grid_layer()
         grid_type = layer.grid_spec.grid_type if layer is not None else "square"
-        fabric_mode = layer is not None and is_fabric_only_grid(grid_type)
+        poly_match = self._active_block_matches_polygon_grid(layer)
+        fabric_mode = layer is not None and is_fabric_only_grid(grid_type) and poly_match is None
         tool = self.canvas.active_tool
-        if tool == CanvasTool.PLACE_BLOCK and fabric_mode:
+        if tool == CanvasTool.PLACE_BLOCK and poly_match is not None:
+            self._hint_label.setText(
+                f"Place Polygon Block ({poly_match.name}): Click a cell to stamp; "
+                "use Rotate (R) for native 60°/120°/180° steps"
+            )
+        elif tool == CanvasTool.PLACE_BLOCK and fabric_mode:
             self._hint_label.setText(
                 "Paint Fabric: Click or drag across cells to paint with the selected fabric"
             )
@@ -1657,9 +1757,16 @@ class MainWindow(QMainWindow):
 
     def _on_palette_block_selected(self, block: Block) -> None:
         self.tool_options.set_selected_block_name(block.name)
-        if self.tool_options.modular_grid_mode and block.suggested_size_in is not None:
-            self.tool_options.modular_width_spin.setValue(block.suggested_size_in)
-            self.tool_options.modular_height_spin.setValue(block.suggested_size_in)
+        self._sync_grid_mode_ui()
+        if self.tool_options.modular_grid_mode:
+            eff_sugg = block.effective_suggested_size_in()
+            if eff_sugg is not None:
+                self.tool_options.modular_width_spin.setValue(eff_sugg[0])
+                self.tool_options.modular_height_spin.setValue(eff_sugg[1])
+            elif block.is_rectangular or block.is_polygon_block:
+                cur_w = self.tool_options.modular_width_spin.value()
+                new_h = max(1.0, min(60.0, round((cur_w / block.aspect_ratio) * 4.0) / 4.0))
+                self.tool_options.modular_height_spin.setValue(new_h)
         self._refresh_place_block_coloring_bar()
 
     def _on_palette_fabric_selected(self, fabric: Fabric) -> None:
@@ -2773,6 +2880,8 @@ class MainWindow(QMainWindow):
                 f'{name} ({w_in:.1f}" × {h_in:.1f}")',
                 item_kind=item_kind,
                 is_freeform_layer=False,
+                is_modular_layer=True,
+                count=1,
             )
         elif isinstance(layer, FPPLayer) and item_kind == "fpp_layer" and layer.sections:
             all_pts = [pt for sec in layer.sections for pt in sec.section_quad_in()]
@@ -2784,6 +2893,66 @@ class MainWindow(QMainWindow):
                     item_kind=item_kind,
                     is_freeform_layer=False,
                 )
+
+    def _on_canvas_freeform_multi_selected(self, items: list[tuple[str, str, str]]) -> None:
+        if len(items) <= 1:
+            return
+        layer_id = items[0][0]
+        try:
+            layer = self._document.get_layer(layer_id)
+        except KeyError:
+            return
+        is_ff = isinstance(layer, FreeformLayer)
+        is_mod = isinstance(layer, GridLayer) and is_modular_grid(layer.grid_spec.grid_type)
+        noun = "blocks" if is_mod else "items"
+        self.tool_options.set_selected_freeform_label(
+            f"{len(items)} {noun}",
+            item_kind="multi",
+            is_freeform_layer=is_ff,
+            is_modular_layer=is_mod,
+            count=len(items),
+        )
+
+    def _on_canvas_freeform_group_moved(
+        self,
+        layer_id: str,
+        moved_items: list[tuple[str, str, float, float]],
+    ) -> None:
+        try:
+            layer = self._document.get_layer(layer_id)
+        except KeyError:
+            return
+        if layer.locked:
+            return
+        changed = False
+        for kind, item_id, new_x, new_y in moved_items:
+            if kind == "block" and isinstance(layer, GridLayer):
+                try:
+                    fb = layer.get_modular_block(item_id)
+                except KeyError:
+                    continue
+                fb.x_in = new_x
+                fb.y_in = new_y
+                changed = True
+            elif isinstance(layer, FreeformLayer):
+                if kind == "polygon":
+                    try:
+                        poly = layer.get_polygon(item_id)
+                    except KeyError:
+                        continue
+                    poly.x_in = new_x
+                    poly.y_in = new_y
+                    changed = True
+                elif kind == "block":
+                    try:
+                        fb = layer.get_block(item_id)
+                    except KeyError:
+                        continue
+                    fb.x_in = new_x
+                    fb.y_in = new_y
+                    changed = True
+        if changed:
+            self._mark_modified_and_redraw("Move Selected Items", record_history=False)
 
     def _on_properties_freeform_selected(
         self,
@@ -2821,9 +2990,45 @@ class MainWindow(QMainWindow):
         self._mark_modified("Transform Freeform Item")
 
     def _on_delete_selected_freeform(self) -> None:
+        multi = self.canvas.selected_freeform_items
+        if len(multi) > 1:
+            layer_id = multi[0][0]
+            pairs = [(k, iid) for _lid, k, iid in multi]
+            self.delete_freeform_items(layer_id, pairs)
+            return
         sel = self.canvas.selected_freeform_item
         if sel is not None:
             self.delete_freeform_item(*sel)
+
+    def delete_freeform_items(self, layer_id: str, items: list[tuple[str, str]]) -> int:
+        """Delete multiple Modular blocks or Freeform items in a single Undo step."""
+        try:
+            layer = self._document.get_layer(layer_id)
+        except KeyError:
+            return 0
+        if layer.locked or not items:
+            return 0
+        removed = 0
+        block_ids = {iid for k, iid in items if k == "block"}
+        poly_ids = {iid for k, iid in items if k == "polygon"}
+        if isinstance(layer, GridLayer) and block_ids:
+            before = len(layer.modular_blocks)
+            layer.modular_blocks = [b for b in layer.modular_blocks if b.id not in block_ids]
+            removed += before - len(layer.modular_blocks)
+        elif isinstance(layer, FreeformLayer):
+            if poly_ids:
+                before_p = len(layer.polygons)
+                layer.polygons = [p for p in layer.polygons if p.id not in poly_ids]
+                removed += before_p - len(layer.polygons)
+            if block_ids:
+                before_b = len(layer.blocks)
+                layer.blocks = [b for b in layer.blocks if b.id not in block_ids]
+                removed += before_b - len(layer.blocks)
+        if removed > 0:
+            self.canvas.clear_freeform_selection()
+            self._mark_modified_and_redraw(f"Delete {removed} Item(s)")
+            self._refresh_properties_panel()
+        return removed
 
     def rename_freeform_item(
         self,
@@ -3034,10 +3239,36 @@ class MainWindow(QMainWindow):
         return new_id
 
     def _on_duplicate_selected_freeform(self) -> None:
-        sel = self.canvas.selected_freeform_item
-        if sel is not None:
-            self.duplicate_freeform_item(*sel)
-            return
+        multi = self.canvas.selected_freeform_items
+        if multi:
+            layer_id = multi[0][0]
+            try:
+                layer = self._document.get_layer(layer_id)
+            except KeyError:
+                return
+            if layer.locked:
+                self.statusBar().showMessage("Active layer is locked.", 2000)
+                return
+            is_mod = isinstance(layer, GridLayer) and is_modular_grid(layer.grid_spec.grid_type)
+            if len(multi) == 1 and isinstance(layer, FreeformLayer):
+                self.duplicate_freeform_item(*multi[0])
+                return
+            if is_mod or isinstance(layer, FreeformLayer):
+                pairs = [(k, iid) for _lid, k, iid in multi]
+                clip = copy_canvas_items(self._document, layer, pairs)
+                if clip is None:
+                    return
+                created = paste_canvas_items(self._document, layer, clip, snap_flush=True)
+                if created:
+                    self._mark_modified_and_redraw(f"Duplicate {len(created)} Item(s)")
+                    self.canvas.set_selected_freeform_items(
+                        [(layer.id, k, iid) for k, iid in created]
+                    )
+                    self._refresh_properties_panel()
+                    self.statusBar().showMessage(
+                        f"Duplicated {len(created)} item(s)", 2500
+                    )
+                return
         active_id = self.canvas.active_layer_id
         if active_id and self.properties_panel.freeform_item_combo.count():
             try:
@@ -3705,7 +3936,8 @@ class MainWindow(QMainWindow):
         if layer is None or layer.locked or not layer.visible:
             return 0
         grid_type = layer.grid_spec.grid_type
-        fabric_only = is_fabric_only_grid(grid_type)
+        poly_match = self._active_block_matches_polygon_grid(layer)
+        fabric_only = is_fabric_only_grid(grid_type) and poly_match is None
         is_wedding_ring = grid_type == "wedding_ring"
 
         if fabric_only:
@@ -3847,7 +4079,8 @@ class MainWindow(QMainWindow):
 
         tool = self.canvas.active_tool
         shift_held = bool(modifiers & Qt.KeyboardModifier.ShiftModifier)
-        fabric_only = is_fabric_only_grid(layer.grid_spec.grid_type)
+        poly_match = self._active_block_matches_polygon_grid(layer)
+        fabric_only = is_fabric_only_grid(layer.grid_spec.grid_type) and poly_match is None
 
         if tool == CanvasTool.PLACE_BLOCK:
             if fabric_only:
@@ -3867,9 +4100,16 @@ class MainWindow(QMainWindow):
             return
 
         if tool == CanvasTool.ROTATE:
-            if fabric_only:
+            existing_cell = layer.cells.get(cell_key)
+            existing_blk = (
+                self._document.blocks.get(existing_cell.block_key)
+                if existing_cell is not None
+                else None
+            )
+            has_pieced_poly = existing_blk is not None and existing_blk.is_polygon_block
+            if fabric_only and not has_pieced_poly:
                 self.statusBar().showMessage(
-                    "Tessellation grid cells paint solid fabrics (rotation is for block grids).",
+                    "Select a matching polygon block to piece and rotate tessellation cells.",
                     2500,
                 )
                 return
@@ -3911,17 +4151,32 @@ class MainWindow(QMainWindow):
         layer = self.canvas.active_grid_layer()
         if layer is None:
             return
-        if is_fabric_only_grid(layer.grid_spec.grid_type):
+        poly_match = self._active_block_matches_polygon_grid(layer)
+        if is_fabric_only_grid(layer.grid_spec.grid_type) and poly_match is None:
             self._paint_fabric_cell(layer, cell_key, record_history=True)
             return
-        block = self.palette.selected_block()
+        block = poly_match if poly_match is not None else self.palette.selected_block()
         if block is None:
             return
 
         block_key = self._ensure_document_block_key(block)
         existing = layer.cells.get(cell_key)
         if existing is not None and existing.block_key == block_key:
-            step = -90 if ccw else 90
+            cell_w = layer.grid_spec.cell_width_in
+            cell_h = layer.grid_spec.cell_height_in
+            rect_cell_matches_block = (
+                block.is_rectangular
+                and abs(cell_w - cell_h) > 1e-3
+                and abs((cell_w / max(1e-6, cell_h)) - block.aspect_ratio) < 0.15
+            )
+            if block.geometry_family == "hex":
+                step = -60 if ccw else 60
+            elif block.geometry_family == "triangle":
+                step = -120 if ccw else 120
+            elif block.geometry_family == "diamond":
+                step = 180
+            else:
+                step = 180 if (rect_cell_matches_block and not ccw) else (-90 if ccw else 90)
             new_rot = (existing.rotation_deg + step) % 360
             new_fh = existing.flip_h
             new_fv = existing.flip_v
@@ -3969,7 +4224,11 @@ class MainWindow(QMainWindow):
             )
         self._mark_modified_and_redraw(action_label)
         self._warn_if_below_block_min_size(
-            block, layer.grid_spec.cell_width_in, layer.grid_spec.cell_height_in
+            block,
+            layer.grid_spec.cell_width_in,
+            layer.grid_spec.cell_height_in,
+            rotation_deg=new_rot,
+            check_aspect=(layer.grid_spec.grid_type == "square"),
         )
 
     def _warn_if_below_block_min_size(
@@ -3977,24 +4236,64 @@ class MainWindow(QMainWindow):
         block: Block,
         width_in: float,
         height_in: float,
+        *,
+        rotation_deg: float = 0.0,
+        check_aspect: bool = False,
     ) -> None:
-        if block.min_size_in is None:
-            return
-        min_dim = min(width_in, height_in)
-        if min_dim + 1e-4 < block.min_size_in:
-            smallest = block.smallest_piece_at_size_in(min_dim)
-            self.statusBar().showMessage(
-                f'Note: {block.name} at {width_in:.1f}" × {height_in:.1f}" is below its '
-                f'{block.min_size_in:g}" recommended min (smallest piece ≈ {smallest:.2f}")',
-                5000,
-            )
+        eff_min = block.effective_min_size_in()
+        rot_swapped = round(rotation_deg / 90.0) % 2 == 1
+        eff_w, eff_h = (height_in, width_in) if rot_swapped else (width_in, height_in)
+        if eff_min is not None:
+            min_w, min_h = eff_min
+            if eff_w + 1e-4 < min_w or eff_h + 1e-4 < min_h:
+                smallest = block.smallest_piece_at_rect_in(eff_w, eff_h)
+                min_lbl = f'{min_w:g}"' if abs(min_w - min_h) < 1e-4 else f'{min_w:g}" × {min_h:g}"'
+                self.statusBar().showMessage(
+                    f'Note: {block.name} at {width_in:.1f}" × {height_in:.1f}" is below its '
+                    f'{min_lbl} recommended min (smallest piece ≈ {smallest:.2f}")',
+                    5000,
+                )
+                return
+        if check_aspect and block.is_rectangular and width_in > 0 and height_in > 0:
+            cell_ratio = eff_w / eff_h
+            blk_ratio = block.aspect_ratio
+            distortion = max(cell_ratio / blk_ratio, blk_ratio / cell_ratio)
+            if distortion > 1.25:
+                eff_sugg = block.effective_suggested_size_in()
+                sugg_hint = (
+                    f' (e.g. {eff_sugg[0]:g}" × {eff_sugg[1]:g}")'
+                    if eff_sugg is not None
+                    else ""
+                )
+                ratio_lbl = block.aspect_label()
+                self.statusBar().showMessage(
+                    f"Tip: {block.name} ({ratio_lbl}) fits best in {ratio_lbl} "
+                    f"cells{sugg_hint} or on a Modular grid",
+                    5000,
+                )
 
     def _rotate_cell(self, cell_key: str, *, ccw: bool = False) -> None:
         layer = self.canvas.active_grid_layer()
         if layer is None or cell_key not in layer.cells:
             return
-        step = -90 if ccw else 90
         base = layer.cells[cell_key]
+        blk = self._document.blocks.get(base.block_key)
+        cell_w = layer.grid_spec.cell_width_in
+        cell_h = layer.grid_spec.cell_height_in
+        rect_cell_matches_block = (
+            blk is not None
+            and blk.is_rectangular
+            and abs(cell_w - cell_h) > 1e-3
+            and abs((cell_w / max(1e-6, cell_h)) - blk.aspect_ratio) < 0.15
+        )
+        if blk is not None and blk.geometry_family == "hex":
+            step = -60 if ccw else 60
+        elif blk is not None and blk.geometry_family == "triangle":
+            step = -120 if ccw else 120
+        elif blk is not None and blk.geometry_family == "diamond":
+            step = 180
+        else:
+            step = 180 if (rect_cell_matches_block and not ccw) else (-90 if ccw else 90)
         base.rotation_deg = (base.rotation_deg + step) % 360
         if (
             self.tool_options.symmetry_paint_enabled()
@@ -4187,11 +4486,13 @@ class MainWindow(QMainWindow):
         fv = self.tool_options.placement_flip_v() if flip_v is None else flip_v
 
         bounds = RectBounds(0.0, 0.0, self._document.width_in, self._document.height_in)
+        rot_swapped = round(rot / 90.0) % 2 == 1
+        snap_w, snap_h = (bh, bw) if rot_swapped else (bw, bh)
         cx, cy, _guides = snap_modular_block_position(
             x_in,
             y_in,
-            bw,
-            bh,
+            snap_w,
+            snap_h,
             layer.modular_blocks,
             bounds=bounds,
             snap_enabled=layer.grid_spec.snap_blocks_together,
@@ -4781,10 +5082,35 @@ class MainWindow(QMainWindow):
         self.set_display_units(nxt)
 
     def copy_selected_cells(self) -> bool:
+        # 1. Check Modular / Freeform item selection first
+        multi_ff = self.canvas.selected_freeform_items
+        if multi_ff:
+            layer_id = multi_ff[0][0]
+            try:
+                ff_layer = self._document.get_layer(layer_id)
+            except KeyError:
+                ff_layer = None
+            if ff_layer is not None:
+                pairs = [(k, iid) for _lid, k, iid in multi_ff]
+                clip = copy_canvas_items(self._document, ff_layer, pairs)
+                if clip is not None:
+                    self._item_clipboard = clip
+                    self.action_paste_cells.setEnabled(True)
+                    self.tool_options.set_clipboard_available(True)
+                    noun = "block" if isinstance(ff_layer, GridLayer) else "item"
+                    suffix = "" if clip.item_count == 1 else "s"
+                    self.statusBar().showMessage(
+                        f"Copied {clip.item_count} {noun}{suffix} to clipboard", 2500
+                    )
+                    return True
+
+        # 2. Otherwise copy selected grid cells on fixed GridLayer
         layer = self.canvas.active_grid_layer()
         selected = self.canvas.selected_cells
         if layer is None or not selected:
-            self.statusBar().showMessage("Select grid cells to copy first.", 2000)
+            self.statusBar().showMessage(
+                "Select grid cells, blocks, or shapes to copy first.", 2000
+            )
             return False
         clipboard = copy_grid_cells(layer, selected)
         if clipboard is None:
@@ -4799,6 +5125,39 @@ class MainWindow(QMainWindow):
         return True
 
     def paste_cells(self, target_cell_key: str | None = None) -> list[str]:
+        active_id = self.canvas.active_layer_id
+        active_layer = None
+        if active_id is not None:
+            try:
+                active_layer = self._document.get_layer(active_id)
+            except KeyError:
+                active_layer = None
+
+        # 1. Paste Modular / Freeform items when active layer is Modular or Freeform
+        is_mod_or_ff = isinstance(active_layer, FreeformLayer) or (
+            isinstance(active_layer, GridLayer)
+            and is_modular_grid(active_layer.grid_spec.grid_type)
+        )
+        if is_mod_or_ff and active_layer is not None and self._item_clipboard is not None:
+            if active_layer.locked:
+                self.statusBar().showMessage("Active layer is locked.", 2000)
+                return []
+            created = paste_canvas_items(
+                self._document,
+                active_layer,
+                self._item_clipboard,
+                snap_flush=True,
+            )
+            if created:
+                self._mark_modified_and_redraw(f"Paste {len(created)} Item(s)")
+                self.canvas.set_selected_freeform_items(
+                    [(active_layer.id, k, iid) for k, iid in created]
+                )
+                self._refresh_properties_panel()
+                self.statusBar().showMessage(f"Pasted {len(created)} item(s)", 2500)
+            return [iid for _k, iid in created]
+
+        # 2. Otherwise paste fixed grid cells
         layer = self.canvas.active_grid_layer()
         if layer is None or self._cell_clipboard is None:
             return []
@@ -4823,6 +5182,649 @@ class MainWindow(QMainWindow):
             self.canvas.set_selected_cells(pasted)
             self.statusBar().showMessage(f"Pasted {len(pasted)} block(s)", 2500)
         return pasted
+
+    def _on_modular_fill_requested(self, mode: str) -> None:
+        layer = self.canvas.active_grid_layer()
+        if layer is None or not is_modular_grid(layer.grid_spec.grid_type):
+            self.statusBar().showMessage(
+                "Select a Modular layer (or use Layer → Convert Square Grid to Modular).", 3500
+            )
+            return
+        if layer.locked:
+            self.statusBar().showMessage("Active layer is locked.", 2000)
+            return
+
+        if mode == "quilt_uniform":
+            self.modular_fill_quilt()
+        elif mode == "quilt_brick":
+            self.modular_fill_quilt(brick_offset=True)
+        elif mode == "quilt_alt_rotate":
+            self.modular_fill_quilt(alternating_rotate=True)
+        elif mode == "row":
+            self.modular_fill_run("horizontal")
+        elif mode == "column":
+            self.modular_fill_run("vertical")
+        elif mode == "options":
+            blk = self.palette.selected_block()
+            if blk is None:
+                return
+            bw, bh = self.tool_options.modular_block_size_in()
+            dlg = ModularFillDialog(
+                block_name=blk.name,
+                width_in=bw,
+                height_in=bh,
+                parent=self,
+            )
+            if dlg.exec() != ModularFillDialog.DialogCode.Accepted:
+                return
+            chosen = dlg.fill_mode()
+            if chosen == "quilt":
+                self.modular_fill_quilt(
+                    brick_offset=dlg.brick_offset(),
+                    alternating_rotate=dlg.alternating_rotate(),
+                    gutter_in=dlg.gutter_in(),
+                    skip_occupied=dlg.skip_occupied(),
+                )
+            elif chosen == "row":
+                self.modular_fill_run(
+                    "horizontal",
+                    alternating_rotate=dlg.alternating_rotate(),
+                    gutter_in=dlg.gutter_in(),
+                    stop_at_obstacles=dlg.skip_occupied(),
+                )
+            elif chosen == "column":
+                self.modular_fill_run(
+                    "vertical",
+                    alternating_rotate=dlg.alternating_rotate(),
+                    gutter_in=dlg.gutter_in(),
+                    stop_at_obstacles=dlg.skip_occupied(),
+                )
+
+    def modular_fill_quilt(
+        self,
+        *,
+        brick_offset: bool = False,
+        alternating_rotate: bool = False,
+        gutter_in: float = 0.0,
+        skip_occupied: bool = True,
+    ) -> int:
+        """Fill the active Modular GridLayer with the selected block using its W x H size."""
+        layer = self.canvas.active_grid_layer()
+        if layer is None or not is_modular_grid(layer.grid_spec.grid_type) or layer.locked:
+            return 0
+        block = self.palette.selected_block()
+        if block is None:
+            return 0
+        bw, bh = self.tool_options.modular_block_size_in()
+        rot = float(self.tool_options.placement_rotation_deg())
+        fh = self.tool_options.placement_flip_h()
+        fv = self.tool_options.placement_flip_v()
+        block_key = self._ensure_document_block_key(block)
+        slot_fabrics = self._default_slot_fabrics(block)
+        created = fill_modular_quilt(
+            self._document,
+            layer,
+            block_key,
+            slot_fabrics,
+            width_in=bw,
+            height_in=bh,
+            rotation_deg=rot,
+            flip_h=fh,
+            flip_v=fv,
+            brick_offset=brick_offset,
+            alternating_rotate=alternating_rotate,
+            gutter_in=gutter_in,
+            skip_occupied=skip_occupied,
+        )
+        if created:
+            self._mark_modified_and_redraw(f"Fill Quilt ({len(created)} Blocks)")
+            self.statusBar().showMessage(
+                f"Filled quilt with {len(created)} × {block.name}", 3000
+            )
+        else:
+            self.statusBar().showMessage("No open space available for this block size.", 2500)
+        return len(created)
+
+    def modular_fill_run(
+        self,
+        direction: FillRunDirection,
+        *,
+        alternating_rotate: bool = False,
+        gutter_in: float = 0.0,
+        stop_at_obstacles: bool = True,
+    ) -> int:
+        """Fill a horizontal row or vertical column on the active Modular GridLayer."""
+        layer = self.canvas.active_grid_layer()
+        if layer is None or not is_modular_grid(layer.grid_spec.grid_type) or layer.locked:
+            return 0
+
+        # If a Modular block is selected, extend that exact block's size/fabrics/band!
+        sel = self.canvas.selected_freeform_item
+        if sel is not None and sel[0] == layer.id and sel[1] == "block":
+            try:
+                anchor_fb = layer.get_modular_block(sel[2])
+            except KeyError:
+                anchor_fb = None
+        else:
+            anchor_fb = None
+
+        if anchor_fb is not None:
+            block_key = anchor_fb.block_key
+            slot_fabrics = dict(anchor_fb.slot_fabrics)
+            bw = anchor_fb.width_in * anchor_fb.scale
+            bh = anchor_fb.height_in * anchor_fb.scale
+            rot = anchor_fb.rotation_deg
+            fh = anchor_fb.flip_h
+            fv = anchor_fb.flip_v
+            ax, ay = anchor_fb.x_in, anchor_fb.y_in
+            blk_name = anchor_fb.name or block_key
+        else:
+            block = self.palette.selected_block()
+            if block is None:
+                return 0
+            bw, bh = self.tool_options.modular_block_size_in()
+            rot = float(self.tool_options.placement_rotation_deg())
+            fh = self.tool_options.placement_flip_h()
+            fv = self.tool_options.placement_flip_v()
+            block_key = self._ensure_document_block_key(block)
+            slot_fabrics = self._default_slot_fabrics(block)
+            rot_odd = round(rot / 90.0) % 2 == 1
+            fw, f_h = (bh, bw) if rot_odd else (bw, bh)
+            ax, ay = fw * 0.5, f_h * 0.5
+            blk_name = block.name
+
+        created = fill_modular_run(
+            self._document,
+            layer,
+            direction,
+            block_key,
+            slot_fabrics,
+            anchor_x_in=ax,
+            anchor_y_in=ay,
+            width_in=bw,
+            height_in=bh,
+            rotation_deg=rot,
+            flip_h=fh,
+            flip_v=fv,
+            alternating_rotate=alternating_rotate,
+            gutter_in=gutter_in,
+            stop_at_obstacles=stop_at_obstacles,
+        )
+        if created:
+            label = "Fill Horizontal Row" if direction == "horizontal" else "Fill Vertical Column"
+            self._mark_modified_and_redraw(label)
+            self.statusBar().showMessage(
+                f"Added {len(created)} × {blk_name} along {direction} run", 3000
+            )
+        else:
+            self.statusBar().showMessage(f"No open room along {direction} run.", 2500)
+        return len(created)
+
+    def align_selected_canvas_items(self, mode: str) -> int:
+        """Align or evenly distribute 2+ selected Modular blocks or Freeform items."""
+        multi = self.canvas.selected_freeform_items
+        if len(multi) < 2:
+            return 0
+        layer_id = multi[0][0]
+        try:
+            layer = self._document.get_layer(layer_id)
+        except KeyError:
+            return 0
+        if layer.locked:
+            self.statusBar().showMessage("Active layer is locked.", 2000)
+            return 0
+        pairs = [(k, iid) for _lid, k, iid in multi]
+        if mode == "distribute_h":
+            moved = distribute_canvas_items(layer, pairs, "horizontal")
+            label = "Distribute Horizontally"
+        elif mode == "distribute_v":
+            moved = distribute_canvas_items(layer, pairs, "vertical")
+            label = "Distribute Vertically"
+        else:
+            align_mode: AlignMode = mode  # type: ignore[assignment]
+            moved = align_canvas_items(layer, pairs, align_mode)
+            label = f"Align ({mode})"
+        if moved > 0:
+            self._mark_modified_and_redraw(label)
+            self._refresh_properties_panel()
+        return moved
+
+    def convert_active_grid_to_modular(self) -> int:
+        """Convert the active non-modular GridLayer into a Modular multi-size layout."""
+        layer = self.canvas.active_grid_layer()
+        if layer is None:
+            self.statusBar().showMessage("Select a Grid layer to convert.", 2500)
+            return 0
+        if is_modular_grid(layer.grid_spec.grid_type):
+            self.statusBar().showMessage("Active layer is already a Modular layout.", 2500)
+            return 0
+        if layer.locked:
+            self.statusBar().showMessage("Active layer is locked.", 2000)
+            return 0
+        count = convert_square_grid_to_modular(self._document, layer)
+        self.canvas.set_selected_cells([])
+        self._mark_modified_and_redraw("Convert Grid to Modular")
+        self._sync_grid_mode_ui()
+        self._refresh_layers_panel()
+        self._refresh_properties_panel()
+        self.statusBar().showMessage(
+            f"Converted '{layer.name}' to Modular layout ({count} block(s) preserved)", 3500
+        )
+        return count
+
+    def modular_fill_empty_region_at(self, x_in: float, y_in: float) -> int:
+        """Fill the open rectangular gap around ``(x_in, y_in)`` on the active Modular layer."""
+        layer = self.canvas.active_grid_layer()
+        if layer is None or not is_modular_grid(layer.grid_spec.grid_type) or layer.locked:
+            return 0
+        block = self.palette.selected_block()
+        if block is None:
+            return 0
+        bw, bh = self.tool_options.modular_block_size_in()
+        rot = float(self.tool_options.placement_rotation_deg())
+        fh = self.tool_options.placement_flip_h()
+        fv = self.tool_options.placement_flip_v()
+        block_key = self._ensure_document_block_key(block)
+        slot_fabrics = self._default_slot_fabrics(block)
+        created = fill_modular_empty_region(
+            self._document,
+            layer,
+            x_in,
+            y_in,
+            block_key,
+            slot_fabrics,
+            width_in=bw,
+            height_in=bh,
+            rotation_deg=rot,
+            flip_h=fh,
+            flip_v=fv,
+        )
+        if created:
+            self._mark_modified_and_redraw(f"Fill Empty Region ({len(created)} Blocks)")
+            self.statusBar().showMessage(
+                f"Filled empty region with {len(created)} × {block.name}", 3000
+            )
+        else:
+            self.statusBar().showMessage("No open space fits the selected block here.", 2500)
+        return len(created)
+
+    # ------------------------------------------------------------------
+    # Right-Click Context Menus (Blocks Palette, Layers Panel, Canvas Select/Move)
+    # ------------------------------------------------------------------
+
+    def _on_use_block_from_context_menu(self, block: Block) -> None:
+        self.palette.select_block_by_name(block.name)
+        self.set_tool(CanvasTool.PLACE_BLOCK)
+
+    def _on_fill_with_block_from_context_menu(self, block: Block) -> None:
+        self.palette.select_block_by_name(block.name)
+        layer = self.canvas.active_grid_layer()
+        if layer is not None and is_modular_grid(layer.grid_spec.grid_type):
+            self.modular_fill_quilt()
+        else:
+            self.fill_empty_cells_on_active_layer()
+
+    def _on_export_single_block(self, block: Block) -> None:
+        safe = "".join(ch if ch.isalnum() or ch in ("-", "_") else "_" for ch in block.name).strip(
+            "_"
+        )
+        default_name = f"{safe or 'block'}.gracieblock"
+        selected, _ = QFileDialog.getSaveFileName(
+            self,
+            f"Export '{block.name}' Block Pack",
+            default_name,
+            BLOCK_PACK_FILE_FILTER,
+        )
+        if not selected:
+            return
+        target = Path(selected)
+        if not target.suffix:
+            target = target.with_suffix(".gracieblock")
+        export_blocks_pack([block], target)
+        self.statusBar().showMessage(f"Exported '{block.name}' to {target.name}", 3000)
+
+    def _on_layer_grid_color_from_context_menu(self, layer_id: str) -> None:
+        if self.canvas.active_layer_id != layer_id:
+            self.select_active_layer(layer_id)
+        self.properties_panel._on_pick_grid_line_color()
+
+    def _on_layer_convert_to_modular_from_context_menu(self, layer_id: str) -> None:
+        if self.canvas.active_layer_id != layer_id:
+            self.select_active_layer(layer_id)
+        self.convert_active_grid_to_modular()
+
+    def _rotate_selected_modular_blocks(self, delta_deg: float) -> None:
+        multi = self.canvas.selected_freeform_items
+        if not multi:
+            return
+        layer_id = multi[0][0]
+        try:
+            layer = self._document.get_layer(layer_id)
+        except KeyError:
+            return
+        if not isinstance(layer, GridLayer) or layer.locked:
+            return
+        changed = False
+        for _lid, kind, iid in multi:
+            if kind != "block":
+                continue
+            try:
+                fb = layer.get_modular_block(iid)
+            except KeyError:
+                continue
+            fb.rotation_deg = (fb.rotation_deg + delta_deg) % 360.0
+            changed = True
+        if changed:
+            self._mark_modified_and_redraw("Rotate Block")
+            self._refresh_properties_panel()
+
+    def _flip_selected_modular_blocks(self, axis: str) -> None:
+        multi = self.canvas.selected_freeform_items
+        if not multi:
+            return
+        layer_id = multi[0][0]
+        try:
+            layer = self._document.get_layer(layer_id)
+        except KeyError:
+            return
+        if not isinstance(layer, GridLayer) or layer.locked:
+            return
+        changed = False
+        for _lid, kind, iid in multi:
+            if kind != "block":
+                continue
+            try:
+                fb = layer.get_modular_block(iid)
+            except KeyError:
+                continue
+            if axis == "h":
+                fb.flip_h = not fb.flip_h
+            else:
+                fb.flip_v = not fb.flip_v
+            changed = True
+        if changed:
+            self._mark_modified_and_redraw("Flip Block")
+            self._refresh_properties_panel()
+
+    def _add_align_submenu(self, parent_menu: QMenu) -> QMenu:
+        align_menu = parent_menu.addMenu("Align && Distribute")
+        align_menu.addAction(
+            "Align Left Edges", lambda: self.align_selected_canvas_items("left")
+        )
+        align_menu.addAction(
+            "Align Centers Horizontally", lambda: self.align_selected_canvas_items("center_x")
+        )
+        align_menu.addAction(
+            "Align Right Edges", lambda: self.align_selected_canvas_items("right")
+        )
+        align_menu.addSeparator()
+        align_menu.addAction(
+            "Align Top Edges", lambda: self.align_selected_canvas_items("top")
+        )
+        align_menu.addAction(
+            "Align Centers Vertically", lambda: self.align_selected_canvas_items("center_y")
+        )
+        align_menu.addAction(
+            "Align Bottom Edges", lambda: self.align_selected_canvas_items("bottom")
+        )
+        align_menu.addSeparator()
+        align_menu.addAction(
+            "Distribute Horizontally", lambda: self.align_selected_canvas_items("distribute_h")
+        )
+        align_menu.addAction(
+            "Distribute Vertically", lambda: self.align_selected_canvas_items("distribute_v")
+        )
+        return align_menu
+
+    def build_canvas_context_menu(self, hit_info: dict[str, object]) -> QMenu:
+        """Build a context-aware right-click menu for Select / Move mode on the canvas."""
+        menu = QMenu(self)
+        menu.setToolTipsVisible(True)
+        kind = str(hit_info.get("kind", "empty"))
+        layer_id = str(hit_info.get("layer_id", "") or self.canvas.active_layer_id or "")
+        item_id = str(hit_info.get("item_id", ""))
+        cell_key = str(hit_info.get("cell_key", ""))
+        patch_idx = hit_info.get("patch_index")
+        x_in = float(hit_info.get("x_in", 0.0))  # type: ignore[arg-type]
+        y_in = float(hit_info.get("y_in", 0.0))  # type: ignore[arg-type]
+
+        target_layer = None
+        if layer_id:
+            try:
+                target_layer = self._document.get_layer(layer_id)
+            except KeyError:
+                target_layer = None
+
+        multi_sel = self.canvas.selected_freeform_items
+        sel_count = len(multi_sel)
+        locked = target_layer.locked if target_layer is not None else False
+
+        # 1. Modular Block(s)
+        if kind == "block" and isinstance(target_layer, GridLayer):
+            copy_act = menu.addAction("Copy (Ctrl+C)", self.copy_selected_cells)
+            copy_act.setEnabled(sel_count > 0)
+            paste_act = menu.addAction("Paste (Ctrl+V)", self.paste_cells)
+            paste_act.setEnabled(self._item_clipboard is not None and not locked)
+            dup_act = menu.addAction(
+                "Duplicate (Ctrl+D)", self._on_duplicate_selected_freeform
+            )
+            dup_act.setEnabled(not locked)
+
+            menu.addSeparator()
+            rot_act = menu.addAction(
+                "Rotate 90° CW", lambda: self._rotate_selected_modular_blocks(90.0)
+            )
+            rot_act.setEnabled(not locked)
+            fh_act = menu.addAction(
+                "Flip Horizontal", lambda: self._flip_selected_modular_blocks("h")
+            )
+            fh_act.setEnabled(not locked)
+            fv_act = menu.addAction(
+                "Flip Vertical", lambda: self._flip_selected_modular_blocks("v")
+            )
+            fv_act.setEnabled(not locked)
+
+            menu.addSeparator()
+            if sel_count == 1:
+                row_act = menu.addAction(
+                    "Fill Horizontally (Row Run)", lambda: self.modular_fill_run("horizontal")
+                )
+                row_act.setEnabled(not locked)
+                col_act = menu.addAction(
+                    "Fill Vertically (Column Run)", lambda: self.modular_fill_run("vertical")
+                )
+                col_act.setEnabled(not locked)
+                if isinstance(patch_idx, int) and item_id:
+                    fc_act = menu.addAction(
+                        "Fussy Cut This Patch…",
+                        lambda lid=layer_id, iid=item_id, pi=patch_idx: (
+                            self.open_fussy_cut_for_floating_patch(lid, iid, pi)
+                        ),
+                    )
+                    fc_act.setEnabled(not locked)
+            else:
+                align_m = self._add_align_submenu(menu)
+                align_m.setEnabled(not locked)
+
+            menu.addSeparator()
+            del_act = menu.addAction(
+                f"Delete ({sel_count} Blocks)" if sel_count > 1 else "Delete Block",
+                self._on_delete_selected_freeform,
+            )
+            del_act.setEnabled(not locked)
+            return menu
+
+        # 2. Freeform / Appliqué shape(s) or floating block(s)
+        if kind in ("polygon", "block") and isinstance(target_layer, FreeformLayer):
+            if kind == "polygon" and sel_count == 1:
+                edit_pts = menu.addAction(
+                    "Exit Edit Points"
+                    if self.canvas.freeform_node_edit_mode
+                    else "Edit Points",
+                    lambda: self.canvas.set_freeform_node_edit_mode(
+                        not self.canvas.freeform_node_edit_mode
+                    ),
+                )
+                edit_pts.setEnabled(not locked)
+                menu.addSeparator()
+
+            menu.addAction("Copy (Ctrl+C)", self.copy_selected_cells)
+            paste_act = menu.addAction("Paste (Ctrl+V)", self.paste_cells)
+            paste_act.setEnabled(self._item_clipboard is not None and not locked)
+            dup_act = menu.addAction(
+                "Duplicate (Ctrl+D)", self._on_duplicate_selected_freeform
+            )
+            dup_act.setEnabled(not locked)
+
+            menu.addSeparator()
+            if sel_count == 1:
+                fh_act = menu.addAction(
+                    "Flip Horizontal", lambda: self._on_flip_selected_freeform("h")
+                )
+                fh_act.setEnabled(not locked)
+                fv_act = menu.addAction(
+                    "Flip Vertical", lambda: self._on_flip_selected_freeform("v")
+                )
+                fv_act.setEnabled(not locked)
+                fwd_act = menu.addAction(
+                    "Bring Forward", lambda: self._on_reorder_selected_freeform("forward")
+                )
+                fwd_act.setEnabled(not locked)
+                bwd_act = menu.addAction(
+                    "Send Backward", lambda: self._on_reorder_selected_freeform("backward")
+                )
+                bwd_act.setEnabled(not locked)
+                ctr_act = menu.addAction("Center on Quilt", self._on_center_selected_freeform)
+                ctr_act.setEnabled(not locked)
+                if kind == "polygon" and item_id:
+                    fc_act = menu.addAction(
+                        "Fussy Cut Fabric…",
+                        lambda lid=layer_id, pid=item_id: (
+                            self.open_fussy_cut_for_freeform_polygon(lid, pid)
+                        ),
+                    )
+                    fc_act.setEnabled(not locked)
+                elif kind == "block" and isinstance(patch_idx, int) and item_id:
+                    fc_act = menu.addAction(
+                        "Fussy Cut This Patch…",
+                        lambda lid=layer_id, iid=item_id, pi=patch_idx: (
+                            self.open_fussy_cut_for_floating_patch(lid, iid, pi)
+                        ),
+                    )
+                    fc_act.setEnabled(not locked)
+            else:
+                align_m = self._add_align_submenu(menu)
+                align_m.setEnabled(not locked)
+
+            menu.addSeparator()
+            del_act = menu.addAction(
+                f"Delete ({sel_count} Items)" if sel_count > 1 else "Delete",
+                self._on_delete_selected_freeform,
+            )
+            del_act.setEnabled(not locked)
+            return menu
+
+        # 3. Fixed Grid Cell
+        if kind == "grid_cell" and isinstance(target_layer, GridLayer) and cell_key:
+            has_block = cell_key in target_layer.cells
+            if has_block:
+                rot_act = menu.addAction(
+                    "Rotate 90° CW", lambda ck=cell_key: self._rotate_cell(ck, ccw=False)
+                )
+                rot_act.setEnabled(not locked)
+                fh_act = menu.addAction(
+                    "Flip Horizontal", lambda ck=cell_key: self._flip_cell(ck, vertical=False)
+                )
+                fh_act.setEnabled(not locked)
+                fv_act = menu.addAction(
+                    "Flip Vertical", lambda ck=cell_key: self._flip_cell(ck, vertical=True)
+                )
+                fv_act.setEnabled(not locked)
+                menu.addSeparator()
+                menu.addAction("Copy Selected Cells (Ctrl+C)", self.copy_selected_cells)
+            paste_act = menu.addAction("Paste Cells (Ctrl+V)", self.paste_cells)
+            paste_act.setEnabled(self._cell_clipboard is not None and not locked)
+            if has_block:
+                save_blk = menu.addAction(
+                    "Save Selection as Block…", self._on_save_selection_as_block
+                )
+                save_blk.setEnabled(bool(self.canvas.selected_cells))
+                if isinstance(patch_idx, int):
+                    fc_act = menu.addAction(
+                        "Fussy Cut This Patch…",
+                        lambda lid=layer_id, ck=cell_key, pi=patch_idx: (
+                            self.open_fussy_cut_for_grid_patch(lid, ck, pi)
+                        ),
+                    )
+                    fc_act.setEnabled(not locked)
+                menu.addSeparator()
+                clr_act = menu.addAction(
+                    "Clear Cell", lambda ck=cell_key: self._clear_cell(ck)
+                )
+                clr_act.setEnabled(not locked)
+            else:
+                fill_act = menu.addAction(
+                    "Fill Empty Cells", self.fill_empty_cells_on_active_layer
+                )
+                fill_act.setEnabled(not locked)
+            return menu
+
+        # 4. Border Layer Piece
+        if kind == "border" and isinstance(target_layer, BorderLayer):
+            menu.addAction(
+                f"Select Border Layer ({target_layer.name})",
+                lambda lid=layer_id: self.select_active_layer(lid),
+            )
+            menu.addSeparator()
+            menu.addAction("Fit Quilt in View", self.canvas.fit_quilt_in_view)
+            return menu
+
+        # 5. Empty Canvas Space
+        is_mod_active = isinstance(target_layer, GridLayer) and is_modular_grid(
+            target_layer.grid_spec.grid_type
+        )
+        is_ff_active = isinstance(target_layer, FreeformLayer)
+        if (is_mod_active or is_ff_active) and self._item_clipboard is not None:
+            p_act = menu.addAction("Paste (Ctrl+V)", self.paste_cells)
+            p_act.setEnabled(not locked)
+            menu.addSeparator()
+        elif isinstance(target_layer, GridLayer) and self._cell_clipboard is not None:
+            p_act = menu.addAction("Paste Cells (Ctrl+V)", self.paste_cells)
+            p_act.setEnabled(not locked)
+            menu.addSeparator()
+
+        if is_mod_active:
+            reg_act = menu.addAction(
+                "Fill Empty Region Here",
+                lambda x=x_in, y=y_in: self.modular_fill_empty_region_at(x, y),
+            )
+            reg_act.setEnabled(not locked)
+            fq_act = menu.addAction(
+                "Fill Quilt with Block…", lambda: self._on_modular_fill_requested("options")
+            )
+            fq_act.setEnabled(not locked)
+            row_act = menu.addAction(
+                "Fill Horizontally (Row Run)", lambda: self.modular_fill_run("horizontal")
+            )
+            row_act.setEnabled(not locked)
+            col_act = menu.addAction(
+                "Fill Vertically (Column Run)", lambda: self.modular_fill_run("vertical")
+            )
+            col_act.setEnabled(not locked)
+            menu.addSeparator()
+
+        menu.addAction("Fit Quilt in View", self.canvas.fit_quilt_in_view)
+        menu.addAction(self.action_toggle_grid)
+        menu.addAction(self.action_toggle_seams)
+        return menu
+
+    def _on_canvas_context_menu_requested(
+        self,
+        global_pos: QPoint,
+        hit_info: dict[str, object],
+    ) -> None:
+        menu = self.build_canvas_context_menu(hit_info)
+        menu.exec(global_pos)
 
     def _scrappy_fabric_pools(self) -> dict[str, tuple[str, list[Fabric]]]:
         visible = self.palette.visible_fabrics()
@@ -5729,6 +6731,7 @@ class MainWindow(QMainWindow):
             flip_h=placement.flip_h,
             flip_v=placement.flip_v,
             clip_polygon=clip_poly,
+            geometry_family=block.geometry_family,
         )
         if len(patch_pts) < 3:
             return False
@@ -5790,6 +6793,7 @@ class MainWindow(QMainWindow):
             fb.cell_polygon(),
             flip_h=fb.flip_h,
             flip_v=fb.flip_v,
+            geometry_family=block.geometry_family,
         )
         if len(patch_pts) < 3:
             return False

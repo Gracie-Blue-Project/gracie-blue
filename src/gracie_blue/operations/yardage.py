@@ -505,22 +505,43 @@ def estimate_yardage(
     size_warnings: list[str] = []
     seen_size_warnings: set[tuple[str, float, float]] = set()
 
-    def _record_block_size_warning(block_obj: object, w_in: float, h_in: float) -> None:
-        min_s = getattr(block_obj, "min_size_in", None)
-        if min_s is None:
-            return
-        min_dim = min(w_in, h_in)
-        if min_dim + 1e-4 >= min_s:
+    def _record_block_size_warning(
+        block_obj: object,
+        w_in: float,
+        h_in: float,
+        *,
+        rotation_deg: float = 0.0,
+    ) -> None:
+        eff_min = (
+            block_obj.effective_min_size_in()  # type: ignore[attr-defined]
+            if hasattr(block_obj, "effective_min_size_in")
+            else None
+        )
+        if eff_min is None:
+            min_s = getattr(block_obj, "min_size_in", None)
+            if min_s is None:
+                return
+            min_w = min_h = float(min_s)
+        else:
+            min_w, min_h = eff_min
+        rot_swapped = round(rotation_deg / 90.0) % 2 == 1
+        eff_w, eff_h = (h_in, w_in) if rot_swapped else (w_in, h_in)
+        if eff_w + 1e-4 >= min_w and eff_h + 1e-4 >= min_h:
             return
         name = str(getattr(block_obj, "name", "Block"))
         sig = (name, round(w_in, 2), round(h_in, 2))
         if sig in seen_size_warnings:
             return
         seen_size_warnings.add(sig)
-        smallest = block_obj.smallest_piece_at_size_in(min_dim)  # type: ignore[attr-defined]
+        smallest = (
+            block_obj.smallest_piece_at_rect_in(eff_w, eff_h)  # type: ignore[attr-defined]
+            if hasattr(block_obj, "smallest_piece_at_rect_in")
+            else block_obj.smallest_piece_at_size_in(min(eff_w, eff_h))  # type: ignore[attr-defined]
+        )
+        min_lbl = f'{min_w:g}"' if abs(min_w - min_h) < 1e-4 else f'{min_w:g}" × {min_h:g}"'
         size_warnings.append(
             f'{name} placed at {w_in:.1f}" × {h_in:.1f}" '
-            f'(below {min_s:g}" recommended min; smallest piece ≈ {smallest:.2f}")'
+            f'(below {min_lbl} recommended min; smallest piece ≈ {smallest:.2f}")'
         )
 
     # Cache (area, short_fin, long_fin) per (block_key, patch_index, cw, ch, quarter_turn)
@@ -554,7 +575,9 @@ def estimate_yardage(
                 if placement is None or placement.block_key not in doc.blocks:
                     continue
                 block = doc.blocks[placement.block_key]
-                _record_block_size_warning(block, cw_in, ch_in)
+                _record_block_size_warning(
+                    block, cw_in, ch_in, rotation_deg=placement.rotation_deg
+                )
                 if is_fast_square:
                     is_quarter = (placement.rotation_deg % 180) == 90
                     m_key = (placement.block_key, cw_in, ch_in, is_quarter)
@@ -569,7 +592,12 @@ def estimate_yardage(
                         ref_rot = 90 if is_quarter else 0
                         metrics = []
                         for patch in block.patches:
-                            pts = map_patch_to_cell(patch.points, ref_rect, rotation_deg=ref_rot)
+                            pts = map_patch_to_cell(
+                                patch.points,
+                                ref_rect,
+                                rotation_deg=ref_rot,
+                                geometry_family=block.geometry_family,
+                            )
                             if len(pts) < 3:
                                 continue
                             area = abs(polygon_signed_area(pts))
@@ -595,6 +623,7 @@ def estimate_yardage(
                         flip_h=placement.flip_h,
                         flip_v=placement.flip_v,
                         clip_polygon=clip_poly,
+                        geometry_family=block.geometry_family,
                     )
                     if len(pts) < 3:
                         continue
@@ -614,6 +643,7 @@ def estimate_yardage(
                         cell_poly,
                         flip_h=fb.flip_h,
                         flip_v=fb.flip_v,
+                        geometry_family=block.geometry_family,
                     )
                     if len(pts) < 3:
                         continue
@@ -644,6 +674,7 @@ def estimate_yardage(
                         cell_poly,
                         flip_h=fb.flip_h,
                         flip_v=fb.flip_v,
+                        geometry_family=block.geometry_family,
                     )
                     if len(pts) < 3:
                         continue

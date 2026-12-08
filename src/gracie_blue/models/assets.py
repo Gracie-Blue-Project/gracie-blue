@@ -1,11 +1,48 @@
 from __future__ import annotations
 
 import colorsys
+import math
 from dataclasses import dataclass, field
 
 Point = tuple[float, float]
 
 FABRIC_TYPES: tuple[str, ...] = ("solid", "print", "batik", "blender", "wideback", "sketch")
+
+BLOCK_GEOMETRY_FAMILIES: tuple[str, ...] = ("square", "hex", "triangle", "diamond")
+BLOCK_GEOMETRY_ASPECT_RATIOS: dict[str, float] = {
+    "hex": math.sqrt(3.0) / 2.0,
+    "triangle": 2.0 / math.sqrt(3.0),
+    "diamond": 1.0 / math.sqrt(3.0),
+}
+BLOCK_GEOMETRY_LABELS: dict[str, str] = {
+    "square": "Square / Rectangle",
+    "hex": "Hexagon",
+    "triangle": "60° Triangle",
+    "diamond": "60° Diamond",
+}
+BLOCK_GEOMETRY_BADGES: dict[str, str] = {
+    "hex": "Hex",
+    "triangle": "60° Tri",
+    "diamond": "60° Dia",
+}
+
+
+def block_boundary_polygon(geometry_family: str = "square") -> list[Point]:
+    """Return the canonical normalized [0, 1] x [0, 1] outer boundary for a block shape."""
+    if geometry_family == "hex":
+        return [
+            (0.5, 0.0),
+            (1.0, 0.25),
+            (1.0, 0.75),
+            (0.5, 1.0),
+            (0.0, 0.75),
+            (0.0, 0.25),
+        ]
+    if geometry_family == "triangle":
+        return [(0.5, 0.0), (1.0, 1.0), (0.0, 1.0)]
+    if geometry_family == "diamond":
+        return [(0.5, 0.0), (1.0, 0.5), (0.5, 1.0), (0.0, 0.5)]
+    return [(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0)]
 
 
 def normalize_hex_color(color_hex: str) -> str:
@@ -125,6 +162,8 @@ class Block:
     created_at: str | None = None
     suggested_size_in: float | None = None
     min_size_in: float | None = None
+    suggested_height_in: float | None = None
+    min_height_in: float | None = None
 
     def __post_init__(self) -> None:
         if not self.name or not self.name.strip():
@@ -142,6 +181,68 @@ class Block:
             self.min_size_in = float(self.min_size_in)
             if self.min_size_in <= 0:
                 raise ValueError("min_size_in must be positive.")
+        if self.suggested_height_in is not None:
+            self.suggested_height_in = float(self.suggested_height_in)
+            if self.suggested_height_in <= 0:
+                raise ValueError("suggested_height_in must be positive.")
+        if self.min_height_in is not None:
+            self.min_height_in = float(self.min_height_in)
+            if self.min_height_in <= 0:
+                raise ValueError("min_height_in must be positive.")
+
+    @property
+    def is_polygon_block(self) -> bool:
+        """Return True for non-rectangular polygon blocks (Hexagon, 60° Triangle, 60° Diamond)."""
+        return self.geometry_family in BLOCK_GEOMETRY_ASPECT_RATIOS
+
+    @property
+    def aspect_ratio(self) -> float:
+        """Natural width / height aspect ratio for drafting, icons, and Modular placement."""
+        if self.geometry_family in BLOCK_GEOMETRY_ASPECT_RATIOS:
+            return BLOCK_GEOMETRY_ASPECT_RATIOS[self.geometry_family]
+        if self.suggested_size_in is not None and self.suggested_height_in is not None:
+            return self.suggested_size_in / self.suggested_height_in
+        return float(self.grid_cols) / float(self.grid_rows)
+
+    @property
+    def is_rectangular(self) -> bool:
+        """Return True when this block has a non-square width:height aspect ratio."""
+        return (not self.is_polygon_block) and abs(self.aspect_ratio - 1.0) > 1e-3
+
+    def aspect_label(self) -> str:
+        """Return a shape badge (``Hex``, ``60° Tri``, ``60° Dia``) or simplified ``W:H`` ratio."""
+        if self.geometry_family in BLOCK_GEOMETRY_BADGES:
+            return BLOCK_GEOMETRY_BADGES[self.geometry_family]
+        g = math.gcd(self.grid_cols, self.grid_rows)
+        return f"{self.grid_cols // g}:{self.grid_rows // g}"
+
+    def effective_suggested_size_in(self) -> tuple[float, float] | None:
+        """Return ``(width_in, height_in)`` suggested finished size, or ``None`` if unset."""
+        if self.suggested_size_in is None:
+            return None
+        if self.suggested_height_in is not None:
+            return (self.suggested_size_in, self.suggested_height_in)
+        if self.is_polygon_block:
+            h = round((self.suggested_size_in / self.aspect_ratio) * 4.0) / 4.0
+            return (self.suggested_size_in, max(0.5, h))
+        if self.grid_cols == self.grid_rows:
+            return (self.suggested_size_in, self.suggested_size_in)
+        h = round(self.suggested_size_in * (self.grid_rows / self.grid_cols) * 4.0) / 4.0
+        return (self.suggested_size_in, max(0.5, h))
+
+    def effective_min_size_in(self) -> tuple[float, float] | None:
+        """Return ``(min_width_in, min_height_in)`` advisory minimum size, or ``None``."""
+        if self.min_size_in is None:
+            return None
+        if self.min_height_in is not None:
+            return (self.min_size_in, self.min_height_in)
+        if self.is_polygon_block:
+            h = round((self.min_size_in / self.aspect_ratio) * 4.0) / 4.0
+            return (self.min_size_in, max(0.5, h))
+        if self.grid_cols == self.grid_rows:
+            return (self.min_size_in, self.min_size_in)
+        h = round(self.min_size_in * (self.grid_rows / self.grid_cols) * 4.0) / 4.0
+        return (self.min_size_in, max(0.5, h))
 
     def color_slots(self) -> list[int]:
         return sorted({patch.color_slot for patch in self.patches})
@@ -166,6 +267,82 @@ class Block:
     def smallest_piece_at_size_in(self, finished_size_in: float) -> float:
         """Return the smallest finished patch dimension in inches at ``finished_size_in``."""
         return max(0.0, float(finished_size_in)) * self.smallest_patch_span_norm()
+
+    def smallest_piece_at_rect_in(self, width_in: float, height_in: float) -> float:
+        """Return the smallest finished patch dimension (in inches) on a W x H block."""
+        w = max(0.0, float(width_in))
+        h = max(0.0, float(height_in))
+        if w <= 0.0 or h <= 0.0:
+            return 0.0
+        smallest = min(w, h)
+        found = False
+        for patch in self.patches:
+            if not patch.points:
+                continue
+            xs = [pt[0] for pt in patch.points]
+            ys = [pt[1] for pt in patch.points]
+            dx = (max(xs) - min(xs)) * w
+            dy = (max(ys) - min(ys)) * h
+            span = min(dx, dy)
+            if span > 1e-5:
+                smallest = min(smallest, span)
+                found = True
+        if not found:
+            return min(w / max(1, self.grid_cols), h / max(1, self.grid_rows))
+        return smallest
+
+    def recommended_rect_sizes_in(self) -> tuple[tuple[float, float], tuple[float, float]]:
+        """Compute ruler-friendly ``((min_w, min_h), (sugg_w, sugg_h))`` honoring aspect ratio."""
+        if self.is_polygon_block:
+            aspect = self.aspect_ratio
+            span = max(0.05, self.smallest_patch_span_norm())
+            raw_min_w = max(2.0, 0.75 / span, 2.0 * aspect)
+            min_w = min(24.0, round(raw_min_w * 2.0 + 0.4999) / 2.0)
+            min_h = max(0.5, round((min_w / aspect) * 4.0) / 4.0)
+            raw_sugg_w = max(min_w, 6.0, 1.5 / span)
+            sugg_w = max(min_w, min(24.0, float(round(raw_sugg_w))))
+            sugg_h = max(min_h, round((sugg_w / aspect) * 4.0) / 4.0)
+            return ((min_w, min_h), (sugg_w, sugg_h))
+        if self.grid_cols == self.grid_rows:
+            min_s, sugg_s = self.recommended_sizes_in()
+            return ((min_s, min_s), (sugg_s, sugg_s))
+
+        # Find smallest patch span expressed in grid-unit coordinates (cols x rows)
+        unit_span = 1.0
+        found = False
+        for patch in self.patches:
+            if not patch.points:
+                continue
+            xs = [pt[0] * self.grid_cols for pt in patch.points]
+            ys = [pt[1] * self.grid_rows for pt in patch.points]
+            dx = max(xs) - min(xs)
+            dy = max(ys) - min(ys)
+            span = min(dx, dy)
+            if span > 1e-5:
+                unit_span = min(unit_span, span)
+                found = True
+        if not found:
+            unit_span = 1.0
+        unit_span = max(0.1, unit_span)
+
+        # Inches per grid unit: keep smallest piece >= 0.75" and short side >= 2"
+        min_side_units = min(self.grid_cols, self.grid_rows)
+        raw_u_min = max(0.75 / unit_span, 2.0 / min_side_units)
+        # Snap grid-unit size to 0.5" increments so W and H stay ruler-friendly
+        u_min = min(12.0, round(raw_u_min * 2.0 + 0.4999) / 2.0)
+        min_w = round(u_min * self.grid_cols * 4.0) / 4.0
+        min_h = round(u_min * self.grid_rows * 4.0) / 4.0
+
+        # Suggested: comfortable >= 1.5" smallest piece, long side >= 6", snapped to integer units
+        max_side_units = max(self.grid_cols, self.grid_rows)
+        raw_u_sugg = max(u_min, 1.5 / unit_span, 6.0 / max_side_units)
+        u_sugg = max(u_min, float(math.ceil(raw_u_sugg - 1e-6)))
+        # Keep suggested long side clean and <= 24" when possible
+        while u_sugg * max_side_units > 24.0 and u_sugg > u_min + 0.5:
+            u_sugg = max(u_min, u_sugg - 0.5)
+        sugg_w = round(u_sugg * self.grid_cols * 4.0) / 4.0
+        sugg_h = round(u_sugg * self.grid_rows * 4.0) / 4.0
+        return ((min_w, min_h), (sugg_w, sugg_h))
 
     def recommended_sizes_in(self) -> tuple[float, float]:
         """Compute ruler-friendly ``(min_size_in, suggested_size_in)`` from patch geometry."""

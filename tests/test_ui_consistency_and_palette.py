@@ -74,7 +74,7 @@ def test_block_and_fpp_palette_grid_view_filter_and_sort(
 
         # 2. Block Sort (A-Z and Complexity) & Filter (Stars, Curved, Simple)
         total_blocks = pal.block_list.count()
-        assert total_blocks == 16
+        assert total_blocks == 22
 
         pal.block_sort_combo.setCurrentIndex(pal.block_sort_combo.findData("name"))
         names = [pal.block_list.item(i).text().lower() for i in range(pal.block_list.count())]

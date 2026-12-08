@@ -59,6 +59,18 @@ Referenced by [DESIGN.md](DESIGN.md).
   - Stage 1: Photo-to-Mosaic / Postage-Stamp & HST Quilt matched to personal stash or solids library (`Pattern → Photo-to-Quilt Studio…`).
   - Stage 2: Zero-Y-seam BSP straight-line Photo-to-FPP Vectorization (1/2/4 sections) with automatic valid sewing order, opening directly in the FPP Designer with the source photo loaded.
 
+## Promoted to Phase 4 Roadmap (in [DESIGN.md](DESIGN.md))
+- **Milestone 19 (True Rectangular Blocks & Aspect-Aware Block Studio) *(Done)*:**
+  - Independent `Columns × Rows` & aspect-ratio presets (`2:1`, `1:2`, `3:2`, `4:3`, custom) in Block Designer, true-aspect thumbnails & Brick/Half-Drop Repeat Preview, `W × H` Suggested/Min sizes, rotated Modular footprint snapping, and rectangular built-in starters.
+- **Milestone 20 (Modular-First Multi-Size Canvas, Smart Fills & Copy/Paste) *(Done)*:**
+  - Multi-select, Copy/Paste/Duplicate (`Ctrl+C`/`Ctrl+V`/`Ctrl+D`) for Modular blocks, Floating Blocks, and Appliqué shapes (including multi-block clusters + Align/Distribute).
+  - Smart **Fill Quilt**, **Fill Horizontally (Row Run)**, **Fill Vertically (Column Run)**, and **Fill Empty Region** tools using each block's suggested `W × H` (with optional brick offset, alternating rotation/flip, and sashing gutters).
+  - Promote Modular Multi-Size Layout as a primary Start Screen / New Quilt option alongside Classic Grid + one-click **Convert Square Grid → Modular Layout**.
+- **Milestone 21 (Pieced Polygon Blocks — Hexagon, 60° Triangle & 60° Diamond) *(Done)*:**
+  - Polygon block shapes in Block Designer with isometric snap grids & 3-/6-fold symmetry, native zero-distortion mapping onto Hex/Triangle/Diamond grid layers (and Modular/Freeform layers) with 60°/120° rotation, palette shape badges/filtering, and pieced polygon starters.
+- **Milestone 22 (Specialty Interlocking Curved & Shaped Quilt Grids) *(Planned)*:**
+  - First-class **Clamshell**, **Apple Core**, and **Tumbler** grid layer geometries with curved/trapezoidal recoloring, accurate yardage math, and 1:1 printable cutting templates with registration notches.
+
 ---
 
 ## Notes & Ideas Scratchpad

@@ -15,7 +15,15 @@ from gracie_blue.geometry import (
     polygon_interior_point,
     polygon_signed_area,
 )
-from gracie_blue.models import CellPlacement, Fabric, GridLayer, GridSpec, QuiltDocument, RectBounds
+from gracie_blue.models import (
+    CellPlacement,
+    Fabric,
+    GridLayer,
+    GridSpec,
+    QuiltDocument,
+    RectBounds,
+    block_boundary_polygon,
+)
 from gracie_blue.operations import estimate_yardage
 from gracie_blue.storage import (
     LibraryRepository,
@@ -37,7 +45,7 @@ def qapp() -> QApplication:
 
 def test_all_curated_starter_blocks_have_exact_unit_area() -> None:
     blocks = builtin_starter_blocks()
-    assert len(blocks) == 16
+    assert len(blocks) == 22
     by_name = {b.name: b for b in blocks}
 
     expected_blocks = {
@@ -57,6 +65,12 @@ def test_all_curated_starter_blocks_have_exact_unit_area() -> None:
         "Snowball",
         "Log Cabin",
         "Drunkard's Path",
+        "Flying Geese (2:1)",
+        "Brick Tile (2:1)",
+        "Tall House (3:4)",
+        "Hexagon Star (Hex)",
+        "Kaleidoscope Wedge (60° Tri)",
+        "Tumbling Star (60° Dia)",
     }
     assert set(by_name.keys()) == expected_blocks
 
@@ -70,8 +84,9 @@ def test_all_curated_starter_blocks_have_exact_unit_area() -> None:
             area = abs(polygon_signed_area(patch.points))
             assert area > 1e-5, f"{blk.name} patch {patch.patch_index} has tiny area {area}"
             total_area += area
-        assert total_area == pytest.approx(1.0, abs=1e-3), (
-            f"{blk.name} total area was {total_area}"
+        expected_area = abs(polygon_signed_area(block_boundary_polygon(blk.geometry_family)))
+        assert total_area == pytest.approx(expected_area, abs=1e-3), (
+            f"{blk.name} total area was {total_area}, expected {expected_area}"
         )
 
 
@@ -160,13 +175,13 @@ def test_ui_wedding_ring_grid_smart_fill_and_block_search(qapp: QApplication) ->
     win = MainWindow(library_repo=repo)
     try:
         # Blocks search bar filters curated starter blocks cleanly
-        assert win.palette.block_list.count() == 16
+        assert win.palette.block_list.count() == 22
         win.palette.block_search_edit.setText("drunkard")
         assert win.palette.block_list.count() == 1
         assert win.palette.selected_block() is not None
         assert win.palette.selected_block().name == "Drunkard's Path"
         win.palette.block_search_edit.clear()
-        assert win.palette.block_list.count() == 16
+        assert win.palette.block_list.count() == 22
 
         # Switch grid to Double Wedding Ring in Properties & click Fill Empty Cells
         wr_idx = win.properties_panel.grid_type_combo.findData("wedding_ring")

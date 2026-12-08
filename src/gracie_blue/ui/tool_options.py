@@ -12,6 +12,7 @@ from PySide6.QtWidgets import (
     QDoubleSpinBox,
     QHBoxLayout,
     QLabel,
+    QMenu,
     QPushButton,
     QStackedWidget,
     QWidget,
@@ -106,6 +107,8 @@ class ToolOptionsBar(QWidget):
     import_svg_applique_requested = Signal()
     add_text_applique_requested = Signal()
     modular_snap_changed = Signal(bool, float)  # snap_blocks_together, snap_increment_in
+    modular_fill_requested = Signal(str)  # quilt_uniform|quilt_brick|quilt_alt_rotate|row|col|opt
+    align_items_requested = Signal(str)  # AlignMode | "distribute_h" | "distribute_v"
     fussy_cut_mode_toggled = Signal(bool)
     fit_view_requested = Signal()
     clear_measurement_requested = Signal()
@@ -296,6 +299,40 @@ class ToolOptionsBar(QWidget):
         self.modular_inc_combo.setCurrentIndex(1)  # 1"
         self.modular_inc_combo.currentIndexChanged.connect(self._on_modular_snap_ui_changed)
 
+        self.modular_fill_button = QPushButton("Fill")
+        self.modular_fill_button.setToolTip(
+            "Smart Modular Fills — fill the whole quilt, a horizontal row, or a vertical column "
+            "using the active block's W × H size"
+        )
+        mod_fill_menu = QMenu(self.modular_fill_button)
+        mod_fill_menu.addAction(
+            "Fill Quilt (Uniform)",
+            lambda: self.modular_fill_requested.emit("quilt_uniform"),
+        )
+        mod_fill_menu.addAction(
+            "Fill Quilt (Brick Half-Drop)",
+            lambda: self.modular_fill_requested.emit("quilt_brick"),
+        )
+        mod_fill_menu.addAction(
+            "Fill Quilt (Alternating Rotate)",
+            lambda: self.modular_fill_requested.emit("quilt_alt_rotate"),
+        )
+        mod_fill_menu.addSeparator()
+        mod_fill_menu.addAction(
+            "Fill Horizontally (Row Run)",
+            lambda: self.modular_fill_requested.emit("row"),
+        )
+        mod_fill_menu.addAction(
+            "Fill Vertically (Column Run)",
+            lambda: self.modular_fill_requested.emit("column"),
+        )
+        mod_fill_menu.addSeparator()
+        mod_fill_menu.addAction(
+            "Smart Fill Options…",
+            lambda: self.modular_fill_requested.emit("options"),
+        )
+        self.modular_fill_button.setMenu(mod_fill_menu)
+
         # Fabric-first tessellation controls (shown for hex, diamond, triangle, wedding_ring)
         self.place_fabric_label = QLabel("Fabric:")
         self.place_fabric_combo = _BoundedComboBox()
@@ -331,6 +368,7 @@ class ToolOptionsBar(QWidget):
         layout.addWidget(self.modular_snap_check)
         layout.addWidget(self.modular_inc_label)
         layout.addWidget(self.modular_inc_combo)
+        layout.addWidget(self.modular_fill_button)
         layout.addWidget(self.place_fabric_label)
         layout.addWidget(self.place_fabric_combo)
         layout.addWidget(self.fill_empty_button)
@@ -346,6 +384,7 @@ class ToolOptionsBar(QWidget):
             self.modular_snap_check,
             self.modular_inc_label,
             self.modular_inc_combo,
+            self.modular_fill_button,
         ):
             mw.setVisible(False)
         self.place_fabric_label.setVisible(False)
@@ -532,6 +571,52 @@ class ToolOptionsBar(QWidget):
         self.delete_freeform_button.setVisible(False)
         self.delete_freeform_button.clicked.connect(self.delete_freeform_requested.emit)
 
+        self.fill_row_selection_button = QPushButton("Fill Row")
+        self.fill_row_selection_button.setToolTip(
+            "Extend the selected Modular block horizontally across the row"
+        )
+        self.fill_row_selection_button.setVisible(False)
+        self.fill_row_selection_button.clicked.connect(
+            lambda: self.modular_fill_requested.emit("row")
+        )
+
+        self.fill_col_selection_button = QPushButton("Fill Col")
+        self.fill_col_selection_button.setToolTip(
+            "Extend the selected Modular block vertically down the column"
+        )
+        self.fill_col_selection_button.setVisible(False)
+        self.fill_col_selection_button.clicked.connect(
+            lambda: self.modular_fill_requested.emit("column")
+        )
+
+        self.align_items_button = QPushButton("Align")
+        self.align_items_button.setToolTip(
+            "Align or evenly distribute 2+ selected Modular blocks or Freeform shapes"
+        )
+        align_menu = QMenu(self.align_items_button)
+        align_menu.addAction("Align Left Edges", lambda: self.align_items_requested.emit("left"))
+        align_menu.addAction(
+            "Align Centers Horizontally", lambda: self.align_items_requested.emit("center_x")
+        )
+        align_menu.addAction("Align Right Edges", lambda: self.align_items_requested.emit("right"))
+        align_menu.addSeparator()
+        align_menu.addAction("Align Top Edges", lambda: self.align_items_requested.emit("top"))
+        align_menu.addAction(
+            "Align Centers Vertically", lambda: self.align_items_requested.emit("center_y")
+        )
+        align_menu.addAction(
+            "Align Bottom Edges", lambda: self.align_items_requested.emit("bottom")
+        )
+        align_menu.addSeparator()
+        align_menu.addAction(
+            "Distribute Horizontally", lambda: self.align_items_requested.emit("distribute_h")
+        )
+        align_menu.addAction(
+            "Distribute Vertically", lambda: self.align_items_requested.emit("distribute_v")
+        )
+        self.align_items_button.setMenu(align_menu)
+        self.align_items_button.setVisible(False)
+
         self._selected_freeform_name: str | None = None
 
         layout.addWidget(self.selection_count_label)
@@ -545,6 +630,9 @@ class ToolOptionsBar(QWidget):
         layout.addWidget(self.forward_freeform_button)
         layout.addWidget(self.backward_freeform_button)
         layout.addWidget(self.center_freeform_button)
+        layout.addWidget(self.fill_row_selection_button)
+        layout.addWidget(self.fill_col_selection_button)
+        layout.addWidget(self.align_items_button)
         layout.addWidget(self.delete_freeform_button)
         layout.addWidget(self.clear_selection_button)
         layout.addStretch(1)
@@ -787,6 +875,7 @@ class ToolOptionsBar(QWidget):
             self.modular_snap_check,
             self.modular_inc_label,
             self.modular_inc_combo,
+            self.modular_fill_button,
         ):
             mw.setVisible(self._modular_grid_mode)
 
@@ -1010,6 +1099,9 @@ class ToolOptionsBar(QWidget):
             self.forward_freeform_button,
             self.backward_freeform_button,
             self.center_freeform_button,
+            self.fill_row_selection_button,
+            self.fill_col_selection_button,
+            self.align_items_button,
             self.delete_freeform_button,
         ):
             btn.setVisible(False)
@@ -1050,26 +1142,34 @@ class ToolOptionsBar(QWidget):
         *,
         item_kind: str = "",
         is_freeform_layer: bool = False,
+        is_modular_layer: bool = False,
+        count: int = 1,
     ) -> None:
         if label:
             self._selected_freeform_name = label
             self._refresh_selected_freeform_prompt(self.edit_freeform_nodes_button.isChecked())
             self.save_selection_button.setVisible(False)
-            self.copy_selection_button.setVisible(False)
-            self.paste_selection_button.setVisible(False)
-            can_node_edit = is_freeform_layer and item_kind == "polygon"
+            self.copy_selection_button.setVisible(is_freeform_layer or is_modular_layer)
+            self.copy_selection_button.setEnabled(is_freeform_layer or is_modular_layer)
+            self.paste_selection_button.setVisible(is_freeform_layer or is_modular_layer)
+            can_node_edit = is_freeform_layer and item_kind == "polygon" and count == 1
             self.edit_freeform_nodes_button.setVisible(can_node_edit)
             if not can_node_edit:
                 self.set_freeform_node_edit_checked(False)
+            self.duplicate_freeform_button.setVisible(is_freeform_layer or is_modular_layer)
             for btn in (
-                self.duplicate_freeform_button,
                 self.flip_h_freeform_button,
                 self.flip_v_freeform_button,
                 self.forward_freeform_button,
                 self.backward_freeform_button,
             ):
-                btn.setVisible(is_freeform_layer)
-            self.center_freeform_button.setVisible(is_freeform_layer)
+                btn.setVisible(is_freeform_layer and count == 1)
+            self.center_freeform_button.setVisible(is_freeform_layer and count == 1)
+            self.fill_row_selection_button.setVisible(is_modular_layer and count == 1)
+            self.fill_col_selection_button.setVisible(is_modular_layer and count == 1)
+            self.align_items_button.setVisible(
+                (is_freeform_layer or is_modular_layer) and count >= 2
+            )
             self.delete_freeform_button.setVisible(True)
             self.clear_selection_button.setEnabled(True)
         else:

@@ -423,6 +423,9 @@ class AssetPaletteWidget(QWidget):
     design_block_requested = Signal()
     edit_block_requested = Signal(object)  # Block
     delete_block_requested = Signal(object)  # Block
+    use_block_requested = Signal(object)  # Block
+    fill_with_block_requested = Signal(object)  # Block
+    export_block_requested = Signal(object)  # Block
     fpp_pattern_selected = Signal(object)  # FPPPattern
     design_fpp_requested = Signal()
     edit_fpp_requested = Signal(object)  # FPPPattern
@@ -500,6 +503,8 @@ class AssetPaletteWidget(QWidget):
         )
         self.block_filter_combo.addItem("All Blocks", "all")
         self.block_filter_combo.addItem("Custom Blocks", "custom")
+        self.block_filter_combo.addItem("Rectangular Blocks", "rectangular")
+        self.block_filter_combo.addItem("Polygon (Hex / 60°)", "polygon")
         self.block_filter_combo.addItem("Curved Blocks", "curved")
         self.block_filter_combo.addItem("Stars", "stars")
         self.block_filter_combo.addItem("Simple (≤ 6 Patches)", "simple")
@@ -523,6 +528,8 @@ class AssetPaletteWidget(QWidget):
         self.block_list.setIconSize(QSize(44, 44))
         self.block_list.setSpacing(2)
         self.block_list.setUniformItemSizes(True)
+        self.block_list.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+        self.block_list.customContextMenuRequested.connect(self._on_block_context_menu)
         blocks_layout.addLayout(blocks_header_row)
         blocks_layout.addWidget(self.block_search_edit)
         blocks_layout.addLayout(block_controls_row)
@@ -883,6 +890,10 @@ class AssetPaletteWidget(QWidget):
                 continue
             if filt == "custom" and b.is_builtin:
                 continue
+            if filt == "rectangular" and not b.is_rectangular:
+                continue
+            if filt == "polygon" and not b.is_polygon_block:
+                continue
             if filt == "curved" and not (
                 any(k in low for k in curved_keywords)
                 or any(len(p.points) > 8 for p in b.patches)
@@ -913,22 +924,40 @@ class AssetPaletteWidget(QWidget):
         self.block_list.clear()
         selected_block_row = 0
         for idx, block in enumerate(visible):
-            cache_key = (id(block), icon_px)
+            cache_key = (
+                id(block),
+                icon_px,
+                block.grid_cols,
+                block.grid_rows,
+                block.geometry_family,
+            )
             icon = self._block_icon_cache.get(cache_key)
             if icon is None:
                 icon = render_block_icon(block, icon_px)
                 self._block_icon_cache[cache_key] = icon
             item = QListWidgetItem(icon, block.name)
             item.setData(Qt.ItemDataRole.UserRole, block)
-            tip_parts = [f"{block.name} ({len(block.patches)} patches)"]
-            if block.suggested_size_in is not None and block.min_size_in is not None:
+            ratio_note = (
+                f", {block.aspect_label()}"
+                if (block.is_rectangular or block.is_polygon_block)
+                else ""
+            )
+            tip_parts = [f"{block.name} ({len(block.patches)} patches{ratio_note})"]
+            eff_sugg = block.effective_suggested_size_in()
+            eff_min = block.effective_min_size_in()
+
+            def _fmt_sz(pair: tuple[float, float]) -> str:
+                w, h = pair
+                return f'{w:g}"' if abs(w - h) < 1e-4 else f'{w:g}" × {h:g}"'
+
+            if eff_sugg is not None and eff_min is not None:
                 tip_parts.append(
-                    f'Suggested: {block.suggested_size_in:g}" (Min: {block.min_size_in:g}")'
+                    f"Suggested: {_fmt_sz(eff_sugg)} (Min: {_fmt_sz(eff_min)})"
                 )
-            elif block.suggested_size_in is not None:
-                tip_parts.append(f'Suggested: {block.suggested_size_in:g}"')
-            elif block.min_size_in is not None:
-                tip_parts.append(f'Min: {block.min_size_in:g}"')
+            elif eff_sugg is not None:
+                tip_parts.append(f"Suggested: {_fmt_sz(eff_sugg)}")
+            elif eff_min is not None:
+                tip_parts.append(f"Min: {_fmt_sz(eff_min)}")
             item.setToolTip("  •  ".join(tip_parts))
             self.block_list.addItem(item)
             if preserve_block_name is not None and block.name == preserve_block_name:
@@ -937,6 +966,9 @@ class AssetPaletteWidget(QWidget):
             self.block_list.setCurrentRow(selected_block_row)
         self.block_list.blockSignals(False)
         self._update_block_buttons()
+        new_cur = self.selected_block()
+        if new_cur is not None and new_cur.name != preserve_block_name:
+            self.block_selected.emit(new_cur)
 
     def set_fpp_patterns(self, patterns: list[FPPPattern]) -> None:
         prev_name = self.selected_fpp_pattern().name if self.selected_fpp_pattern() else None
@@ -1512,6 +1544,49 @@ class AssetPaletteWidget(QWidget):
         pat = self.selected_fpp_pattern()
         if pat is not None and not pat.is_builtin:
             self.delete_fpp_requested.emit(pat)
+
+    def build_block_context_menu(self, block: Block) -> QMenu:
+        """Build the right-click context menu for a Block item in the Blocks palette."""
+        menu = QMenu(self)
+        menu.setToolTipsVisible(True)
+        use_act = QAction("Place / Select Block", menu)
+        use_act.triggered.connect(lambda: self.use_block_requested.emit(block))
+        menu.addAction(use_act)
+
+        fill_act = QAction("Fill Quilt / Empty Cells with Block", menu)
+        fill_act.triggered.connect(lambda: self.fill_with_block_requested.emit(block))
+        menu.addAction(fill_act)
+
+        menu.addSeparator()
+        edit_label = (
+            "Customize Copy in Block Designer…"
+            if block.is_builtin
+            else "Edit in Block Designer…"
+        )
+        edit_act = QAction(edit_label, menu)
+        edit_act.triggered.connect(lambda: self.edit_block_requested.emit(block))
+        menu.addAction(edit_act)
+
+        export_act = QAction("Export Block (.gracieblock)…", menu)
+        export_act.triggered.connect(lambda: self.export_block_requested.emit(block))
+        menu.addAction(export_act)
+
+        if not block.is_builtin and block.source_library_id is not None:
+            menu.addSeparator()
+            del_act = QAction("Delete Custom Block", menu)
+            del_act.triggered.connect(lambda: self.delete_block_requested.emit(block))
+            menu.addAction(del_act)
+        return menu
+
+    def _on_block_context_menu(self, pos: QPoint) -> None:
+        item = self.block_list.itemAt(pos)
+        if item is not None:
+            self.block_list.setCurrentItem(item)
+        block = self.selected_block()
+        if block is None:
+            return
+        menu = self.build_block_context_menu(block)
+        menu.exec(self.block_list.viewport().mapToGlobal(pos))
 
     def _on_fpp_context_menu(self, pos: QPoint) -> None:
         item = self.fpp_list.itemAt(pos)

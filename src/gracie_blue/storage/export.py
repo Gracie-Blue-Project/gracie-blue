@@ -139,6 +139,7 @@ def _collect_render_groups(
                         flip_h=placement.flip_h,
                         flip_v=placement.flip_v,
                         clip_polygon=clip_poly,
+                        geometry_family=block.geometry_family,
                     )
                     if len(pts) < 3:
                         continue
@@ -164,6 +165,7 @@ def _collect_render_groups(
                         cell_poly,
                         flip_h=fb.flip_h,
                         flip_v=fb.flip_v,
+                        geometry_family=block.geometry_family,
                     )
                     if len(pts) < 3:
                         continue
@@ -212,6 +214,7 @@ def _collect_render_groups(
                         cell_poly,
                         flip_h=fb.flip_h,
                         flip_v=fb.flip_v,
+                        geometry_family=block.geometry_family,
                     )
                     if len(pts) < 3:
                         continue

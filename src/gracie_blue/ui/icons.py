@@ -14,7 +14,7 @@ from PySide6.QtGui import (
     QPolygonF,
 )
 
-from gracie_blue.models import Block, Fabric, FPPPattern
+from gracie_blue.models import Block, Fabric, FPPPattern, block_boundary_polygon
 from gracie_blue.ui.textures import build_fabric_brush, load_swatch_pixmap
 
 DEFAULT_SLOT_COLORS: tuple[str, ...] = (
@@ -86,23 +86,33 @@ def render_block_icon(
     painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
 
     margin = 3.0
-    draw_size = float(size) - (2.0 * margin)
+    avail = float(size) - (2.0 * margin)
+    ratio = max(0.2, min(5.0, block.aspect_ratio))
+    if ratio >= 1.0:
+        draw_w = avail
+        draw_h = avail / ratio
+    else:
+        draw_h = avail
+        draw_w = avail * ratio
+    ox = (float(size) - draw_w) / 2.0
+    oy = (float(size) - draw_h) / 2.0
+
     seam_pen = QPen(QColor("#2F343A"), 1.0)
     seam_pen.setJoinStyle(Qt.PenJoinStyle.MiterJoin)
     painter.setPen(seam_pen)
 
-    upi = max(2.0, draw_size / 12.0)
+    upi = max(2.0, max(draw_w, draw_h) / 12.0)
     for patch in block.patches:
         polygon = QPolygonF(
-            [QPointF(margin + x * draw_size, margin + y * draw_size) for x, y in patch.points]
+            [QPointF(ox + x * draw_w, oy + y * draw_h) for x, y in patch.points]
         )
         fab = slot_fabrics.get(patch.color_slot) if slot_fabrics else None
         if fab is not None:
             brush = build_fabric_brush(
                 fab,
                 units_per_inch=upi,
-                offset_x=margin,
-                offset_y=margin,
+                offset_x=ox,
+                offset_y=oy,
             )
         else:
             brush = QBrush(slot_preview_color(patch.color_slot))
@@ -112,7 +122,16 @@ def render_block_icon(
     border_pen = QPen(QColor("#22262B"), 1.2)
     painter.setPen(border_pen)
     painter.setBrush(Qt.BrushStyle.NoBrush)
-    painter.drawRect(QRectF(margin, margin, draw_size, draw_size))
+    if block.is_polygon_block:
+        bpoly = QPolygonF(
+            [
+                QPointF(ox + x * draw_w, oy + y * draw_h)
+                for x, y in block_boundary_polygon(block.geometry_family)
+            ]
+        )
+        painter.drawPolygon(bpoly)
+    else:
+        painter.drawRect(QRectF(ox, oy, draw_w, draw_h))
 
     painter.end()
     return QIcon(pixmap)
@@ -269,11 +288,22 @@ def render_tool_icon(
         painter.drawLine(QPointF(p0, p0), QPointF(p1, p1))
         painter.drawLine(QPointF(p1, p0), QPointF(p0, p1))
     elif tool_name == "select_cells":
-        m = s * 0.18
-        dash_pen = QPen(accent_color, 1.7, Qt.PenStyle.DashLine)
-        painter.setPen(dash_pen)
-        painter.setBrush(QBrush(QColor(96, 165, 250, 44) if dark_mode else QColor(37, 99, 235, 36)))
-        painter.drawRect(QRectF(m, m, s - 2 * m, s - 2 * m))
+        pointer = QPolygonF(
+            [
+                QPointF(s * 0.24, s * 0.14),
+                QPointF(s * 0.24, s * 0.78),
+                QPointF(s * 0.41, s * 0.62),
+                QPointF(s * 0.54, s * 0.86),
+                QPointF(s * 0.65, s * 0.80),
+                QPointF(s * 0.52, s * 0.56),
+                QPointF(s * 0.76, s * 0.56),
+            ]
+        )
+        ptr_pen = QPen(fg, 1.5)
+        ptr_pen.setJoinStyle(Qt.PenJoinStyle.MiterJoin)
+        painter.setPen(ptr_pen)
+        painter.setBrush(QBrush(fg))
+        painter.drawPolygon(pointer)
     elif tool_name == "design_block":
         m = s * 0.16
         w = s - 2 * m

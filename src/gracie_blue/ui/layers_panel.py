@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from PySide6.QtCore import QRectF, QSize, Qt, Signal
+from PySide6.QtCore import QPoint, QRectF, QSize, Qt, Signal
 from PySide6.QtGui import QAction, QColor, QDropEvent, QIcon, QPainter, QPen, QPixmap
 from PySide6.QtWidgets import (
     QAbstractItemView,
@@ -99,6 +99,8 @@ class LayersPanelWidget(QWidget):
     fpp_layer_added = Signal()
     layer_deleted = Signal(str)  # layer_id
     layer_reordered = Signal(list)  # list[str] in bottom-to-top document order
+    layer_grid_color_requested = Signal(str)  # layer_id
+    layer_convert_to_modular_requested = Signal(str)  # layer_id
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -134,7 +136,11 @@ class LayersPanelWidget(QWidget):
         self.tree.setColumnCount(4)
         self.tree.setHeaderLabels(["Vis", "Lock", "Layer", "Type"])
         self.tree.setAlternatingRowColors(True)
-        self.tree.setToolTip("Drag layers to reorder, or double-click a layer name to rename")
+        self.tree.setToolTip(
+            "Drag layers to reorder, double-click to rename, or right-click for actions"
+        )
+        self.tree.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+        self.tree.customContextMenuRequested.connect(self._on_tree_context_menu)
         header = self.tree.header()
         header.setStretchLastSection(False)
         header.setSectionResizeMode(COL_VISIBLE, QHeaderView.ResizeMode.ResizeToContents)
@@ -402,6 +408,88 @@ class LayersPanelWidget(QWidget):
         # Convert top-to-bottom UI order back to bottom-to-top document order
         bottom_to_top = list(reversed(self.displayed_layer_ids()))
         self.layer_reordered.emit(bottom_to_top)
+
+    def build_layer_context_menu(self, layer_id: str) -> QMenu | None:
+        """Build the right-click context menu for a layer row in the Layers panel."""
+        layer = self._layers_by_id.get(layer_id)
+        if layer is None:
+            return None
+        menu = QMenu(self)
+        menu.setToolTipsVisible(True)
+
+        rename_act = QAction("Rename Layer…", menu)
+        rename_act.triggered.connect(self._on_rename_clicked)
+        menu.addAction(rename_act)
+
+        vis_act = QAction("Hide Layer" if layer.visible else "Show Layer", menu)
+        vis_act.triggered.connect(
+            lambda _c=False, lid=layer.id, nv=(not layer.visible): (
+                self.layer_visibility_changed.emit(lid, nv)
+            )
+        )
+        menu.addAction(vis_act)
+
+        lock_act = QAction("Unlock Layer" if layer.locked else "Lock Layer", menu)
+        lock_act.triggered.connect(
+            lambda _c=False, lid=layer.id, nl=(not layer.locked): self.layer_lock_changed.emit(
+                lid, nl
+            )
+        )
+        menu.addAction(lock_act)
+
+        menu.addSeparator()
+        row_idx = -1
+        for idx in range(self.tree.topLevelItemCount()):
+            it = self.tree.topLevelItem(idx)
+            if it is not None and it.data(COL_NAME, Qt.ItemDataRole.UserRole) == layer_id:
+                row_idx = idx
+                break
+        up_act = QAction("Move Layer Up", menu)
+        up_act.setEnabled(row_idx > 0)
+        up_act.triggered.connect(lambda: self._move_selected(-1))
+        menu.addAction(up_act)
+
+        down_act = QAction("Move Layer Down", menu)
+        down_act.setEnabled(0 <= row_idx < self.tree.topLevelItemCount() - 1)
+        down_act.triggered.connect(lambda: self._move_selected(1))
+        menu.addAction(down_act)
+
+        if isinstance(layer, GridLayer):
+            menu.addSeparator()
+            color_act = QAction("Change Grid Line Color…", menu)
+            color_act.setEnabled(not layer.locked)
+            color_act.triggered.connect(
+                lambda _c=False, lid=layer.id: self.layer_grid_color_requested.emit(lid)
+            )
+            menu.addAction(color_act)
+            if layer.grid_spec.grid_type != "modular":
+                conv_act = QAction("Convert Square Grid to Modular Layout", menu)
+                conv_act.setEnabled(not layer.locked)
+                conv_act.triggered.connect(
+                    lambda _c=False, lid=layer.id: self.layer_convert_to_modular_requested.emit(lid)
+                )
+                menu.addAction(conv_act)
+
+        menu.addSeparator()
+        del_act = QAction("Delete Layer", menu)
+        del_act.setEnabled(self.tree.topLevelItemCount() > 1)
+        del_act.triggered.connect(
+            lambda _c=False, lid=layer.id: self.layer_deleted.emit(lid)
+        )
+        menu.addAction(del_act)
+        return menu
+
+    def _on_tree_context_menu(self, pos: QPoint) -> None:
+        item = self.tree.itemAt(pos)
+        if item is None:
+            return
+        self.tree.setCurrentItem(item)
+        layer_id = item.data(COL_NAME, Qt.ItemDataRole.UserRole)
+        if not layer_id:
+            return
+        menu = self.build_layer_context_menu(str(layer_id))
+        if menu is not None:
+            menu.exec(self.tree.viewport().mapToGlobal(pos))
 
     def _sync_controls_for_selection(self) -> None:
         layer_id = self.selected_layer_id()

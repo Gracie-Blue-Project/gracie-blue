@@ -10,6 +10,7 @@ from PySide6.QtWidgets import (
     QComboBox,
     QDialog,
     QDialogButtonBox,
+    QDoubleSpinBox,
     QFileDialog,
     QFormLayout,
     QGridLayout,
@@ -203,10 +204,18 @@ class StartScreenDialog(QDialog):
         left_header.setStyleSheet("font-weight: 600; font-size: 13px;")
 
         grid_row = QHBoxLayout()
-        grid_row.addWidget(QLabel("Grid Type:"))
+        grid_row.addWidget(QLabel("Layout Mode:"))
         self.grid_type_combo = QComboBox()
+        self.grid_type_combo.addItem("Modular / Multi-Size Blocks (Recommended)", "modular")
         for label, gtype in GRID_TYPE_LABELS:
-            self.grid_type_combo.addItem(label, gtype)
+            if gtype == "modular":
+                continue
+            display = "Square Grid (Classic Sashing)" if gtype == "square" else label
+            self.grid_type_combo.addItem(display, gtype)
+        self.grid_type_combo.setToolTip(
+            "Modular lets you mix squares & rectangles of any size with seam-to-seam snapping "
+            "and 1-click Fill Quilt / Row / Column. Classic Square Grid adds live sashing."
+        )
         grid_row.addWidget(self.grid_type_combo, 1)
 
         preset_grid = QGridLayout()
@@ -502,3 +511,87 @@ class ScrappyRandomizeDialog(QDialog):
             return None
         data = self.bg_fabric_combo.currentData()
         return data if isinstance(data, Fabric) else None
+
+
+class ModularFillDialog(QDialog):
+    """Compact options dialog for Smart Modular Quilt / Row / Column fills."""
+
+    def __init__(
+        self,
+        *,
+        block_name: str,
+        width_in: float,
+        height_in: float,
+        parent: QWidget | None = None,
+    ) -> None:
+        super().__init__(parent)
+        self.setWindowTitle("Smart Modular Fill")
+        self.setMinimumWidth(380)
+
+        root = QVBoxLayout(self)
+        root.setSpacing(10)
+
+        summary = QLabel(f'Fill with <b>{block_name}</b> ({width_in:g}" × {height_in:g}")')
+        summary.setWordWrap(True)
+        root.addWidget(summary)
+
+        form = QFormLayout()
+        self.mode_combo = QComboBox()
+        self.mode_combo.addItem("Whole Quilt", "quilt")
+        self.mode_combo.addItem("Horizontal Row Run", "row")
+        self.mode_combo.addItem("Vertical Column Run", "column")
+        self.mode_combo.currentIndexChanged.connect(self._sync_mode)
+
+        self.gutter_spin = QDoubleSpinBox()
+        self.gutter_spin.setRange(0.0, 6.0)
+        self.gutter_spin.setDecimals(2)
+        self.gutter_spin.setSingleStep(0.5)
+        self.gutter_spin.setSuffix('"')
+        self.gutter_spin.setValue(0.0)
+        self.gutter_spin.setToolTip(
+            "Optional sashing gap between filled blocks (0\" = flush seam-to-seam)"
+        )
+
+        self.brick_check = QCheckBox("Brick / Half-Drop Offset (odd rows shifted 50%)")
+        self.alt_rotate_check = QCheckBox("Alternating Rotation (90° squares / 180° rectangles)")
+        self.skip_occupied_check = QCheckBox("Skip Existing Blocks (keep placed focal blocks)")
+        self.skip_occupied_check.setChecked(True)
+
+        form.addRow("Fill Region:", self.mode_combo)
+        form.addRow("Gutter / Sashing:", self.gutter_spin)
+        form.addRow("", self.brick_check)
+        form.addRow("", self.alt_rotate_check)
+        form.addRow("", self.skip_occupied_check)
+        root.addLayout(form)
+
+        buttons = QDialogButtonBox(
+            QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
+        )
+        ok_btn = buttons.button(QDialogButtonBox.StandardButton.Ok)
+        if ok_btn is not None:
+            ok_btn.setText("Fill")
+        buttons.accepted.connect(self.accept)
+        buttons.rejected.connect(self.reject)
+        root.addWidget(buttons)
+        self._sync_mode()
+
+    def _sync_mode(self) -> None:
+        is_quilt = str(self.mode_combo.currentData() or "quilt") == "quilt"
+        self.brick_check.setEnabled(is_quilt)
+        if not is_quilt:
+            self.brick_check.setChecked(False)
+
+    def fill_mode(self) -> str:
+        return str(self.mode_combo.currentData() or "quilt")
+
+    def gutter_in(self) -> float:
+        return float(self.gutter_spin.value())
+
+    def brick_offset(self) -> bool:
+        return self.brick_check.isChecked()
+
+    def alternating_rotate(self) -> bool:
+        return self.alt_rotate_check.isChecked()
+
+    def skip_occupied(self) -> bool:
+        return self.skip_occupied_check.isChecked()

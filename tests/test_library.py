@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 
 from gracie_blue.geometry import polygon_signed_area
-from gracie_blue.models import Block, Fabric, Patch, QuiltDocument
+from gracie_blue.models import Block, Fabric, Patch, QuiltDocument, block_boundary_polygon
 from gracie_blue.storage import LibraryRepository
 
 
@@ -29,7 +29,7 @@ def test_library_seeds_starter_fabrics_and_blocks_idempotently(tmp_path: Path) -
         }.issubset(fabric_names)
 
         block_by_name = {b.name: b for b in blocks}
-        assert len(blocks) == 16
+        assert len(blocks) == 22
         assert {
             "Solid Square",
             "Half-Square Triangle",
@@ -47,6 +47,12 @@ def test_library_seeds_starter_fabrics_and_blocks_idempotently(tmp_path: Path) -
             "Snowball",
             "Log Cabin",
             "Drunkard's Path",
+            "Flying Geese (2:1)",
+            "Brick Tile (2:1)",
+            "Tall House (3:4)",
+            "Hexagon Star (Hex)",
+            "Kaleidoscope Wedge (60° Tri)",
+            "Tumbling Star (60° Dia)",
         } == set(block_by_name)
         assert len(block_by_name["Solid Square"].patches) == 1
         assert len(block_by_name["Half-Square Triangle"].patches) == 2
@@ -54,7 +60,7 @@ def test_library_seeds_starter_fabrics_and_blocks_idempotently(tmp_path: Path) -
         assert len(block_by_name["Nine-Patch"].patches) == 9
         assert all(b.is_builtin for b in blocks)
 
-        # Verify normalized coordinates stay within [0.0, 1.0] and every block has exact area 1.0
+        # Verify normalized coordinates stay within [0.0, 1.0] and match exact boundary area
         for block in blocks:
             total_area = 0.0
             for patch in block.patches:
@@ -64,7 +70,8 @@ def test_library_seeds_starter_fabrics_and_blocks_idempotently(tmp_path: Path) -
                 area = abs(polygon_signed_area(patch.points))
                 assert area > 1e-6
                 total_area += area
-            assert total_area == pytest.approx(1.0, abs=1e-4)
+            expected_area = abs(polygon_signed_area(block_boundary_polygon(block.geometry_family)))
+            assert total_area == pytest.approx(expected_area, abs=1e-4)
 
         # Calling seed_defaults again does not duplicate rows
         repo.seed_defaults()
@@ -222,4 +229,4 @@ def test_seed_defaults_prunes_retired_and_refreshes_builtins_without_touching_cu
         assert kept_custom is not None
         assert kept_custom.source_library_id == custom.source_library_id
         assert kept_custom.is_builtin is False
-        assert len(repo.list_blocks()) == 17  # 16 curated built-ins + 1 custom block
+        assert len(repo.list_blocks()) == 23  # 22 curated built-ins + 1 custom block

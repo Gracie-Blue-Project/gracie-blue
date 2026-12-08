@@ -42,6 +42,8 @@ CREATE TABLE IF NOT EXISTS blocks (
     is_builtin          INTEGER NOT NULL DEFAULT 0,
     suggested_size_in   REAL,
     min_size_in         REAL,
+    suggested_height_in REAL,
+    min_height_in       REAL,
     created_at          TEXT NOT NULL DEFAULT (datetime('now'))
 );
 
@@ -126,7 +128,12 @@ class LibraryRepository:
             for row in self._conn.execute("PRAGMA table_info(blocks)").fetchall()
         }
         with self._conn:
-            for col in ("suggested_size_in", "min_size_in"):
+            for col in (
+                "suggested_size_in",
+                "min_size_in",
+                "suggested_height_in",
+                "min_height_in",
+            ):
                 if col not in existing:
                     self._conn.execute(f"ALTER TABLE blocks ADD COLUMN {col} REAL;")
 
@@ -410,6 +417,8 @@ class LibraryRepository:
                 or current.grid_rows != block.grid_rows
                 or current.suggested_size_in != block.suggested_size_in
                 or current.min_size_in != block.min_size_in
+                or current.suggested_height_in != block.suggested_height_in
+                or current.min_height_in != block.min_height_in
                 or current.patches != block.patches
             ):
                 refreshed = Block(
@@ -421,6 +430,8 @@ class LibraryRepository:
                     is_builtin=True,
                     suggested_size_in=block.suggested_size_in,
                     min_size_in=block.min_size_in,
+                    suggested_height_in=block.suggested_height_in,
+                    min_height_in=block.min_height_in,
                     patches=block.patches,
                 )
                 self.update_block(refreshed)
@@ -786,6 +797,8 @@ class LibraryRepository:
         keys = row.keys()
         sugg = row["suggested_size_in"] if "suggested_size_in" in keys else None
         min_s = row["min_size_in"] if "min_size_in" in keys else None
+        sugg_h = row["suggested_height_in"] if "suggested_height_in" in keys else None
+        min_h = row["min_height_in"] if "min_height_in" in keys else None
         return Block(
             source_library_id=block_id,
             name=row["name"],
@@ -796,6 +809,8 @@ class LibraryRepository:
             created_at=row["created_at"],
             suggested_size_in=float(sugg) if sugg is not None else None,
             min_size_in=float(min_s) if min_s is not None else None,
+            suggested_height_in=float(sugg_h) if sugg_h is not None else None,
+            min_height_in=float(min_h) if min_h is not None else None,
             patches=self._load_patches_for_block(block_id),
         )
 
@@ -805,9 +820,9 @@ class LibraryRepository:
                 """
                 INSERT INTO blocks (
                     name, geometry_family, grid_cols, grid_rows, is_builtin,
-                    suggested_size_in, min_size_in
+                    suggested_size_in, min_size_in, suggested_height_in, min_height_in
                 )
-                VALUES (?, ?, ?, ?, ?, ?, ?)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     block.name,
@@ -817,6 +832,8 @@ class LibraryRepository:
                     1 if block.is_builtin else 0,
                     block.suggested_size_in,
                     block.min_size_in,
+                    block.suggested_height_in,
+                    block.min_height_in,
                 ),
             )
             block_id = cursor.lastrowid
@@ -876,7 +893,8 @@ class LibraryRepository:
                 """
                 UPDATE blocks
                 SET name = ?, geometry_family = ?, grid_cols = ?, grid_rows = ?, is_builtin = ?,
-                    suggested_size_in = ?, min_size_in = ?
+                    suggested_size_in = ?, min_size_in = ?,
+                    suggested_height_in = ?, min_height_in = ?
                 WHERE id = ?
                 """,
                 (
@@ -887,6 +905,8 @@ class LibraryRepository:
                     1 if block.is_builtin else 0,
                     block.suggested_size_in,
                     block.min_size_in,
+                    block.suggested_height_in,
+                    block.min_height_in,
                     block.source_library_id,
                 ),
             )

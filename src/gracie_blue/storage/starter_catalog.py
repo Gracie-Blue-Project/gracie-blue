@@ -487,7 +487,198 @@ def _build_all_starter_blocks_cached() -> tuple[Block, ...]:
         )
     )
 
-    # Assign ruler-friendly suggested & minimum sewable sizes for all 16 built-in blocks
+    # 17. Flying Geese (2:1) — classic rectangular 2:1 flying goose unit
+    blocks.append(
+        Block(
+            name="Flying Geese (2:1)",
+            geometry_family="square",
+            grid_cols=2,
+            grid_rows=1,
+            is_builtin=True,
+            suggested_size_in=8.0,
+            suggested_height_in=4.0,
+            min_size_in=4.0,
+            min_height_in=2.0,
+            patches=[
+                Patch(patch_index=0, points=[(0.0, 0.0), (0.5, 0.0), (0.0, 1.0)], color_slot=2),
+                Patch(patch_index=1, points=[(0.5, 0.0), (1.0, 1.0), (0.0, 1.0)], color_slot=1),
+                Patch(patch_index=2, points=[(0.5, 0.0), (1.0, 0.0), (1.0, 1.0)], color_slot=2),
+            ],
+        )
+    )
+
+    # 18. Brick Tile (2:1) — clean solid 2:1 rectangle for subway/brick & strip layouts
+    blocks.append(
+        Block(
+            name="Brick Tile (2:1)",
+            geometry_family="square",
+            grid_cols=2,
+            grid_rows=1,
+            is_builtin=True,
+            suggested_size_in=8.0,
+            suggested_height_in=4.0,
+            min_size_in=4.0,
+            min_height_in=2.0,
+            patches=[
+                Patch(
+                    patch_index=0,
+                    points=[(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0)],
+                    color_slot=1,
+                ),
+            ],
+        )
+    )
+
+    # 19. Tall House (3:4) — traditional vertical house block with 45° gable roof & centered door
+    t1 = 1.0 / 3.0
+    t2 = 2.0 / 3.0
+    blocks.append(
+        Block(
+            name="Tall House (3:4)",
+            geometry_family="square",
+            grid_cols=3,
+            grid_rows=4,
+            is_builtin=True,
+            suggested_size_in=9.0,
+            suggested_height_in=12.0,
+            min_size_in=6.0,
+            min_height_in=8.0,
+            patches=[
+                Patch(patch_index=0, points=[(0.0, 0.0), (0.5, 0.0), (0.0, 0.375)], color_slot=2),
+                Patch(patch_index=1, points=[(0.5, 0.0), (1.0, 0.375), (0.0, 0.375)], color_slot=3),
+                Patch(patch_index=2, points=[(0.5, 0.0), (1.0, 0.0), (1.0, 0.375)], color_slot=2),
+                Patch(
+                    patch_index=3,
+                    points=[(0.0, 0.375), (1.0, 0.375), (1.0, 0.5), (0.0, 0.5)],
+                    color_slot=1,
+                ),
+                Patch(
+                    patch_index=4,
+                    points=[(0.0, 0.5), (t1, 0.5), (t1, 1.0), (0.0, 1.0)],
+                    color_slot=1,
+                ),
+                Patch(
+                    patch_index=5,
+                    points=[(t1, 0.5), (t2, 0.5), (t2, 1.0), (t1, 1.0)],
+                    color_slot=3,
+                ),
+                Patch(
+                    patch_index=6,
+                    points=[(t2, 0.5), (1.0, 0.5), (1.0, 1.0), (t2, 1.0)],
+                    color_slot=1,
+                ),
+            ],
+        )
+    )
+
+    # 20. Hexagon Star (Hex) — classic 6-pointed star inside a pointy-top hexagon (12 patches)
+    hex_v = [
+        (0.5, 0.0),
+        (1.0, 0.25),
+        (1.0, 0.75),
+        (0.5, 1.0),
+        (0.0, 0.75),
+        (0.0, 0.25),
+    ]
+    hex_c = (0.5, 0.5)
+    hex_notches = [
+        (
+            0.5 * (hex_c[0] + 0.5 * (hex_v[i][0] + hex_v[(i + 1) % 6][0])),
+            0.5 * (hex_c[1] + 0.5 * (hex_v[i][1] + hex_v[(i + 1) % 6][1])),
+        )
+        for i in range(6)
+    ]
+    hex_star_patches: list[Patch] = []
+    for i in range(6):
+        hex_star_patches.append(
+            Patch(
+                patch_index=i,
+                points=[hex_c, hex_notches[(i - 1) % 6], hex_v[i], hex_notches[i]],
+                color_slot=1 if i % 2 == 0 else 3,
+            )
+        )
+    for i in range(6):
+        hex_star_patches.append(
+            Patch(
+                patch_index=6 + i,
+                points=[hex_v[i], hex_v[(i + 1) % 6], hex_notches[i]],
+                color_slot=2,
+            )
+        )
+    blocks.append(
+        Block(
+            name="Hexagon Star (Hex)",
+            geometry_family="hex",
+            grid_cols=2,
+            grid_rows=2,
+            is_builtin=True,
+            suggested_size_in=8.0,
+            suggested_height_in=9.25,
+            min_size_in=4.0,
+            min_height_in=4.5,
+            patches=hex_star_patches,
+        )
+    )
+
+    # 21. Kaleidoscope Wedge (60° Tri) — 4 equilateral sub-triangles (forms 6-point kaleidoscopes)
+    blocks.append(
+        Block(
+            name="Kaleidoscope Wedge (60° Tri)",
+            geometry_family="triangle",
+            grid_cols=2,
+            grid_rows=2,
+            is_builtin=True,
+            suggested_size_in=8.0,
+            suggested_height_in=7.0,
+            min_size_in=4.0,
+            min_height_in=3.5,
+            patches=[
+                Patch(patch_index=0, points=[(0.5, 0.0), (0.75, 0.5), (0.25, 0.5)], color_slot=1),
+                Patch(patch_index=1, points=[(0.25, 0.5), (0.75, 0.5), (0.5, 1.0)], color_slot=3),
+                Patch(patch_index=2, points=[(0.25, 0.5), (0.5, 1.0), (0.0, 1.0)], color_slot=2),
+                Patch(patch_index=3, points=[(0.75, 0.5), (1.0, 1.0), (0.5, 1.0)], color_slot=2),
+            ],
+        )
+    )
+
+    # 22. Tumbling Star (60° Dia) — 2x2 pieced Lone Star / nested 60° diamond
+    blocks.append(
+        Block(
+            name="Tumbling Star (60° Dia)",
+            geometry_family="diamond",
+            grid_cols=2,
+            grid_rows=2,
+            is_builtin=True,
+            suggested_size_in=6.0,
+            suggested_height_in=10.5,
+            min_size_in=3.0,
+            min_height_in=5.25,
+            patches=[
+                Patch(
+                    patch_index=0,
+                    points=[(0.5, 0.0), (0.75, 0.25), (0.5, 0.5), (0.25, 0.25)],
+                    color_slot=1,
+                ),
+                Patch(
+                    patch_index=1,
+                    points=[(0.75, 0.25), (1.0, 0.5), (0.75, 0.75), (0.5, 0.5)],
+                    color_slot=3,
+                ),
+                Patch(
+                    patch_index=2,
+                    points=[(0.5, 0.5), (0.75, 0.75), (0.5, 1.0), (0.25, 0.75)],
+                    color_slot=1,
+                ),
+                Patch(
+                    patch_index=3,
+                    points=[(0.25, 0.25), (0.5, 0.5), (0.25, 0.75), (0.0, 0.5)],
+                    color_slot=2,
+                ),
+            ],
+        )
+    )
+
+    # Assign ruler-friendly suggested & minimum sewable sizes for all 16 built-in square blocks
     starter_sizes: dict[str, tuple[float, float]] = {
         "Solid Square": (2.0, 6.0),
         "Half-Square Triangle": (2.0, 6.0),

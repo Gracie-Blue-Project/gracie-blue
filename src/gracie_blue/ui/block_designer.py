@@ -41,6 +41,7 @@ from PySide6.QtWidgets import (
     QPushButton,
     QScrollArea,
     QSlider,
+    QSpinBox,
     QVBoxLayout,
     QWidget,
 )
@@ -53,10 +54,22 @@ from gracie_blue.geometry import (
     apply_symmetry_to_curve,
     apply_symmetry_to_point,
     apply_symmetry_to_segment,
+    polygon_grid_lines,
     polygon_interior_point,
+    polygon_snap_points,
 )
 from gracie_blue.geometry.block_builder import _DesignerSnapshot
-from gracie_blue.models import Block, Fabric, Point, is_sketch_fabric, make_sketch_fabric
+from gracie_blue.models import (
+    BLOCK_GEOMETRY_ASPECT_RATIOS,
+    BLOCK_GEOMETRY_FAMILIES,
+    BLOCK_GEOMETRY_LABELS,
+    Block,
+    Fabric,
+    Point,
+    block_boundary_polygon,
+    is_sketch_fabric,
+    make_sketch_fabric,
+)
 from gracie_blue.storage import import_block_from_svg
 from gracie_blue.ui.dialogs import IMAGE_FILE_FILTER
 from gracie_blue.ui.fabric_color_picker import FabricColorPickerDialog, MatchClosestFabricsDialog
@@ -139,6 +152,7 @@ class BlockRepeatPreview(QWidget):
         self._slot_fabrics: dict[int, Fabric] = slot_fabrics if slot_fabrics is not None else {}
         self._repeat_count: int = 2
         self._alternating_rotate: bool = False
+        self._brick_offset: bool = False
         self._dark_mode: bool = dark_mode
         self.setFixedSize(216, 216)
 
@@ -154,6 +168,10 @@ class BlockRepeatPreview(QWidget):
     def alternating_rotate(self) -> bool:
         return self._alternating_rotate
 
+    @property
+    def brick_offset(self) -> bool:
+        return self._brick_offset
+
     def set_dark_mode(self, dark_mode: bool) -> None:
         self._dark_mode = bool(dark_mode)
         self.update()
@@ -164,6 +182,10 @@ class BlockRepeatPreview(QWidget):
 
     def set_alternating_rotate(self, enabled: bool) -> None:
         self._alternating_rotate = bool(enabled)
+        self.update()
+
+    def set_brick_offset(self, enabled: bool) -> None:
+        self._brick_offset = bool(enabled)
         self.update()
 
     @staticmethod
@@ -186,39 +208,166 @@ class BlockRepeatPreview(QWidget):
 
         margin = 6.0
         n = self._repeat_count
-        tile_size = (min(self.width(), self.height()) - 2.0 * margin) / float(n)
+        avail_w = float(self.width()) - 2.0 * margin
+        avail_h = float(self.height()) - 2.0 * margin
+        fam = self._state.geometry_family
+
         seam_pen = QPen(QColor("#24272B"), 0.7)
         painter.setPen(seam_pen)
 
+        def _brush_for(slot: int, ox: float, oy: float, scale_ref: float) -> QBrush:
+            slot_fab = self._slot_fabrics.get(slot)
+            if slot_fab is not None:
+                return build_fabric_brush(
+                    slot_fab,
+                    units_per_inch=max(4.0, scale_ref / 12.0),
+                    offset_x=ox,
+                    offset_y=oy,
+                )
+            return QBrush(slot_preview_color(slot))
+
+        if fam in BLOCK_GEOMETRY_ASPECT_RATIOS:
+            ratio = BLOCK_GEOMETRY_ASPECT_RATIOS[fam]
+            outer_rect = QRectF(margin, margin, avail_w, avail_h)
+            painter.save()
+            painter.setClipRect(outer_rect)
+            if fam == "hex":
+                # Pointy-top honeycomb tessellation: dx = tile_w, dy = 0.75 * tile_h
+                tile_w = avail_w / (n + 0.5)
+                tile_h = tile_w / ratio
+                if tile_h * (0.25 + 0.75 * n) > avail_h:
+                    tile_h = avail_h / (0.25 + 0.75 * n)
+                    tile_w = tile_h * ratio
+                total_w = tile_w * (n + 0.5)
+                total_h = tile_h * (0.25 + 0.75 * n)
+                sx = (float(self.width()) - total_w) / 2.0
+                sy = (float(self.height()) - total_h) / 2.0
+                for r in range(n):
+                    shift = tile_w * 0.5 if (r % 2 == 1) else 0.0
+                    for c in range(n):
+                        ox = sx + c * tile_w + shift
+                        oy = sy + r * (tile_h * 0.75)
+                        for patch in self._state.patches:
+                            poly = QPolygonF(
+                                [QPointF(ox + x * tile_w, oy + y * tile_h) for x, y in patch.points]
+                            )
+                            painter.setBrush(_brush_for(patch.color_slot, ox, oy, tile_h))
+                            painter.drawPolygon(poly)
+            elif fam == "triangle":
+                # Alternating upright & inverted 60° equilateral triangle rows
+                cols_tri = n * 2 + 1
+                tile_w = avail_w / (n + 0.5)
+                tile_h = tile_w / ratio
+                if tile_h * n > avail_h:
+                    tile_h = avail_h / n
+                    tile_w = tile_h * ratio
+                total_w = tile_w * (n + 0.5)
+                total_h = tile_h * n
+                sx = (float(self.width()) - total_w) / 2.0
+                sy = (float(self.height()) - total_h) / 2.0
+                for r in range(n):
+                    for c in range(cols_tri):
+                        ox = sx + c * (tile_w * 0.5)
+                        oy = sy + r * tile_h
+                        inverted = (r + c) % 2 == 1
+                        for patch in self._state.patches:
+                            pts = (
+                                [(1.0 - x, 1.0 - y) for x, y in patch.points]
+                                if inverted
+                                else patch.points
+                            )
+                            poly = QPolygonF(
+                                [QPointF(ox + x * tile_w, oy + y * tile_h) for x, y in pts]
+                            )
+                            painter.setBrush(_brush_for(patch.color_slot, ox, oy, tile_w))
+                            painter.drawPolygon(poly)
+            else:
+                # 60° Diamond tessellation: dx = tile_w, dy = 0.5 * tile_h
+                rows_dia = n * 2 - 1
+                tile_w = avail_w / (n + 0.5)
+                tile_h = tile_w / ratio
+                if tile_h * (0.5 + 0.5 * rows_dia) > avail_h:
+                    tile_h = avail_h / (0.5 + 0.5 * rows_dia)
+                    tile_w = tile_h * ratio
+                total_w = tile_w * (n + 0.5)
+                total_h = tile_h * (0.5 + 0.5 * rows_dia)
+                sx = (float(self.width()) - total_w) / 2.0
+                sy = (float(self.height()) - total_h) / 2.0
+                for r in range(rows_dia):
+                    shift = tile_w * 0.5 if (r % 2 == 1) else 0.0
+                    for c in range(n):
+                        ox = sx + c * tile_w + shift
+                        oy = sy + r * (tile_h * 0.5)
+                        for patch in self._state.patches:
+                            poly = QPolygonF(
+                                [QPointF(ox + x * tile_w, oy + y * tile_h) for x, y in patch.points]
+                            )
+                            painter.setBrush(_brush_for(patch.color_slot, ox, oy, tile_h))
+                            painter.drawPolygon(poly)
+            painter.restore()
+            outer_pen = QPen(QColor(p.border_strong), 1.2)
+            painter.setPen(outer_pen)
+            painter.setBrush(Qt.BrushStyle.NoBrush)
+            painter.drawRect(outer_rect)
+            painter.end()
+            return
+
+        cols = max(1, self._state.grid_cols)
+        rows = max(1, self._state.grid_rows)
+        ratio = float(cols) / float(rows)
+
+        if ratio >= 1.0:
+            total_w = avail_w
+            total_h = avail_w / ratio
+            if total_h > avail_h:
+                total_h = avail_h
+                total_w = avail_h * ratio
+        else:
+            total_h = avail_h
+            total_w = avail_h * ratio
+            if total_w > avail_w:
+                total_w = avail_w
+                total_h = avail_w / ratio
+
+        tile_w = total_w / float(n)
+        tile_h = total_h / float(n)
+        start_x = (float(self.width()) - total_w) / 2.0
+        start_y = (float(self.height()) - total_h) / 2.0
+        outer_rect = QRectF(start_x, start_y, total_w, total_h)
+
+        painter.save()
+        painter.setClipRect(outer_rect)
+        is_rect = cols != rows
         for tile_row in range(n):
-            for tile_col in range(n):
-                ox = margin + tile_col * tile_size
-                oy = margin + tile_row * tile_size
-                turns = (tile_row + tile_col) % 4 if self._alternating_rotate else 0
+            shift_x = (tile_w * 0.5) if (self._brick_offset and tile_row % 2 == 1) else 0.0
+            col_start = -1 if shift_x > 0.0 else 0
+            for tile_col in range(col_start, n):
+                ox = start_x + tile_col * tile_w + shift_x
+                oy = start_y + tile_row * tile_h
+                if self._alternating_rotate:
+                    if is_rect:
+                        turns = ((tile_row + tile_col) % 2) * 2
+                    else:
+                        turns = (tile_row + tile_col) % 4
+                else:
+                    turns = 0
                 for patch in self._state.patches:
                     pts = [
                         self._rotate_norm(pt, turns) if turns else pt for pt in patch.points
                     ]
                     poly = QPolygonF(
-                        [QPointF(ox + x * tile_size, oy + y * tile_size) for x, y in pts]
+                        [QPointF(ox + x * tile_w, oy + y * tile_h) for x, y in pts]
                     )
-                    slot_fab = self._slot_fabrics.get(patch.color_slot)
-                    if slot_fab is not None:
-                        brush = build_fabric_brush(
-                            slot_fab,
-                            units_per_inch=max(4.0, tile_size / 12.0),
-                            offset_x=ox,
-                            offset_y=oy,
-                        )
-                    else:
-                        brush = QBrush(slot_preview_color(patch.color_slot))
-                    painter.setBrush(brush)
+                    painter.setBrush(
+                        _brush_for(patch.color_slot, ox, oy, max(tile_w, tile_h))
+                    )
                     painter.drawPolygon(poly)
+        painter.restore()
 
         outer_pen = QPen(QColor(p.border_strong), 1.2)
         painter.setPen(outer_pen)
         painter.setBrush(Qt.BrushStyle.NoBrush)
-        painter.drawRect(QRectF(margin, margin, tile_size * n, tile_size * n))
+        painter.drawRect(outer_rect)
         painter.end()
 
 
@@ -328,20 +477,52 @@ class BlockEditorCanvas(QGraphicsView):
         )
         self.zoom_changed.emit(self._zoom_factor)
 
-    @staticmethod
-    def _norm_to_scene(pt: Point) -> QPointF:
-        return QPointF(pt[0] * BLOCK_CANVAS_SIZE, pt[1] * BLOCK_CANVAS_SIZE)
+    @property
+    def canvas_width(self) -> float:
+        fam = self._state.geometry_family
+        if fam in BLOCK_GEOMETRY_ASPECT_RATIOS:
+            r = BLOCK_GEOMETRY_ASPECT_RATIOS[fam]
+            return BLOCK_CANVAS_SIZE if r >= 1.0 else BLOCK_CANVAS_SIZE * r
+        cols = max(1, self._state.grid_cols)
+        rows = max(1, self._state.grid_rows)
+        return BLOCK_CANVAS_SIZE if cols >= rows else BLOCK_CANVAS_SIZE * (cols / float(rows))
 
-    @staticmethod
-    def _scene_to_norm(pos: QPointF) -> Point:
+    @property
+    def canvas_height(self) -> float:
+        fam = self._state.geometry_family
+        if fam in BLOCK_GEOMETRY_ASPECT_RATIOS:
+            r = BLOCK_GEOMETRY_ASPECT_RATIOS[fam]
+            return BLOCK_CANVAS_SIZE if r <= 1.0 else BLOCK_CANVAS_SIZE / r
+        cols = max(1, self._state.grid_cols)
+        rows = max(1, self._state.grid_rows)
+        return BLOCK_CANVAS_SIZE if rows >= cols else BLOCK_CANVAS_SIZE * (rows / float(cols))
+
+    def _norm_to_scene(self, pt: Point) -> QPointF:
+        return QPointF(pt[0] * self.canvas_width, pt[1] * self.canvas_height)
+
+    def _scene_to_norm(self, pos: QPointF) -> Point:
+        cw = max(1.0, self.canvas_width)
+        ch = max(1.0, self.canvas_height)
         return (
-            max(0.0, min(1.0, pos.x() / BLOCK_CANVAS_SIZE)),
-            max(0.0, min(1.0, pos.y() / BLOCK_CANVAS_SIZE)),
+            max(0.0, min(1.0, pos.x() / cw)),
+            max(0.0, min(1.0, pos.y() / ch)),
         )
 
     def snap_point(self, pt: Point) -> Point:
         if self.freehand_mode:
             return (max(0.0, min(1.0, pt[0])), max(0.0, min(1.0, pt[1])))
+        fam = self._state.geometry_family
+        if fam in BLOCK_GEOMETRY_ASPECT_RATIOS:
+            pts = polygon_snap_points(
+                fam, self._state.grid_cols, half_step=self.half_step_snap
+            )
+            if pts:
+                cw = self.canvas_width
+                ch = self.canvas_height
+                return min(
+                    pts,
+                    key=lambda p: ((p[0] - pt[0]) * cw) ** 2 + ((p[1] - pt[1]) * ch) ** 2,
+                )
         mult = 2 if self.half_step_snap else 1
         sx = self._state.grid_cols * mult
         sy = self._state.grid_rows * mult
@@ -397,8 +578,17 @@ class BlockEditorCanvas(QGraphicsView):
         self._preview_items.clear()
         self._snap_marker = None
 
-        # Unit square backing
-        backing = QGraphicsRectItem(QRectF(0.0, 0.0, BLOCK_CANVAS_SIZE, BLOCK_CANVAS_SIZE))
+        cw = self.canvas_width
+        ch = self.canvas_height
+        self._scene.setSceneRect(QRectF(-28.0, -28.0, cw + 56.0, ch + 56.0))
+
+        # True-aspect block backing (exact polygon silhouette for hex/triangle/diamond)
+        fam = self._state.geometry_family
+        if fam in BLOCK_GEOMETRY_ASPECT_RATIOS:
+            bpoly = QPolygonF([self._norm_to_scene(pt) for pt in block_boundary_polygon(fam)])
+            backing: QGraphicsPolygonItem | QGraphicsRectItem = QGraphicsPolygonItem(bpoly)
+        else:
+            backing = QGraphicsRectItem(QRectF(0.0, 0.0, cw, ch))
         backing.setBrush(QBrush(QColor("#FFFFFF")))
         backing.setPen(QPen(QColor("#1F2937"), 1.6))
         backing.setZValue(-10.0)
@@ -411,13 +601,13 @@ class BlockEditorCanvas(QGraphicsView):
             from PySide6.QtGui import QTransform
 
             scale = min(
-                BLOCK_CANVAS_SIZE / float(ref_pixmap.width()),
-                BLOCK_CANVAS_SIZE / float(ref_pixmap.height()),
+                cw / float(ref_pixmap.width()),
+                ch / float(ref_pixmap.height()),
             )
             dw = ref_pixmap.width() * scale
             dh = ref_pixmap.height() * scale
-            ox = (BLOCK_CANVAS_SIZE - dw) / 2.0
-            oy = (BLOCK_CANVAS_SIZE - dh) / 2.0
+            ox = (cw - dw) / 2.0
+            oy = (ch - dh) / 2.0
             ref_item = QGraphicsPixmapItem(ref_pixmap)
             ref_item.setTransform(QTransform().translate(ox, oy).scale(scale, scale))
             ref_item.setOpacity(self.reference_opacity)
@@ -436,7 +626,7 @@ class BlockEditorCanvas(QGraphicsView):
                 item.setBrush(
                     build_fabric_brush(
                         slot_fab,
-                        units_per_inch=BLOCK_CANVAS_SIZE / 12.0,
+                        units_per_inch=max(cw, ch) / 12.0,
                     )
                 )
                 if has_ref:
@@ -467,32 +657,58 @@ class BlockEditorCanvas(QGraphicsView):
         # Subtle symmetry axis guides so mirroring/rotation is immediately visible
         self._render_symmetry_guides()
 
-        # Snap grid lines
+        # Snap grid lines & dots
         grid_pen = QPen(QColor(31, 41, 55, 65), 1.0, Qt.PenStyle.DotLine)
-        for c in range(1, self._state.grid_cols):
-            x = (c / self._state.grid_cols) * BLOCK_CANVAS_SIZE
-            self._scene.addLine(x, 0.0, x, BLOCK_CANVAS_SIZE, grid_pen).setZValue(5.0)
-        for r in range(1, self._state.grid_rows):
-            y = (r / self._state.grid_rows) * BLOCK_CANVAS_SIZE
-            self._scene.addLine(0.0, y, BLOCK_CANVAS_SIZE, y, grid_pen).setZValue(5.0)
-
-        # Snap dots (hidden in Freehand mode)
-        if not self.freehand_mode:
-            mult = 2 if self.half_step_snap else 1
-            sx = self._state.grid_cols * mult
-            sy = self._state.grid_rows * mult
-            dot_brush = QBrush(QColor(37, 99, 235, 130))
-            dot_pen = QPen(Qt.PenStyle.NoPen)
-            for r in range(sy + 1):
-                for c in range(sx + 1):
-                    px = (c / sx) * BLOCK_CANVAS_SIZE
-                    py = (r / sy) * BLOCK_CANVAS_SIZE
-                    radius = 2.5 if (c % mult == 0 and r % mult == 0) else 1.7
-                    dot = QGraphicsEllipseItem(px - radius, py - radius, radius * 2, radius * 2)
+        if fam in BLOCK_GEOMETRY_ASPECT_RATIOS:
+            for ga, gb in polygon_grid_lines(fam, self._state.grid_cols):
+                pa, pb = self._norm_to_scene(ga), self._norm_to_scene(gb)
+                self._scene.addLine(pa.x(), pa.y(), pb.x(), pb.y(), grid_pen).setZValue(5.0)
+            if not self.freehand_mode:
+                primary_pts = polygon_snap_points(fam, self._state.grid_cols, half_step=False)
+                primary_keys = {(round(p[0] * 1e4), round(p[1] * 1e4)) for p in primary_pts}
+                all_pts = polygon_snap_points(
+                    fam, self._state.grid_cols, half_step=self.half_step_snap
+                )
+                dot_brush = QBrush(QColor(37, 99, 235, 130))
+                dot_pen = QPen(Qt.PenStyle.NoPen)
+                for pt in all_pts:
+                    sp = self._norm_to_scene(pt)
+                    is_primary = (round(pt[0] * 1e4), round(pt[1] * 1e4)) in primary_keys
+                    radius = 2.5 if is_primary else 1.7
+                    dot = QGraphicsEllipseItem(
+                        sp.x() - radius, sp.y() - radius, radius * 2, radius * 2
+                    )
                     dot.setBrush(dot_brush)
                     dot.setPen(dot_pen)
                     dot.setZValue(6.0)
                     self._scene.addItem(dot)
+        else:
+            for c in range(1, self._state.grid_cols):
+                x = (c / self._state.grid_cols) * cw
+                self._scene.addLine(x, 0.0, x, ch, grid_pen).setZValue(5.0)
+            for r in range(1, self._state.grid_rows):
+                y = (r / self._state.grid_rows) * ch
+                self._scene.addLine(0.0, y, cw, y, grid_pen).setZValue(5.0)
+
+            # Snap dots (hidden in Freehand mode)
+            if not self.freehand_mode:
+                mult = 2 if self.half_step_snap else 1
+                sx = self._state.grid_cols * mult
+                sy = self._state.grid_rows * mult
+                dot_brush = QBrush(QColor(37, 99, 235, 130))
+                dot_pen = QPen(Qt.PenStyle.NoPen)
+                for r in range(sy + 1):
+                    for c in range(sx + 1):
+                        px = (c / sx) * cw
+                        py = (r / sy) * ch
+                        radius = 2.5 if (c % mult == 0 and r % mult == 0) else 1.7
+                        dot = QGraphicsEllipseItem(
+                            px - radius, py - radius, radius * 2, radius * 2
+                        )
+                        dot.setBrush(dot_brush)
+                        dot.setPen(dot_pen)
+                        dot.setZValue(6.0)
+                        self._scene.addItem(dot)
 
         # Active snap highlight circle
         self._snap_marker = QGraphicsEllipseItem(-5.5, -5.5, 11.0, 11.0)
@@ -507,18 +723,38 @@ class BlockEditorCanvas(QGraphicsView):
         if sym == SymmetryMode.NONE:
             return
         pen = QPen(QColor(139, 92, 246, 135), 1.3, Qt.PenStyle.DashDotLine)
-        mid = BLOCK_CANVAS_SIZE * 0.5
+        cw = self.canvas_width
+        ch = self.canvas_height
+        mid_x = cw * 0.5
+        mid_y = ch * 0.5
         if sym in (SymmetryMode.MIRROR_H, SymmetryMode.MIRROR_4, SymmetryMode.OCTAGONAL_8):
-            self._scene.addLine(mid, 0.0, mid, BLOCK_CANVAS_SIZE, pen).setZValue(4.0)
+            self._scene.addLine(mid_x, 0.0, mid_x, ch, pen).setZValue(4.0)
         if sym in (SymmetryMode.MIRROR_V, SymmetryMode.MIRROR_4, SymmetryMode.OCTAGONAL_8):
-            self._scene.addLine(0.0, mid, BLOCK_CANVAS_SIZE, mid, pen).setZValue(4.0)
+            self._scene.addLine(0.0, mid_y, cw, mid_y, pen).setZValue(4.0)
         if sym == SymmetryMode.OCTAGONAL_8:
-            self._scene.addLine(0.0, 0.0, BLOCK_CANVAS_SIZE, BLOCK_CANVAS_SIZE, pen).setZValue(4.0)
-            self._scene.addLine(BLOCK_CANVAS_SIZE, 0.0, 0.0, BLOCK_CANVAS_SIZE, pen).setZValue(4.0)
+            self._scene.addLine(0.0, 0.0, cw, ch, pen).setZValue(4.0)
+            self._scene.addLine(cw, 0.0, 0.0, ch, pen).setZValue(4.0)
         if sym == SymmetryMode.ROTATE_4:
-            self._scene.addLine(mid, 0.0, mid, BLOCK_CANVAS_SIZE, pen).setZValue(4.0)
-            self._scene.addLine(0.0, mid, BLOCK_CANVAS_SIZE, mid, pen).setZValue(4.0)
-            center = QGraphicsEllipseItem(mid - 4.0, mid - 4.0, 8.0, 8.0)
+            self._scene.addLine(mid_x, 0.0, mid_x, ch, pen).setZValue(4.0)
+            self._scene.addLine(0.0, mid_y, cw, mid_y, pen).setZValue(4.0)
+            center = QGraphicsEllipseItem(mid_x - 4.0, mid_y - 4.0, 8.0, 8.0)
+            center.setPen(pen)
+            center.setBrush(QBrush(QColor(139, 92, 246, 90)))
+            center.setZValue(4.5)
+            self._scene.addItem(center)
+        elif sym in (
+            SymmetryMode.ROTATE_3,
+            SymmetryMode.TRI_6,
+            SymmetryMode.ROTATE_6,
+            SymmetryMode.HEX_12,
+        ):
+            fam = self._state.geometry_family
+            c_norm = (0.5, 2.0 / 3.0) if fam == "triangle" else (0.5, 0.5)
+            cp = self._norm_to_scene(c_norm)
+            for v in block_boundary_polygon(fam):
+                vp = self._norm_to_scene(v)
+                self._scene.addLine(cp.x(), cp.y(), vp.x(), vp.y(), pen).setZValue(4.0)
+            center = QGraphicsEllipseItem(cp.x() - 4.0, cp.y() - 4.0, 8.0, 8.0)
             center.setPen(pen)
             center.setBrush(QBrush(QColor(139, 92, 246, 90)))
             center.setZValue(4.5)
@@ -540,7 +776,10 @@ class BlockEditorCanvas(QGraphicsView):
         # 1. Straight seam drag preview (with symmetry ghosts!)
         if self.tool == BlockEditorTool.DRAW_SEAM and self._drag_start_norm is not None:
             sym_segs = apply_symmetry_to_segment(
-                self._drag_start_norm, snapped, self._state.symmetry
+                self._drag_start_norm,
+                snapped,
+                self._state.symmetry,
+                geometry_family=self._state.geometry_family,
             )
             self._add_preview_segments(sym_segs, color_hex="#2563EB", width=2.4)
             return
@@ -549,7 +788,10 @@ class BlockEditorCanvas(QGraphicsView):
         if self.tool == BlockEditorTool.DRAW_CURVE:
             if self._curve_phase == "drag_endpoints" and self._curve_start is not None:
                 sym_segs = apply_symmetry_to_segment(
-                    self._curve_start, snapped, self._state.symmetry
+                    self._curve_start,
+                    snapped,
+                    self._state.symmetry,
+                    geometry_family=self._state.geometry_family,
                 )
                 self._add_preview_segments(sym_segs, color_hex="#7C3AED", width=2.2, dashed=True)
                 return
@@ -580,7 +822,12 @@ class BlockEditorCanvas(QGraphicsView):
                 self._preview_items.append(handle)
 
                 sym_curve = apply_symmetry_to_curve(
-                    self._curve_start, ctrl, self._curve_end, self._state.symmetry, steps=12
+                    self._curve_start,
+                    ctrl,
+                    self._curve_end,
+                    self._state.symmetry,
+                    steps=12,
+                    geometry_family=self._state.geometry_family,
                 )
                 self._add_preview_segments(sym_curve, color_hex="#7C3AED", width=2.6)
                 return
@@ -612,7 +859,11 @@ class BlockEditorCanvas(QGraphicsView):
                     indices = {idx}
                     if self._state.symmetry != SymmetryMode.NONE:
                         sample = polygon_interior_point(patch.points)
-                        for sym_pt in apply_symmetry_to_point(sample, self._state.symmetry):
+                        for sym_pt in apply_symmetry_to_point(
+                            sample,
+                            self._state.symmetry,
+                            geometry_family=self._state.geometry_family,
+                        ):
                             s_idx = self._state.patch_index_at(sym_pt)
                             if s_idx is not None:
                                 indices.add(s_idx)
@@ -1010,11 +1261,31 @@ class BlockDesignerDialog(QDialog):
         self._lbl_grid = QLabel("Grid:")
         self._lbl_grid.setStyleSheet("border: none;")
         self.grid_combo = QComboBox()
-        self.grid_combo.setToolTip("Set the snap grid subdivisions (e.g. 4×4 for Four-Patch/Stars)")
-        for n in (2, 3, 4, 5, 6, 8):
-            self.grid_combo.addItem(f"{n}×{n}", n)
-        grid_idx = self.grid_combo.findData(self.state.grid_cols)
-        self.grid_combo.setCurrentIndex(grid_idx if grid_idx >= 0 else 2)
+        self.grid_combo.setToolTip(
+            "Choose a square or rectangular snap grid preset "
+            "(e.g. 4×4 square, 4×2 for 2:1 Flying Geese)"
+        )
+        for label, dims in (
+            ("2×2 (1:1)", (2, 2)),
+            ("3×3 (1:1)", (3, 3)),
+            ("4×4 (1:1)", (4, 4)),
+            ("5×5 (1:1)", (5, 5)),
+            ("6×6 (1:1)", (6, 6)),
+            ("8×8 (1:1)", (8, 8)),
+            ("2×1 (2:1 Wide)", (2, 1)),
+            ("4×2 (2:1 Wide)", (4, 2)),
+            ("1×2 (1:2 Tall)", (1, 2)),
+            ("2×4 (1:2 Tall)", (2, 4)),
+            ("3×2 (3:2 Wide)", (3, 2)),
+            ("4×3 (4:3 Wide)", (4, 3)),
+            ("3×4 (3:4 Tall)", (3, 4)),
+            ("Custom", None),
+        ):
+            self.grid_combo.addItem(label, dims)
+        grid_idx = self._find_grid_preset_index(self.state.grid_cols, self.state.grid_rows)
+        self.grid_combo.setCurrentIndex(
+            grid_idx if grid_idx >= 0 else self.grid_combo.count() - 1
+        )
         self.grid_combo.currentIndexChanged.connect(self._on_grid_changed)
 
         self.half_step_check = QCheckBox("Half-Step")
@@ -1096,6 +1367,10 @@ class BlockDesignerDialog(QDialog):
             ("4-Way Mirror", SymmetryMode.MIRROR_4),
             ("4-Way Rotate", SymmetryMode.ROTATE_4),
             ("8-Way Octagonal", SymmetryMode.OCTAGONAL_8),
+            ("3-Way Rotate (120°)", SymmetryMode.ROTATE_3),
+            ("6-Way Triangle Mirror", SymmetryMode.TRI_6),
+            ("6-Way Rotate (60°)", SymmetryMode.ROTATE_6),
+            ("12-Way Hex Kaleidoscope", SymmetryMode.HEX_12),
         ):
             self.symmetry_combo.addItem(label, mode)
         self.symmetry_combo.currentIndexChanged.connect(self._on_symmetry_changed)
@@ -1182,7 +1457,7 @@ class BlockDesignerDialog(QDialog):
         inspector_scroll = QScrollArea()
         inspector_scroll.setWidgetResizable(True)
         inspector_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-        inspector_scroll.setFixedWidth(298)
+        inspector_scroll.setFixedWidth(332)
         inspector_scroll.setStyleSheet(
             f"QScrollArea {{ background-color: {palette.surface_bg}; "
             f"border: none; border-left: 1px solid {palette.border}; }}"
@@ -1214,50 +1489,130 @@ class BlockDesignerDialog(QDialog):
         meta_form.setSpacing(5)
         meta_form.addRow("Name:", self.name_edit)
 
+        self.shape_combo = QComboBox()
+        self.shape_combo.setToolTip(
+            "Choose block silhouette: Square/Rectangle, Hexagon, 60° Triangle, or 60° Diamond"
+        )
+        for fam in BLOCK_GEOMETRY_FAMILIES:
+            self.shape_combo.addItem(BLOCK_GEOMETRY_LABELS[fam], fam)
+        s_idx = self.shape_combo.findData(self.state.geometry_family)
+        self.shape_combo.setCurrentIndex(s_idx if s_idx >= 0 else 0)
+        self.shape_combo.currentIndexChanged.connect(self._on_shape_changed)
+        meta_form.addRow("Shape:", self.shape_combo)
+
+        self.grid_cols_spin = QSpinBox()
+        self.grid_cols_spin.setRange(1, 12)
+        self.grid_cols_spin.setValue(self.state.grid_cols)
+        self.grid_cols_spin.setToolTip("Horizontal snap grid columns (sets width ratio)")
+        self.grid_cols_spin.valueChanged.connect(self._on_grid_spins_changed)
+
+        self.grid_rows_spin = QSpinBox()
+        self.grid_rows_spin.setRange(1, 12)
+        self.grid_rows_spin.setValue(self.state.grid_rows)
+        self.grid_rows_spin.setToolTip("Vertical snap grid rows (sets height ratio)")
+        self.grid_rows_spin.valueChanged.connect(self._on_grid_spins_changed)
+
+        self.aspect_badge = QLabel()
+        self.aspect_badge.setStyleSheet(f"color: {palette.text_secondary}; font-size: 11px;")
+
+        grid_dims_row = QWidget()
+        grid_dims_lay = QHBoxLayout(grid_dims_row)
+        grid_dims_lay.setContentsMargins(0, 0, 0, 0)
+        grid_dims_lay.setSpacing(4)
+        grid_dims_lay.addWidget(self.grid_cols_spin)
+        grid_dims_lay.addWidget(QLabel("×"))
+        grid_dims_lay.addWidget(self.grid_rows_spin)
+        grid_dims_lay.addWidget(self.aspect_badge)
+        grid_dims_lay.addStretch(1)
+        meta_form.addRow("Grid (C × R):", grid_dims_row)
+
         self.suggested_size_spin = QDoubleSpinBox()
+        self.suggested_size_spin.setMinimumWidth(58)
         self.suggested_size_spin.setRange(0.0, 48.0)
         self.suggested_size_spin.setDecimals(2)
         self.suggested_size_spin.setSingleStep(1.0)
-        self.suggested_size_spin.setSuffix(" in")
+        self.suggested_size_spin.setSuffix('"')
         self.suggested_size_spin.setSpecialValueText("None")
         self.suggested_size_spin.setToolTip(
-            "Optional recommended finished block size (e.g. 12 in for a 4×4 star). "
-            "Used as the default size on Modular grids and shown in library tooltips."
+            'Optional recommended finished block width (e.g. 12" star, 8" 2:1 goose). '
+            "Used as default size on Modular grids and shown in library tooltips."
+        )
+        self.suggested_height_spin = QDoubleSpinBox()
+        self.suggested_height_spin.setMinimumWidth(58)
+        self.suggested_height_spin.setRange(0.0, 48.0)
+        self.suggested_height_spin.setDecimals(2)
+        self.suggested_height_spin.setSingleStep(1.0)
+        self.suggested_height_spin.setSuffix('"')
+        self.suggested_height_spin.setSpecialValueText("Auto")
+        self.suggested_height_spin.setToolTip(
+            "Optional recommended finished height (auto-matches width × rows/cols when blank)."
         )
         if initial_block is not None and initial_block.suggested_size_in is not None:
+            eff_sugg = initial_block.effective_suggested_size_in()
             self.suggested_size_spin.setValue(initial_block.suggested_size_in)
-        self.suggested_size_spin.valueChanged.connect(self._on_size_guide_changed)
+            if eff_sugg is not None:
+                self.suggested_height_spin.setValue(eff_sugg[1])
+        self.suggested_size_spin.valueChanged.connect(self._on_suggested_width_changed)
+        self.suggested_height_spin.valueChanged.connect(self._on_size_guide_changed)
+
+        sugg_row = QWidget()
+        sugg_lay = QHBoxLayout(sugg_row)
+        sugg_lay.setContentsMargins(0, 0, 0, 0)
+        sugg_lay.setSpacing(3)
+        sugg_lay.addWidget(self.suggested_size_spin, 1)
+        sugg_lay.addWidget(QLabel("×"))
+        sugg_lay.addWidget(self.suggested_height_spin, 1)
 
         self.min_size_spin = QDoubleSpinBox()
+        self.min_size_spin.setMinimumWidth(54)
+        self.min_size_spin.setMaximumWidth(76)
         self.min_size_spin.setRange(0.0, 48.0)
         self.min_size_spin.setDecimals(2)
         self.min_size_spin.setSingleStep(0.5)
-        self.min_size_spin.setSuffix(" in")
+        self.min_size_spin.setSuffix('"')
         self.min_size_spin.setSpecialValueText("None")
         self.min_size_spin.setToolTip(
-            "Optional advisory minimum sewable size — warns gently (never blocks) "
+            "Optional advisory minimum sewable width — warns gently (never blocks) "
             "when placed smaller than this size."
         )
+        self.min_height_spin = QDoubleSpinBox()
+        self.min_height_spin.setMinimumWidth(54)
+        self.min_height_spin.setMaximumWidth(76)
+        self.min_height_spin.setRange(0.0, 48.0)
+        self.min_height_spin.setDecimals(2)
+        self.min_height_spin.setSingleStep(0.5)
+        self.min_height_spin.setSuffix('"')
+        self.min_height_spin.setSpecialValueText("Auto")
+        self.min_height_spin.setToolTip(
+            "Optional advisory minimum sewable height (auto-matches min width × rows/cols)."
+        )
         if initial_block is not None and initial_block.min_size_in is not None:
+            eff_min = initial_block.effective_min_size_in()
             self.min_size_spin.setValue(initial_block.min_size_in)
-        self.min_size_spin.valueChanged.connect(self._on_size_guide_changed)
+            if eff_min is not None:
+                self.min_height_spin.setValue(eff_min[1])
+        self.min_size_spin.valueChanged.connect(self._on_min_width_changed)
+        self.min_height_spin.valueChanged.connect(self._on_size_guide_changed)
 
         self.btn_auto_sizes = QPushButton("Auto")
-        self.btn_auto_sizes.setFixedWidth(48)
+        self.btn_auto_sizes.setMinimumWidth(48)
+        self.btn_auto_sizes.setStyleSheet("padding: 2px 6px;")
         self.btn_auto_sizes.setToolTip(
-            "Auto-calculate ruler-friendly Suggested & Minimum sizes from this block's "
-            "grid and smallest patch"
+            "Auto-calculate ruler-friendly Suggested & Minimum W × H sizes from this block's "
+            "grid ratio and smallest patch"
         )
         self.btn_auto_sizes.clicked.connect(self._on_auto_fill_sizes)
 
         min_row = QWidget()
         min_lay = QHBoxLayout(min_row)
         min_lay.setContentsMargins(0, 0, 0, 0)
-        min_lay.setSpacing(4)
+        min_lay.setSpacing(3)
         min_lay.addWidget(self.min_size_spin, 1)
+        min_lay.addWidget(QLabel("×"))
+        min_lay.addWidget(self.min_height_spin, 1)
         min_lay.addWidget(self.btn_auto_sizes)
 
-        meta_form.addRow("Suggested Size:", self.suggested_size_spin)
+        meta_form.addRow("Suggested:", sugg_row)
         meta_form.addRow("Min Size:", min_row)
         details_layout.addLayout(meta_form)
 
@@ -1285,13 +1640,20 @@ class BlockDesignerDialog(QDialog):
         self.preview_grid_combo.addItem("2×2", 2)
         self.preview_grid_combo.addItem("3×3", 3)
         self.preview_grid_combo.currentIndexChanged.connect(self._on_preview_options_changed)
-        self.preview_alt_rotate_check = QCheckBox("Alt. Rotate")
+        self.preview_alt_rotate_check = QCheckBox("Alt. Rot")
         self.preview_alt_rotate_check.setToolTip(
-            "Rotate adjacent preview tiles 90° to spot secondary pinwheel & curved patterns"
+            "Rotate adjacent preview tiles (90° on squares, 180° on rectangles) "
+            "to spot secondary patterns"
         )
         self.preview_alt_rotate_check.toggled.connect(self._on_preview_options_changed)
+        self.preview_brick_check = QCheckBox("Brick")
+        self.preview_brick_check.setToolTip(
+            "Offset odd rows by half a block width to preview brick / subway / flying-geese layouts"
+        )
+        self.preview_brick_check.toggled.connect(self._on_preview_options_changed)
         prev_controls.addWidget(self.preview_grid_combo)
         prev_controls.addWidget(self.preview_alt_rotate_check)
+        prev_controls.addWidget(self.preview_brick_check)
         prev_controls.addStretch(1)
         prev_layout.addLayout(prev_controls)
         prev_layout.addWidget(self.repeat_preview, alignment=Qt.AlignmentFlag.AlignCenter)
@@ -1473,6 +1835,7 @@ class BlockDesignerDialog(QDialog):
 
         self._refresh_slot_palette_ui()
         self._update_contextual_options(BlockEditorTool.DRAW_SEAM)
+        self._sync_grid_controls()
         self._sync_ui()
 
     def _is_typing_in_input(self) -> bool:
@@ -1700,13 +2063,23 @@ class BlockDesignerDialog(QDialog):
         # Never accidentally overwrite a built-in block when starting from a template
         if self._edit_source_id is None and not self.name_edit.text().strip():
             self.name_edit.setText(f"{block.name} Variant")
-        self.suggested_size_spin.setValue(block.suggested_size_in or 0.0)
-        self.min_size_spin.setValue(block.min_size_in or 0.0)
-        idx = self.grid_combo.findData(self.state.grid_cols)
-        if idx >= 0:
-            self.grid_combo.blockSignals(True)
-            self.grid_combo.setCurrentIndex(idx)
-            self.grid_combo.blockSignals(False)
+        eff_sugg = block.effective_suggested_size_in()
+        eff_min = block.effective_min_size_in()
+        self.suggested_size_spin.blockSignals(True)
+        self.suggested_height_spin.blockSignals(True)
+        self.min_size_spin.blockSignals(True)
+        self.min_height_spin.blockSignals(True)
+        try:
+            self.suggested_size_spin.setValue(eff_sugg[0] if eff_sugg is not None else 0.0)
+            self.suggested_height_spin.setValue(eff_sugg[1] if eff_sugg is not None else 0.0)
+            self.min_size_spin.setValue(eff_min[0] if eff_min is not None else 0.0)
+            self.min_height_spin.setValue(eff_min[1] if eff_min is not None else 0.0)
+        finally:
+            self.suggested_size_spin.blockSignals(False)
+            self.suggested_height_spin.blockSignals(False)
+            self.min_size_spin.blockSignals(False)
+            self.min_height_spin.blockSignals(False)
+        self._sync_grid_controls()
         self.canvas.rebuild_scene()
         self._sync_ui()
         return True
@@ -1719,12 +2092,170 @@ class BlockDesignerDialog(QDialog):
         count = int(self.preview_grid_combo.currentData() or 2)
         self.repeat_preview.set_repeat_count(count)
         self.repeat_preview.set_alternating_rotate(self.preview_alt_rotate_check.isChecked())
+        self.repeat_preview.set_brick_offset(self.preview_brick_check.isChecked())
+
+    def _find_grid_preset_index(self, cols: int, rows: int) -> int:
+        target = (int(cols), int(rows))
+        for idx in range(self.grid_combo.count()):
+            if self.grid_combo.itemData(idx) == target:
+                return idx
+        return -1
+
+    def _on_shape_changed(self) -> None:
+        fam = str(self.shape_combo.currentData() or "square")
+        if fam == self.state.geometry_family:
+            return
+        self.state.set_geometry_family(fam)
+        self._sync_grid_controls()
+        # Update size guide height to reflect the new polygon's natural aspect ratio
+        if self.suggested_size_spin.value() > 0.0:
+            blk = self._preview_block_for_sizing()
+            new_h = round((self.suggested_size_spin.value() / blk.aspect_ratio) * 4.0) / 4.0
+            self.suggested_height_spin.blockSignals(True)
+            self.suggested_height_spin.setValue(max(0.5, min(48.0, new_h)))
+            self.suggested_height_spin.blockSignals(False)
+        if self.min_size_spin.value() > 0.0:
+            blk = self._preview_block_for_sizing()
+            new_mh = round((self.min_size_spin.value() / blk.aspect_ratio) * 4.0) / 4.0
+            self.min_height_spin.blockSignals(True)
+            self.min_height_spin.setValue(max(0.5, min(48.0, new_mh)))
+            self.min_height_spin.blockSignals(False)
+        self.canvas.rebuild_scene()
+        self.canvas.fit_view()
+        self._sync_ui()
+
+    def _sync_grid_controls(self) -> None:
+        """Keep top-bar Grid preset combo, Shape, C×R spinboxes, and symmetry in sync."""
+        fam = self.state.geometry_family
+        is_poly = fam in BLOCK_GEOMETRY_ASPECT_RATIOS
+        cols, rows = self.state.grid_cols, self.state.grid_rows
+        self.shape_combo.blockSignals(True)
+        self.grid_cols_spin.blockSignals(True)
+        self.grid_rows_spin.blockSignals(True)
+        self.grid_combo.blockSignals(True)
+        try:
+            s_idx = self.shape_combo.findData(fam)
+            if s_idx >= 0:
+                self.shape_combo.setCurrentIndex(s_idx)
+            self.grid_cols_spin.setRange(1, 6 if is_poly else 12)
+            self.grid_cols_spin.setValue(min(cols, 6 if is_poly else 12))
+            self.grid_rows_spin.setValue(rows)
+            self.grid_rows_spin.setEnabled(not is_poly)
+            self.grid_combo.setEnabled(not is_poly)
+            idx = self._find_grid_preset_index(cols, rows)
+            self.grid_combo.setCurrentIndex(
+                idx if idx >= 0 else self.grid_combo.count() - 1
+            )
+        finally:
+            self.shape_combo.blockSignals(False)
+            self.grid_cols_spin.blockSignals(False)
+            self.grid_rows_spin.blockSignals(False)
+            self.grid_combo.blockSignals(False)
+        if hasattr(self, "btn_tool_stamp"):
+            self.btn_tool_stamp.setEnabled(not is_poly)
+            if is_poly and self.canvas.tool == BlockEditorTool.STAMP_UNIT:
+                self.set_tool(BlockEditorTool.DRAW_SEAM)
+        self._sync_symmetry_for_aspect()
+
+    def _sync_symmetry_for_aspect(self) -> None:
+        """Enable only symmetry modes valid for the active block shape and aspect ratio."""
+        fam = self.state.geometry_family
+        is_square = fam == "square" and self.state.grid_cols == self.state.grid_rows
+        if fam == "hex":
+            allowed = {
+                SymmetryMode.NONE,
+                SymmetryMode.MIRROR_H,
+                SymmetryMode.MIRROR_V,
+                SymmetryMode.MIRROR_4,
+                SymmetryMode.ROTATE_3,
+                SymmetryMode.ROTATE_6,
+                SymmetryMode.HEX_12,
+            }
+        elif fam == "triangle":
+            allowed = {
+                SymmetryMode.NONE,
+                SymmetryMode.MIRROR_H,
+                SymmetryMode.ROTATE_3,
+                SymmetryMode.TRI_6,
+            }
+        elif fam == "diamond":
+            allowed = {
+                SymmetryMode.NONE,
+                SymmetryMode.MIRROR_H,
+                SymmetryMode.MIRROR_V,
+                SymmetryMode.MIRROR_4,
+            }
+        elif is_square:
+            allowed = {
+                SymmetryMode.NONE,
+                SymmetryMode.MIRROR_H,
+                SymmetryMode.MIRROR_V,
+                SymmetryMode.MIRROR_4,
+                SymmetryMode.ROTATE_4,
+                SymmetryMode.OCTAGONAL_8,
+            }
+        else:
+            allowed = {
+                SymmetryMode.NONE,
+                SymmetryMode.MIRROR_H,
+                SymmetryMode.MIRROR_V,
+                SymmetryMode.MIRROR_4,
+            }
+
+        model = self.symmetry_combo.model()
+        for idx in range(self.symmetry_combo.count()):
+            mode = self.symmetry_combo.itemData(idx)
+            item = model.item(idx) if hasattr(model, "item") else None
+            if item is not None:
+                item.setEnabled(mode in allowed)
+        if self.state.symmetry not in allowed:
+            self.state.symmetry = (
+                SymmetryMode.MIRROR_4 if SymmetryMode.MIRROR_4 in allowed else SymmetryMode.NONE
+            )
+        cur_idx = self.symmetry_combo.findData(self.state.symmetry)
+        if cur_idx >= 0:
+            self.symmetry_combo.blockSignals(True)
+            self.symmetry_combo.setCurrentIndex(cur_idx)
+            self.symmetry_combo.blockSignals(False)
+
+    def _apply_grid_dimensions(self, cols: int, rows: int) -> None:
+        old_cols, old_rows = self.state.grid_cols, self.state.grid_rows
+        if self.state.geometry_family in BLOCK_GEOMETRY_ASPECT_RATIOS:
+            rows = cols
+        self.state.set_grid_dimensions(cols, rows)
+        self._sync_grid_controls()
+        # Keep explicit suggested/min heights proportional when changing aspect ratio
+        if (
+            self.state.geometry_family == "square"
+            and (old_cols, old_rows) != (self.state.grid_cols, self.state.grid_rows)
+        ):
+            ratio = self.state.grid_rows / float(self.state.grid_cols)
+            if self.suggested_size_spin.value() > 0.0:
+                new_h = round(self.suggested_size_spin.value() * ratio * 4.0) / 4.0
+                self.suggested_height_spin.blockSignals(True)
+                self.suggested_height_spin.setValue(max(0.5, min(48.0, new_h)))
+                self.suggested_height_spin.blockSignals(False)
+            if self.min_size_spin.value() > 0.0:
+                new_mh = round(self.min_size_spin.value() * ratio * 4.0) / 4.0
+                self.min_height_spin.blockSignals(True)
+                self.min_height_spin.setValue(max(0.5, min(48.0, new_mh)))
+                self.min_height_spin.blockSignals(False)
+        self.canvas.rebuild_scene()
+        self.canvas.fit_view()
+        self._sync_ui()
 
     def _on_grid_changed(self) -> None:
-        size = int(self.grid_combo.currentData())
-        self.state.grid_cols = size
-        self.state.grid_rows = size
-        self.canvas.rebuild_scene()
+        dims = self.grid_combo.currentData()
+        if isinstance(dims, tuple) and len(dims) == 2:
+            self._apply_grid_dimensions(int(dims[0]), int(dims[1]))
+        elif isinstance(dims, int):
+            self._apply_grid_dimensions(dims, dims)
+
+    def _on_grid_spins_changed(self) -> None:
+        self._apply_grid_dimensions(
+            self.grid_cols_spin.value(),
+            self.grid_rows_spin.value(),
+        )
 
     def _on_half_step_toggled(self, checked: bool) -> None:
         self.canvas.half_step_snap = checked
@@ -1736,7 +2267,26 @@ class BlockDesignerDialog(QDialog):
 
     def _on_rotate_block(self) -> None:
         self.state.rotate_block_90(ccw=False)
+        # Swap explicit W x H size guides to match the rotated orientation
+        sw, sh = self.suggested_size_spin.value(), self.suggested_height_spin.value()
+        mw, mh = self.min_size_spin.value(), self.min_height_spin.value()
+        if sw > 0.0 and sh > 0.0 and abs(sw - sh) > 1e-6:
+            self.suggested_size_spin.blockSignals(True)
+            self.suggested_height_spin.blockSignals(True)
+            self.suggested_size_spin.setValue(sh)
+            self.suggested_height_spin.setValue(sw)
+            self.suggested_size_spin.blockSignals(False)
+            self.suggested_height_spin.blockSignals(False)
+        if mw > 0.0 and mh > 0.0 and abs(mw - mh) > 1e-6:
+            self.min_size_spin.blockSignals(True)
+            self.min_height_spin.blockSignals(True)
+            self.min_size_spin.setValue(mh)
+            self.min_height_spin.setValue(mw)
+            self.min_size_spin.blockSignals(False)
+            self.min_height_spin.blockSignals(False)
+        self._sync_grid_controls()
         self.canvas.rebuild_scene()
+        self.canvas.fit_view()
         self._sync_ui()
 
     def _on_flip_block(self, *, vertical: bool) -> None:
@@ -1810,12 +2360,14 @@ class BlockDesignerDialog(QDialog):
     def _on_undo(self) -> None:
         self.canvas.cancel_active_interaction()
         if self.state.undo():
+            self._sync_grid_controls()
             self.canvas.rebuild_scene()
             self._sync_ui()
 
     def _on_redo(self) -> None:
         self.canvas.cancel_active_interaction()
         if self.state.redo():
+            self._sync_grid_controls()
             self.canvas.rebuild_scene()
             self._sync_ui()
 
@@ -1853,36 +2405,91 @@ class BlockDesignerDialog(QDialog):
 
     def _on_auto_fill_sizes(self) -> None:
         blk = self._preview_block_for_sizing()
-        min_in, sugg_in = blk.recommended_sizes_in()
-        self.suggested_size_spin.blockSignals(True)
-        self.min_size_spin.blockSignals(True)
+        (min_w, min_h), (sugg_w, sugg_h) = blk.recommended_rect_sizes_in()
+        for spin in (
+            self.suggested_size_spin,
+            self.suggested_height_spin,
+            self.min_size_spin,
+            self.min_height_spin,
+        ):
+            spin.blockSignals(True)
         try:
-            self.suggested_size_spin.setValue(sugg_in)
-            self.min_size_spin.setValue(min_in)
+            self.suggested_size_spin.setValue(sugg_w)
+            self.suggested_height_spin.setValue(sugg_h)
+            self.min_size_spin.setValue(min_w)
+            self.min_height_spin.setValue(min_h)
         finally:
-            self.suggested_size_spin.blockSignals(False)
-            self.min_size_spin.blockSignals(False)
+            for spin in (
+                self.suggested_size_spin,
+                self.suggested_height_spin,
+                self.min_size_spin,
+                self.min_height_spin,
+            ):
+                spin.blockSignals(False)
         self._update_sewability_readout()
 
+    def _on_suggested_width_changed(self, value: float) -> None:
+        self.suggested_height_spin.blockSignals(True)
+        try:
+            if value <= 0.0:
+                self.suggested_height_spin.setValue(0.0)
+            else:
+                ratio = self.state.grid_rows / float(self.state.grid_cols)
+                h = round(value * ratio * 4.0) / 4.0
+                self.suggested_height_spin.setValue(max(0.5, min(48.0, h)))
+        finally:
+            self.suggested_height_spin.blockSignals(False)
+        self._on_size_guide_changed()
+
+    def _on_min_width_changed(self, value: float) -> None:
+        self.min_height_spin.blockSignals(True)
+        try:
+            if value <= 0.0:
+                self.min_height_spin.setValue(0.0)
+            else:
+                ratio = self.state.grid_rows / float(self.state.grid_cols)
+                h = round(value * ratio * 4.0) / 4.0
+                self.min_height_spin.setValue(max(0.5, min(48.0, h)))
+        finally:
+            self.min_height_spin.blockSignals(False)
+        self._on_size_guide_changed()
+
     def _on_size_guide_changed(self) -> None:
-        sugg = self.suggested_size_spin.value()
-        min_s = self.min_size_spin.value()
-        if sugg > 0.0 and min_s > sugg:
+        sugg_w = self.suggested_size_spin.value()
+        sugg_h = self.suggested_height_spin.value()
+        min_w = self.min_size_spin.value()
+        min_h = self.min_height_spin.value()
+        if sugg_w > 0.0 and min_w > sugg_w:
             self.min_size_spin.blockSignals(True)
             try:
-                self.min_size_spin.setValue(sugg)
+                self.min_size_spin.setValue(sugg_w)
             finally:
                 self.min_size_spin.blockSignals(False)
+        if sugg_h > 0.0 and min_h > sugg_h:
+            self.min_height_spin.blockSignals(True)
+            try:
+                self.min_height_spin.setValue(sugg_h)
+            finally:
+                self.min_height_spin.blockSignals(False)
         self._update_sewability_readout()
 
     def _update_sewability_readout(self) -> None:
         palette = get_studio_palette("dark" if self._dark_mode else "light")
         blk = self._preview_block_for_sizing()
-        auto_min, auto_sugg = blk.recommended_sizes_in()
-        sugg = self.suggested_size_spin.value()
-        min_s = self.min_size_spin.value()
-        ref_size = sugg if sugg > 0.0 else auto_sugg
-        smallest_in = blk.smallest_piece_at_size_in(ref_size)
+        (auto_min_w, auto_min_h), (auto_sugg_w, auto_sugg_h) = blk.recommended_rect_sizes_in()
+        sugg_w = self.suggested_size_spin.value()
+        sugg_h = self.suggested_height_spin.value()
+        min_w = self.min_size_spin.value()
+        min_h = self.min_height_spin.value()
+        ratio = self.state.grid_rows / float(self.state.grid_cols)
+
+        if sugg_w > 0.0:
+            ref_w = sugg_w
+            ref_h = sugg_h if sugg_h > 0.0 else round(sugg_w * ratio * 4.0) / 4.0
+        else:
+            ref_w, ref_h = auto_sugg_w, auto_sugg_h
+
+        smallest_in = blk.smallest_piece_at_rect_in(ref_w, ref_h)
         is_tight = smallest_in < 0.75
         if is_tight:
             color = "#F59E0B" if self._dark_mode else "#B45309"
@@ -1890,16 +2497,23 @@ class BlockDesignerDialog(QDialog):
         else:
             color = palette.text_secondary
             note = "comfortable to piece"
+
+        def _fmt_dim(w: float, h: float) -> str:
+            return f'{w:g}"' if abs(w - h) < 1e-4 else f'{w:g}"×{h:g}"'
+
+        auto_sugg_lbl = _fmt_dim(auto_sugg_w, auto_sugg_h)
+        auto_min_lbl = _fmt_dim(auto_min_w, auto_min_h)
         prefix = (
-            f'At {ref_size:.1f}"'
-            if sugg > 0.0
-            else f'Auto guide ~{auto_sugg:.0f}" (min {auto_min:g}")'
+            f"At {_fmt_dim(ref_w, ref_h)}"
+            if sugg_w > 0.0
+            else f"Auto guide ~{auto_sugg_lbl} (min {auto_min_lbl})"
         )
-        if min_s > 0.0 and sugg > 0.0:
-            min_piece = blk.smallest_piece_at_size_in(min_s)
+        if min_w > 0.0 and sugg_w > 0.0:
+            eff_mh = min_h if min_h > 0.0 else round(min_w * ratio * 4.0) / 4.0
+            min_piece = blk.smallest_piece_at_rect_in(min_w, eff_mh)
             self.sewability_label.setText(
                 f'{prefix}: smallest piece ≈ {smallest_in:.2f}" ({note}); '
-                f'at min {min_s:g}": {min_piece:.2f}"'
+                f'at min {_fmt_dim(min_w, eff_mh)}: {min_piece:.2f}"'
             )
         else:
             self.sewability_label.setText(
@@ -1911,6 +2525,8 @@ class BlockDesignerDialog(QDialog):
         self.btn_undo.setEnabled(self.state.can_undo)
         self.btn_redo.setEnabled(self.state.can_redo)
         slots = sorted({p.color_slot for p in self.state.patches})
+        ratio_lbl = self._preview_block_for_sizing().aspect_label()
+        self.aspect_badge.setText(f"({ratio_lbl})")
         self.stats_label.setText(
             f"Patches: {len(self.state.patches)}  •  Color Slots: {len(slots)}"
         )
@@ -1926,14 +2542,46 @@ class BlockDesignerDialog(QDialog):
             name=self.name_edit.text().strip(),
             source_library_id=self._edit_source_id,
         )
-        sugg = self.suggested_size_spin.value()
-        min_s = self.min_size_spin.value()
-        blk.suggested_size_in = sugg if sugg > 0.0 else None
-        blk.min_size_in = min_s if min_s > 0.0 else None
+        sugg_w = self.suggested_size_spin.value()
+        sugg_h = self.suggested_height_spin.value()
+        min_w = self.min_size_spin.value()
+        min_h = self.min_height_spin.value()
+        is_rect = self.state.grid_cols != self.state.grid_rows
+        is_poly = self.state.geometry_family in BLOCK_GEOMETRY_ASPECT_RATIOS
+        ratio = (
+            1.0 / BLOCK_GEOMETRY_ASPECT_RATIOS[self.state.geometry_family]
+            if is_poly
+            else (self.state.grid_rows / float(self.state.grid_cols))
+        )
+
+        blk.suggested_size_in = sugg_w if sugg_w > 0.0 else None
+        if blk.suggested_size_in is not None:
+            eff_sh = sugg_h if sugg_h > 0.0 else round(sugg_w * ratio * 4.0) / 4.0
+            blk.suggested_height_in = (
+                eff_sh if (is_rect or is_poly or abs(eff_sh - sugg_w) > 1e-4) else None
+            )
+        else:
+            blk.suggested_height_in = None
+
+        blk.min_size_in = min_w if min_w > 0.0 else None
+        if blk.min_size_in is not None:
+            eff_mh = min_h if min_h > 0.0 else round(min_w * ratio * 4.0) / 4.0
+            blk.min_height_in = (
+                eff_mh if (is_rect or is_poly or abs(eff_mh - min_w) > 1e-4) else None
+            )
+        else:
+            blk.min_height_in = None
+
         if (
             blk.suggested_size_in is not None
             and blk.min_size_in is not None
             and blk.min_size_in > blk.suggested_size_in
         ):
             blk.min_size_in = blk.suggested_size_in
+        if (
+            blk.suggested_height_in is not None
+            and blk.min_height_in is not None
+            and blk.min_height_in > blk.suggested_height_in
+        ):
+            blk.min_height_in = blk.suggested_height_in
         return blk

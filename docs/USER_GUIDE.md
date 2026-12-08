@@ -114,15 +114,29 @@ Add new grid layers via **Layer → Add Square Grid Layer** or **Layer → Add C
   and **Corner Setting Triangle** cutting square sizes inside **Pattern → Yardage & Cutting
   List…**.
 
-### Modular / Mixed-Size Blocks
-- Place blocks of different sizes (e.g., `12"` stars next to `6"` pinwheels and `12"×6"` flying
-  geese) on one snapping grid.
-- Pick a preset size or custom width/height in the top options bar while using **Place Block
-  (`B`)**, then use **Select / Move (`V`)** to drag blocks with magnetic edge snapping.
+### Modular / Multi-Size Blocks (Recommended Studio Layout)
+- Place square and rectangular blocks of any size (e.g., `12"` stars next to `9"×12"` houses and
+  `8"×4"` flying geese) on one magnetic seam-to-seam snapping canvas.
+- **Smart Fills (`Fill ▾` in top bar or Edit → Layout Helpers):**
+  - **Fill Quilt** (Uniform, **Brick Half-Drop**, or **Alternating Rotate**), automatically
+    skipping around already-placed medallion/focal blocks, with optional gutter/sashing spacing.
+  - **Fill Horizontally (Row Run)** & **Fill Vertically (Column Run):** Extend the active or
+    selected block cleanly across a row or down a column for instant flying-geese bands, strip
+    runs, and piano-key borders.
+- **Multi-Select, Copy/Paste & Align (`Select / Move (V)`):** Drag a rubber-band marquee or
+  `Shift+Click` multiple blocks (or Freeform appliqué shapes) to move them together, **Copy
+  (`Ctrl+C`) / Paste (`Ctrl+V`) / Duplicate (`Ctrl+D`)** seam-flush across the quilt, or
+  **Align & Distribute** edges cleanly.
+- **Convert Anytime:** Use **Layer → Convert Square Grid to Modular Layout** to convert any
+  fixed grid layer into a Modular layout while keeping every placed block, rotation, and fabric.
 
-### Specialized Tessellations
-- **Hexagon (EPP):** English Paper Piecing rosettes with drag-to-paint strokes.
-- **Diamond & Triangle (Pyramids):** Tumbling blocks, Lone Star layouts, and pyramid mosaics.
+### Specialized Tessellations & Pieced Polygon Blocks
+- **Hexagon (EPP), 60° Triangle (Pyramids), & 60° Diamond:** Paint solid fabrics fast by
+  drag-painting with a standard square block selected, **or** select a matching **Pieced Polygon
+  Block** (*Hexagon Star (Hex)*, *Kaleidoscope Wedge (60° Tri)*, *Tumbling Star (60° Dia)*, or
+  your own custom polygon block) to stamp multi-patch pieced units directly into every cell with
+  exact vertex alignment and native `60°` / `120°` / `180°` rotation (plus one-click **Fill
+  Empty Cells**).
 - **Double Wedding Ring:** Interactive interlocking arcs, melons, centers, and cornerstones
   with **Auto-Color Rings** and region-level recoloring.
 
@@ -208,15 +222,33 @@ Open the Block Designer via **Library → Design New Block… (`Ctrl+B`)**, or c
 - **Erase Seam (`E`):** Hover any straight seam or entire curved arc (highlighted red) and
   click to remove it cleanly.
 
-### Symmetry, Preview & Import
-- Choose **Mirror H**, **Mirror V**, **4-Way Mirror**, **4-Way Rotate**, or **8-Way Octagonal**
-  symmetry in the top bar to mirror seams, curves, stamps, and slot painting automatically.
+### Rectangular & Polygon Blocks, Symmetry, Preview & Import
+- Draft **square, rectangular, or polygon blocks** at their true proportions:
+  - Choose **Shape** in the top bar: **Square / Rectangle**, **Hexagon**, **60° Triangle**, or
+    **60° Diamond**.
+  - For rectangular blocks, use the **Grid** preset menu (`4×4`, `2×1`, `4×2`, `3×4`, etc.) or
+    independent **Grid (C × R)** spinboxes in **Block Details** (`1–12` × `1–12`). Built-in
+    rectangular starters include **Flying Geese (2:1)**, **Brick Tile (2:1)**, and **Tall House
+    (3:4)**.
+  - For polygon blocks, Gracie Blue automatically displays an isometric/triangular/diamond snap
+    lattice, unlocks **3-Way Rotate / 6-Way Kaleidoscope** (60° Triangle) and **6-Way Rotate /
+    12-Way Kaleidoscope** (Hexagon) symmetry modes, and tessellates the **Live Quilt Repeat
+    Preview** as a true honeycomb, alternating 60° triangle mosaic, or diamond lattice. Built-in
+    polygon starters include **Hexagon Star (Hex)**, **Kaleidoscope Wedge (60° Tri)**, and
+    **Tumbling Star (60° Dia)**.
+- Choose symmetry modes in the top bar (**Mirror H**, **Mirror V**, **4-Way Mirror**, **4-Way
+  Rotate**, **8-Way Octagonal**, or **3-/6-/12-Way** for polygon shapes) to mirror seams, curves,
+  stamps, and slot painting automatically.
 - Watch secondary quilt patterns emerge live in the right inspector's **Live Quilt Repeat
-  Preview** (`2×2` or `3×3`, with optional **Alt. Rotate**).
-- Set optional **Suggested Size** and **Min Size** (or click **Auto**) inside **Block Details** to
-  record ruler-friendly finished sizes and preview the smallest finished patch dimension live.
-  Modular grids automatically default to a block's suggested size, and placing a block smaller than
-  its minimum shows a gentle non-blocking advisory in the status bar and Yardage Estimator.
+  Preview** (`2×2` or `3×3`, with **Alt. Rot** and **Brick** half-drop offset toggles).
+- Filter the **Blocks** palette by **Rectangular Blocks** or **Polygon (Hex / 60°)** to jump
+  right to non-square blocks.
+- Set optional **Suggested (`W × H`)** and **Min Size (`W × H`)** (or click **Auto**) inside
+  **Block Details** to record ruler-friendly finished sizes and preview the smallest finished
+  patch dimension live. Modular grids automatically default to a block's suggested `W × H` and
+  snap rotated rectangular blocks flush along their rotated footprint, while placing a block
+  smaller than its minimum shows a gentle non-blocking advisory in the status bar and Yardage
+  Estimator.
 - Expand **Start From Existing Block** to modify any built-in block as a starting point, or
   expand **Import & Tracing** to import an **SVG** vector block or load a translucent tracing
   image.

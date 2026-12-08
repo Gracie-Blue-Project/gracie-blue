@@ -2,10 +2,11 @@ from __future__ import annotations
 
 import copy
 import math
+from collections.abc import Sequence
 from dataclasses import dataclass
 from enum import StrEnum
 
-from gracie_blue.models import Block, Patch, Point
+from gracie_blue.models import Block, Patch, Point, block_boundary_polygon
 
 EPS = 1e-6
 Segment = tuple[Point, Point]
@@ -18,6 +19,10 @@ class SymmetryMode(StrEnum):
     MIRROR_4 = "mirror_4"
     ROTATE_4 = "rotate_4"
     OCTAGONAL_8 = "octagonal_8"
+    ROTATE_3 = "rotate_3"
+    TRI_6 = "tri_6"
+    ROTATE_6 = "rotate_6"
+    HEX_12 = "hex_12"
 
 
 class SubUnitKind(StrEnum):
@@ -56,13 +61,246 @@ def _point_key(p: Point, tol: float = 1e-5) -> tuple[int, int]:
     return (round(p[0] / tol), round(p[1] / tol))
 
 
-def _is_boundary_segment(a: Point, b: Point) -> bool:
-    return (
-        (abs(a[0]) <= EPS and abs(b[0]) <= EPS)
-        or (abs(a[0] - 1.0) <= EPS and abs(b[0] - 1.0) <= EPS)
-        or (abs(a[1]) <= EPS and abs(b[1]) <= EPS)
-        or (abs(a[1] - 1.0) <= EPS and abs(b[1] - 1.0) <= EPS)
+def _boundary_segments(geometry_family: str = "square") -> tuple[Segment, ...]:
+    poly = block_boundary_polygon(geometry_family)
+    n = len(poly)
+    return tuple((poly[i], poly[(i + 1) % n]) for i in range(n))
+
+
+def _is_boundary_segment(a: Point, b: Point, geometry_family: str = "square") -> bool:
+    if geometry_family == "square":
+        return (
+            (abs(a[0]) <= EPS and abs(b[0]) <= EPS)
+            or (abs(a[0] - 1.0) <= EPS and abs(b[0] - 1.0) <= EPS)
+            or (abs(a[1]) <= EPS and abs(b[1]) <= EPS)
+            or (abs(a[1] - 1.0) <= EPS and abs(b[1] - 1.0) <= EPS)
+        )
+    for e0, e1 in _boundary_segments(geometry_family):
+        ex, ey = e1[0] - e0[0], e1[1] - e0[1]
+        elen = math.hypot(ex, ey)
+        if elen <= 1e-12:
+            continue
+        da = abs((a[0] - e0[0]) * ey - (a[1] - e0[1]) * ex) / elen
+        db = abs((b[0] - e0[0]) * ey - (b[1] - e0[1]) * ex) / elen
+        if da <= 1e-4 and db <= 1e-4:
+            return True
+    return False
+
+
+def _clip_segment_to_convex_polygon(
+    a: Point,
+    b: Point,
+    polygon: Sequence[Point],
+) -> Segment | None:
+    """Cyrus-Beck clip of segment a->b against any convex polygon (CW or CCW)."""
+    n = len(polygon)
+    if n < 3:
+        return None
+    # Determine polygon orientation (positive signed area in screen coords -> clockwise)
+    signed2 = sum(
+        polygon[i][0] * polygon[(i + 1) % n][1] - polygon[(i + 1) % n][0] * polygon[i][1]
+        for i in range(n)
     )
+    orient = 1.0 if signed2 >= 0.0 else -1.0
+
+    dx = b[0] - a[0]
+    dy = b[1] - a[1]
+    t0, t1 = 0.0, 1.0
+
+    for i in range(n):
+        p0 = polygon[i]
+        p1 = polygon[(i + 1) % n]
+        ex = p1[0] - p0[0]
+        ey = p1[1] - p0[1]
+        # Inward normal for screen-space CW polygon is (-ey, ex)
+        nx = -ey * orient
+        ny = ex * orient
+        denom = nx * dx + ny * dy
+        num = nx * (a[0] - p0[0]) + ny * (a[1] - p0[1])
+        if abs(denom) <= 1e-12:
+            if num < -1e-5:
+                return None
+        else:
+            t = -num / denom
+            if denom > 0.0:
+                t0 = max(t0, t)
+            else:
+                t1 = min(t1, t)
+            if t0 > t1 + EPS:
+                return None
+
+    if t1 < t0 - EPS:
+        return None
+    c0 = (_clamp01(a[0] + t0 * dx), _clamp01(a[1] + t0 * dy))
+    c1 = (_clamp01(a[0] + t1 * dx), _clamp01(a[1] + t1 * dy))
+    if _dist(c0, c1) <= EPS:
+        return None
+    return (c0, c1)
+
+
+def _clip_segment_to_boundary(
+    a: Point,
+    b: Point,
+    geometry_family: str = "square",
+) -> Segment | None:
+    if geometry_family == "square":
+        return _clip_segment_to_unit_square(a, b)
+    return _clip_segment_to_convex_polygon(a, b, block_boundary_polygon(geometry_family))
+
+
+def _rotate_norm_aspect(
+    pt: Point,
+    deg: float,
+    *,
+    aspect: float,
+    center: Point,
+) -> Point:
+    rad = math.radians(deg)
+    cos_a = math.cos(rad)
+    sin_a = math.sin(rad)
+    sx = (pt[0] - center[0]) * aspect
+    sy = pt[1] - center[1]
+    rx = sx * cos_a - sy * sin_a
+    ry = sx * sin_a + sy * cos_a
+    return (center[0] + rx / aspect, center[1] + ry)
+
+
+def polygon_snap_points(
+    geometry_family: str,
+    subdivisions: int = 2,
+    *,
+    half_step: bool = False,
+) -> list[Point]:
+    """Generate exact isometric / triangular / diamond snap lattice points inside a polygon."""
+    n = max(1, int(subdivisions)) * (2 if half_step else 1)
+    pts: list[Point] = []
+    seen: set[tuple[int, int]] = set()
+
+    def _add(p: Point) -> None:
+        cp = (_clamp01(p[0]), _clamp01(p[1]))
+        key = _point_key(cp)
+        if key not in seen:
+            seen.add(key)
+            pts.append(cp)
+
+    if geometry_family == "hex":
+        verts = block_boundary_polygon("hex")
+        center = (0.5, 0.5)
+        for i in range(6):
+            v1 = verts[i]
+            v2 = verts[(i + 1) % 6]
+            for a in range(n + 1):
+                for b in range(n + 1 - a):
+                    c = n - a - b
+                    px = (a * center[0] + b * v1[0] + c * v2[0]) / float(n)
+                    py = (a * center[1] + b * v1[1] + c * v2[1]) / float(n)
+                    _add((px, py))
+        return pts
+
+    if geometry_family == "triangle":
+        v0, v1, v2 = block_boundary_polygon("triangle")
+        for a in range(n + 1):
+            for b in range(n + 1 - a):
+                c = n - a - b
+                px = (a * v0[0] + b * v1[0] + c * v2[0]) / float(n)
+                py = (a * v0[1] + b * v1[1] + c * v2[1]) / float(n)
+                _add((px, py))
+        return pts
+
+    if geometry_family == "diamond":
+        top, right, _bot, left = block_boundary_polygon("diamond")
+        for i in range(n + 1):
+            u = i / float(n)
+            for j in range(n + 1):
+                v = j / float(n)
+                px = top[0] + u * (right[0] - top[0]) + v * (left[0] - top[0])
+                py = top[1] + u * (right[1] - top[1]) + v * (left[1] - top[1])
+                _add((px, py))
+        return pts
+
+    return pts
+
+
+def polygon_grid_lines(geometry_family: str, subdivisions: int = 2) -> list[Segment]:
+    """Generate crisp interior isometric / triangular / diamond guide lines for drafting."""
+    n = max(1, int(subdivisions))
+    segs: list[Segment] = []
+    seen: set[tuple[tuple[int, int], tuple[int, int]]] = set()
+
+    def _add_seg(a: Point, b: Point) -> None:
+        if _dist(a, b) <= EPS or _is_boundary_segment(a, b, geometry_family):
+            return
+        ka, kb = _point_key(a), _point_key(b)
+        ek = (ka, kb) if ka <= kb else (kb, ka)
+        if ek not in seen:
+            seen.add(ek)
+            segs.append((a, b))
+
+    if geometry_family == "hex":
+        verts = block_boundary_polygon("hex")
+        center = (0.5, 0.5)
+        # 6 radial spokes
+        for v in verts:
+            _add_seg(center, v)
+        # Concentric rings + wedge subdivisions
+        for i in range(6):
+            v1 = verts[i]
+            v2 = verts[(i + 1) % 6]
+            for k in range(1, n):
+                t = k / float(n)
+                # Parallel to outer edge v1-v2
+                p_a = (center[0] + t * (v1[0] - center[0]), center[1] + t * (v1[1] - center[1]))
+                p_b = (center[0] + t * (v2[0] - center[0]), center[1] + t * (v2[1] - center[1]))
+                _add_seg(p_a, p_b)
+                # Parallel to radial spoke center-v1
+                q_a = (center[0] + t * (v2[0] - center[0]), center[1] + t * (v2[1] - center[1]))
+                q_b = (v1[0] + t * (v2[0] - v1[0]), v1[1] + t * (v2[1] - v1[1]))
+                _add_seg(q_a, q_b)
+                # Parallel to radial spoke center-v2
+                r_a = (center[0] + t * (v1[0] - center[0]), center[1] + t * (v1[1] - center[1]))
+                r_b = (v2[0] + t * (v1[0] - v2[0]), v2[1] + t * (v1[1] - v2[1]))
+                _add_seg(r_a, r_b)
+        return segs
+
+    if geometry_family == "triangle":
+        v0, v1, v2 = block_boundary_polygon("triangle")
+        for k in range(1, n):
+            t = k / float(n)
+            # Horizontal parallel to base v1-v2
+            _add_seg(
+                (v0[0] + t * (v2[0] - v0[0]), v0[1] + t * (v2[1] - v0[1])),
+                (v0[0] + t * (v1[0] - v0[0]), v0[1] + t * (v1[1] - v0[1])),
+            )
+            # Parallel to left edge v0-v2
+            _add_seg(
+                (v0[0] + t * (v1[0] - v0[0]), v0[1] + t * (v1[1] - v0[1])),
+                (v2[0] + t * (v1[0] - v2[0]), v2[1] + t * (v1[1] - v2[1])),
+            )
+            # Parallel to right edge v0-v1
+            _add_seg(
+                (v0[0] + t * (v2[0] - v0[0]), v0[1] + t * (v2[1] - v0[1])),
+                (v1[0] + t * (v2[0] - v1[0]), v1[1] + t * (v2[1] - v1[1])),
+            )
+        return segs
+
+    if geometry_family == "diamond":
+        top, right, bot, left = block_boundary_polygon("diamond")
+        for k in range(1, n):
+            t = k / float(n)
+            _add_seg(
+                (top[0] + t * (right[0] - top[0]), top[1] + t * (right[1] - top[1])),
+                (left[0] + t * (bot[0] - left[0]), left[1] + t * (bot[1] - left[1])),
+            )
+            _add_seg(
+                (top[0] + t * (left[0] - top[0]), top[1] + t * (left[1] - top[1])),
+                (right[0] + t * (bot[0] - right[0]), right[1] + t * (bot[1] - right[1])),
+            )
+        # Central horizontal & vertical diagonals
+        _add_seg(left, right)
+        _add_seg(top, bot)
+        return segs
+
+    return segs
 
 
 def _clip_segment_to_unit_square(a: Point, b: Point) -> Segment | None:
@@ -102,39 +340,14 @@ def _clip_segment_to_unit_square(a: Point, b: Point) -> Segment | None:
     return (p0, p1)
 
 
-def apply_symmetry_to_point(point: Point, mode: SymmetryMode) -> list[Point]:
+def apply_symmetry_to_point(
+    point: Point,
+    mode: SymmetryMode,
+    *,
+    geometry_family: str = "square",
+) -> list[Point]:
     """Return all symmetric images of a normalized [0, 1] point."""
-    x, y = point
-    candidates: list[Point]
-    if mode == SymmetryMode.NONE:
-        candidates = [(x, y)]
-    elif mode == SymmetryMode.MIRROR_H:
-        candidates = [(x, y), (1.0 - x, y)]
-    elif mode == SymmetryMode.MIRROR_V:
-        candidates = [(x, y), (x, 1.0 - y)]
-    elif mode == SymmetryMode.MIRROR_4:
-        candidates = [(x, y), (1.0 - x, y), (x, 1.0 - y), (1.0 - x, 1.0 - y)]
-    elif mode == SymmetryMode.ROTATE_4:
-        candidates = [
-            (x, y),
-            (1.0 - y, x),
-            (1.0 - x, 1.0 - y),
-            (y, 1.0 - x),
-        ]
-    elif mode == SymmetryMode.OCTAGONAL_8:
-        candidates = [
-            (x, y),
-            (1.0 - x, y),
-            (x, 1.0 - y),
-            (1.0 - x, 1.0 - y),
-            (y, x),
-            (1.0 - y, x),
-            (y, 1.0 - x),
-            (1.0 - y, 1.0 - x),
-        ]
-    else:
-        candidates = [(x, y)]
-
+    candidates = _transform_point_symmetry_list(point, mode, geometry_family=geometry_family)
     unique: list[Point] = []
     seen: set[tuple[int, int]] = set()
     for pt in candidates:
@@ -146,52 +359,21 @@ def apply_symmetry_to_point(point: Point, mode: SymmetryMode) -> list[Point]:
     return unique
 
 
-def apply_symmetry_to_segment(a: Point, b: Point, mode: SymmetryMode) -> list[Segment]:
-    """Return all symmetric images of a line segment in [0, 1] x [0, 1]."""
-    pts_a = apply_symmetry_to_point(a, mode)
-    pts_b = apply_symmetry_to_point(b, mode)
-    # Pair transforms directly instead of deduplicated point lists
-    x0, y0 = a
-    x1, y1 = b
-    if mode == SymmetryMode.NONE:
-        pairs = [((x0, y0), (x1, y1))]
-    elif mode == SymmetryMode.MIRROR_H:
-        pairs = [((x0, y0), (x1, y1)), ((1.0 - x0, y0), (1.0 - x1, y1))]
-    elif mode == SymmetryMode.MIRROR_V:
-        pairs = [((x0, y0), (x1, y1)), ((x0, 1.0 - y0), (x1, 1.0 - y1))]
-    elif mode == SymmetryMode.MIRROR_4:
-        pairs = [
-            ((x0, y0), (x1, y1)),
-            ((1.0 - x0, y0), (1.0 - x1, y1)),
-            ((x0, 1.0 - y0), (x1, 1.0 - y1)),
-            ((1.0 - x0, 1.0 - y0), (1.0 - x1, 1.0 - y1)),
-        ]
-    elif mode == SymmetryMode.ROTATE_4:
-        pairs = [
-            ((x0, y0), (x1, y1)),
-            ((1.0 - y0, x0), (1.0 - y1, x1)),
-            ((1.0 - x0, 1.0 - y0), (1.0 - x1, 1.0 - y1)),
-            ((y0, 1.0 - x0), (y1, 1.0 - x1)),
-        ]
-    elif mode == SymmetryMode.OCTAGONAL_8:
-        pairs = [
-            ((x0, y0), (x1, y1)),
-            ((1.0 - x0, y0), (1.0 - x1, y1)),
-            ((x0, 1.0 - y0), (x1, 1.0 - y1)),
-            ((1.0 - x0, 1.0 - y0), (1.0 - x1, 1.0 - y1)),
-            ((y0, x0), (y1, x1)),
-            ((1.0 - y0, x0), (1.0 - y1, x1)),
-            ((y0, 1.0 - x0), (y1, 1.0 - x1)),
-            ((1.0 - y0, 1.0 - x0), (1.0 - y1, 1.0 - x1)),
-        ]
-    else:
-        _ = (pts_a, pts_b)
-        pairs = [((x0, y0), (x1, y1))]
+def apply_symmetry_to_segment(
+    a: Point,
+    b: Point,
+    mode: SymmetryMode,
+    *,
+    geometry_family: str = "square",
+) -> list[Segment]:
+    """Return all symmetric images of a line segment inside the block boundary."""
+    pts_a = _transform_point_symmetry_list(a, mode, geometry_family=geometry_family)
+    pts_b = _transform_point_symmetry_list(b, mode, geometry_family=geometry_family)
 
     results: list[Segment] = []
     seen_edges: set[tuple[tuple[int, int], tuple[int, int]]] = set()
-    for pa, pb in pairs:
-        clipped = _clip_segment_to_unit_square(pa, pb)
+    for pa, pb in zip(pts_a, pts_b, strict=True):
+        clipped = _clip_segment_to_boundary(pa, pb, geometry_family)
         if clipped is None:
             continue
         ka, kb = _point_key(clipped[0]), _point_key(clipped[1])
@@ -202,7 +384,12 @@ def apply_symmetry_to_segment(a: Point, b: Point, mode: SymmetryMode) -> list[Se
     return results
 
 
-def _transform_point_symmetry_list(point: Point, mode: SymmetryMode) -> list[Point]:
+def _transform_point_symmetry_list(
+    point: Point,
+    mode: SymmetryMode,
+    *,
+    geometry_family: str = "square",
+) -> list[Point]:
     x, y = point
     if mode == SymmetryMode.NONE:
         return [(x, y)]
@@ -225,6 +412,36 @@ def _transform_point_symmetry_list(point: Point, mode: SymmetryMode) -> list[Poi
             (y, 1.0 - x),
             (1.0 - y, 1.0 - x),
         ]
+    if mode in (SymmetryMode.ROTATE_3, SymmetryMode.TRI_6):
+        aspect = (
+            2.0 / math.sqrt(3.0) if geometry_family == "triangle" else math.sqrt(3.0) / 2.0
+        )
+        center = (0.5, 2.0 / 3.0) if geometry_family == "triangle" else (0.5, 0.5)
+        base = [
+            _rotate_norm_aspect((x, y), deg, aspect=aspect, center=center)
+            for deg in (0.0, 120.0, 240.0)
+        ]
+        if mode == SymmetryMode.ROTATE_3:
+            return base
+        mirrored = [
+            _rotate_norm_aspect((1.0 - x, y), deg, aspect=aspect, center=center)
+            for deg in (0.0, 120.0, 240.0)
+        ]
+        return base + mirrored
+    if mode in (SymmetryMode.ROTATE_6, SymmetryMode.HEX_12):
+        aspect = math.sqrt(3.0) / 2.0
+        center = (0.5, 0.5)
+        base = [
+            _rotate_norm_aspect((x, y), deg, aspect=aspect, center=center)
+            for deg in (0.0, 60.0, 120.0, 180.0, 240.0, 300.0)
+        ]
+        if mode == SymmetryMode.ROTATE_6:
+            return base
+        mirrored = [
+            _rotate_norm_aspect((1.0 - x, y), deg, aspect=aspect, center=center)
+            for deg in (0.0, 60.0, 120.0, 180.0, 240.0, 300.0)
+        ]
+        return base + mirrored
     return [(x, y)]
 
 
@@ -234,8 +451,9 @@ def quadratic_bezier_segments(
     p1: Point,
     *,
     steps: int = 12,
+    geometry_family: str = "square",
 ) -> list[Segment]:
-    """Sample a quadratic Bezier curve into smooth piecewise segments clipped to [0, 1]^2."""
+    """Sample a quadratic Bezier curve into smooth piecewise segments inside the block boundary."""
     n = max(4, int(steps))
     pts: list[Point] = []
     for k in range(n + 1):
@@ -246,8 +464,10 @@ def quadratic_bezier_segments(
         pts.append((bx, by))
     segs: list[Segment] = []
     for i in range(n):
-        clipped = _clip_segment_to_unit_square(pts[i], pts[i + 1])
-        if clipped is not None and not _is_boundary_segment(clipped[0], clipped[1]):
+        clipped = _clip_segment_to_boundary(pts[i], pts[i + 1], geometry_family)
+        if clipped is not None and not _is_boundary_segment(
+            clipped[0], clipped[1], geometry_family
+        ):
             segs.append(clipped)
     return segs
 
@@ -259,16 +479,19 @@ def apply_symmetry_to_curve(
     mode: SymmetryMode,
     *,
     steps: int = 12,
+    geometry_family: str = "square",
 ) -> list[Segment]:
     """Return all symmetric piecewise-linear segments of a quadratic Bezier curve."""
-    p0_list = _transform_point_symmetry_list(p0, mode)
-    ctrl_list = _transform_point_symmetry_list(ctrl, mode)
-    p1_list = _transform_point_symmetry_list(p1, mode)
+    p0_list = _transform_point_symmetry_list(p0, mode, geometry_family=geometry_family)
+    ctrl_list = _transform_point_symmetry_list(ctrl, mode, geometry_family=geometry_family)
+    p1_list = _transform_point_symmetry_list(p1, mode, geometry_family=geometry_family)
 
     results: list[Segment] = []
     seen_edges: set[tuple[tuple[int, int], tuple[int, int]]] = set()
     for a, c, b in zip(p0_list, ctrl_list, p1_list, strict=True):
-        for seg in quadratic_bezier_segments(a, c, b, steps=steps):
+        for seg in quadratic_bezier_segments(
+            a, c, b, steps=steps, geometry_family=geometry_family
+        ):
             ka, kb = _point_key(seg[0]), _point_key(seg[1])
             edge_key = (ka, kb) if ka <= kb else (kb, ka)
             if edge_key not in seen_edges:
@@ -388,11 +611,15 @@ def polygon_interior_point(polygon: list[Point]) -> Point:
     return (cx, cy)
 
 
-def extract_planar_faces(interior_segments: list[Segment]) -> list[list[Point]]:
-    """Split [0, 1] x [0, 1] by interior_segments into minimal non-overlapping polygons."""
-    all_segments: list[Segment] = list(UNIT_SQUARE_BOUNDARY)
+def extract_planar_faces(
+    interior_segments: list[Segment],
+    *,
+    geometry_family: str = "square",
+) -> list[list[Point]]:
+    """Split the block boundary by interior_segments into minimal non-overlapping polygons."""
+    all_segments: list[Segment] = list(_boundary_segments(geometry_family))
     for seg_a, seg_b in interior_segments:
-        clipped = _clip_segment_to_unit_square(seg_a, seg_b)
+        clipped = _clip_segment_to_boundary(seg_a, seg_b, geometry_family)
         if clipped is not None:
             all_segments.append(clipped)
 
@@ -629,6 +856,9 @@ class _DesignerSnapshot:
     segments: list[Segment]
     patches: list[Patch]
     segment_groups: dict[tuple[tuple[int, int], tuple[int, int]], int]
+    grid_cols: int = 4
+    grid_rows: int = 4
+    geometry_family: str = "square"
 
 
 def _seg_key(a: Point, b: Point) -> tuple[tuple[int, int], tuple[int, int]]:
@@ -637,7 +867,7 @@ def _seg_key(a: Point, b: Point) -> tuple[tuple[int, int], tuple[int, int]]:
 
 
 class BlockDesignerState:
-    """Stateful planar block designer with symmetry, curves, sub-units, and undo/redo."""
+    """Stateful planar block designer with polygon shapes, symmetry, curves, and undo/redo."""
 
     def __init__(
         self,
@@ -645,17 +875,19 @@ class BlockDesignerState:
         grid_cols: int = 4,
         grid_rows: int = 4,
         symmetry: SymmetryMode = SymmetryMode.NONE,
+        geometry_family: str = "square",
     ) -> None:
         self.grid_cols = max(1, grid_cols)
         self.grid_rows = max(1, grid_rows)
         self.symmetry = symmetry
+        self.geometry_family: str = geometry_family
         self.segments: list[Segment] = []
         self._segment_groups: dict[tuple[tuple[int, int], tuple[int, int]], int] = {}
         self._next_group_id: int = 1
         self.patches: list[Patch] = [
             Patch(
                 patch_index=0,
-                points=[(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0)],
+                points=block_boundary_polygon(geometry_family),
                 color_slot=1,
             )
         ]
@@ -675,6 +907,9 @@ class BlockDesignerState:
             segments=list(self.segments),
             patches=copy.deepcopy(self.patches),
             segment_groups=dict(self._segment_groups),
+            grid_cols=self.grid_cols,
+            grid_rows=self.grid_rows,
+            geometry_family=self.geometry_family,
         )
 
     def _push_undo(self) -> None:
@@ -694,6 +929,9 @@ class BlockDesignerState:
         self.segments = snap.segments
         self.patches = snap.patches
         self._segment_groups = dict(snap.segment_groups)
+        self.grid_cols = max(1, snap.grid_cols)
+        self.grid_rows = max(1, snap.grid_rows)
+        self.geometry_family = snap.geometry_family
         return True
 
     def redo(self) -> bool:
@@ -704,7 +942,59 @@ class BlockDesignerState:
         self.segments = snap.segments
         self.patches = snap.patches
         self._segment_groups = dict(snap.segment_groups)
+        self.grid_cols = max(1, snap.grid_cols)
+        self.grid_rows = max(1, snap.grid_rows)
+        self.geometry_family = snap.geometry_family
         return True
+
+    def set_geometry_family(self, geometry_family: str) -> None:
+        """Switch block boundary shape (square, hex, triangle, diamond) with Undo support."""
+        fam = (
+            geometry_family
+            if geometry_family in ("square", "hex", "triangle", "diamond")
+            else "square"
+        )
+        if fam == self.geometry_family:
+            return
+        self._push_undo()
+        self.geometry_family = fam
+        self.segments = []
+        self._segment_groups = {}
+        self.patches = [
+            Patch(
+                patch_index=0,
+                points=block_boundary_polygon(fam),
+                color_slot=1,
+            )
+        ]
+        if fam != "square":
+            self.grid_cols = 2
+            self.grid_rows = 2
+            if fam == "hex":
+                self.symmetry = SymmetryMode.ROTATE_6
+            elif fam == "triangle":
+                self.symmetry = SymmetryMode.TRI_6
+            elif fam == "diamond":
+                self.symmetry = SymmetryMode.MIRROR_4
+        elif self.symmetry in (
+            SymmetryMode.ROTATE_3,
+            SymmetryMode.TRI_6,
+            SymmetryMode.ROTATE_6,
+            SymmetryMode.HEX_12,
+        ):
+            self.symmetry = SymmetryMode.NONE
+
+    def set_grid_dimensions(self, cols: int, rows: int) -> None:
+        """Set independent snap grid columns & rows, keeping symmetry aspect-safe."""
+        new_cols = max(1, int(cols))
+        new_rows = max(1, int(rows))
+        self.grid_cols = new_cols
+        self.grid_rows = new_rows
+        if self.geometry_family == "square" and new_cols != new_rows and self.symmetry in (
+            SymmetryMode.ROTATE_4,
+            SymmetryMode.OCTAGONAL_8,
+        ):
+            self.symmetry = SymmetryMode.MIRROR_4
 
     def clear(self) -> None:
         if not self.segments and len(self.patches) == 1 and self.patches[0].color_slot == 1:
@@ -715,16 +1005,16 @@ class BlockDesignerState:
         self.patches = [
             Patch(
                 patch_index=0,
-                points=[(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0)],
+                points=block_boundary_polygon(self.geometry_family),
                 color_slot=1,
             )
         ]
 
     def _rebuild_patches_preserving_slots(self) -> None:
         old_patches = self.patches
-        faces = extract_planar_faces(self.segments)
+        faces = extract_planar_faces(self.segments, geometry_family=self.geometry_family)
         if not faces:
-            faces = [[(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0)]]
+            faces = [block_boundary_polygon(self.geometry_family)]
 
         new_patches: list[Patch] = []
         for idx, poly in enumerate(faces):
@@ -753,8 +1043,10 @@ class BlockDesignerState:
         existing_keys = {_seg_key(a, b) for a, b in self.segments}
         to_add: list[Segment] = []
         for seg_a, seg_b in new_segments:
-            clipped = _clip_segment_to_unit_square(seg_a, seg_b)
-            if clipped is None or _is_boundary_segment(clipped[0], clipped[1]):
+            clipped = _clip_segment_to_boundary(seg_a, seg_b, self.geometry_family)
+            if clipped is None or _is_boundary_segment(
+                clipped[0], clipped[1], self.geometry_family
+            ):
                 continue
             key = _seg_key(clipped[0], clipped[1])
             if key not in existing_keys:
@@ -778,7 +1070,9 @@ class BlockDesignerState:
         """Draw a seam line (replicated under current symmetry) and update planar patches."""
         if _dist(p1, p2) <= EPS:
             return False
-        sym_segs = apply_symmetry_to_segment(p1, p2, self.symmetry)
+        sym_segs = apply_symmetry_to_segment(
+            p1, p2, self.symmetry, geometry_family=self.geometry_family
+        )
         return self._add_segments_internal(sym_segs)
 
     def add_curve_seam(
@@ -792,7 +1086,9 @@ class BlockDesignerState:
         """Draw a smooth quadratic Bezier curve seam (honoring symmetry) and update patches."""
         if _dist(p0, p1) <= EPS:
             return False
-        sym_segs = apply_symmetry_to_curve(p0, ctrl, p1, self.symmetry, steps=steps)
+        sym_segs = apply_symmetry_to_curve(
+            p0, ctrl, p1, self.symmetry, steps=steps, geometry_family=self.geometry_family
+        )
         return self._add_segments_internal(sym_segs, group_as_stroke=True)
 
     def segments_to_erase_near(
@@ -827,7 +1123,9 @@ class BlockDesignerState:
                 if self._segment_groups.get(k) == group_id:
                     remove_keys.add(k)
         else:
-            sym_targets = apply_symmetry_to_segment(target_a, target_b, self.symmetry)
+            sym_targets = apply_symmetry_to_segment(
+                target_a, target_b, self.symmetry, geometry_family=self.geometry_family
+            )
             for a, b in sym_targets:
                 remove_keys.add(_seg_key(a, b))
 
@@ -872,7 +1170,9 @@ class BlockDesignerState:
         all_segs: list[Segment] = []
         seen: set[tuple[tuple[int, int], tuple[int, int]]] = set()
         for a, b in base_segs:
-            for sa, sb in apply_symmetry_to_segment(a, b, self.symmetry):
+            for sa, sb in apply_symmetry_to_segment(
+                a, b, self.symmetry, geometry_family=self.geometry_family
+            ):
                 k = _seg_key(sa, sb)
                 if k not in seen:
                     seen.add(k)
@@ -900,12 +1200,36 @@ class BlockDesignerState:
         return self._add_segments_internal(all_segs, group_as_stroke=is_curved)
 
     def rotate_block_90(self, *, ccw: bool = False) -> None:
-        """Rotate the entire block design (seams and patch slots) 90 degrees."""
+        """Rotate the block by its native symmetry step (90° sq, 60° hex, 120° tri, 180° dia)."""
         self._push_undo()
 
-        def _rot(pt: Point) -> Point:
-            x, y = pt
-            return (_clamp01(y), _clamp01(1.0 - x)) if ccw else (_clamp01(1.0 - y), _clamp01(x))
+        if self.geometry_family == "hex":
+            deg = -60.0 if ccw else 60.0
+            aspect = math.sqrt(3.0) / 2.0
+
+            def _rot(pt: Point) -> Point:
+                rp = _rotate_norm_aspect(pt, deg, aspect=aspect, center=(0.5, 0.5))
+                return (_clamp01(rp[0]), _clamp01(rp[1]))
+        elif self.geometry_family == "triangle":
+            deg = -120.0 if ccw else 120.0
+            aspect = 2.0 / math.sqrt(3.0)
+
+            def _rot(pt: Point) -> Point:
+                rp = _rotate_norm_aspect(pt, deg, aspect=aspect, center=(0.5, 2.0 / 3.0))
+                return (_clamp01(rp[0]), _clamp01(rp[1]))
+        elif self.geometry_family == "diamond":
+
+            def _rot(pt: Point) -> Point:
+                return (_clamp01(1.0 - pt[0]), _clamp01(1.0 - pt[1]))
+        else:
+
+            def _rot(pt: Point) -> Point:
+                x, y = pt
+                return (
+                    (_clamp01(y), _clamp01(1.0 - x))
+                    if ccw
+                    else (_clamp01(1.0 - y), _clamp01(x))
+                )
 
         new_groups: dict[tuple[tuple[int, int], tuple[int, int]], int] = {}
         new_segs: list[Segment] = []
@@ -919,6 +1243,8 @@ class BlockDesignerState:
         self._segment_groups = new_groups
         for patch in self.patches:
             patch.points = [_rot(pt) for pt in patch.points]
+        if self.geometry_family == "square":
+            self.grid_cols, self.grid_rows = self.grid_rows, self.grid_cols
 
     def flip_block(self, *, vertical: bool = False) -> None:
         """Mirror the entire block design horizontally or vertically."""
@@ -970,7 +1296,9 @@ class BlockDesignerState:
         indices_to_paint: set[int] = {patch_index}
         if use_symmetry and self.symmetry != SymmetryMode.NONE:
             sample = polygon_interior_point(target.points)
-            for sym_pt in apply_symmetry_to_point(sample, self.symmetry):
+            for sym_pt in apply_symmetry_to_point(
+                sample, self.symmetry, geometry_family=self.geometry_family
+            ):
                 sym_idx = self.patch_index_at(sym_pt)
                 if sym_idx is not None:
                     indices_to_paint.add(sym_idx)
@@ -998,6 +1326,7 @@ class BlockDesignerState:
             self._undo_stack.clear()
             self._redo_stack.clear()
 
+        self.geometry_family = block.geometry_family
         self.grid_cols = max(1, block.grid_cols)
         self.grid_rows = max(1, block.grid_rows)
         self._segment_groups = {}
@@ -1009,8 +1338,10 @@ class BlockDesignerState:
             n = len(pts)
             for i in range(n):
                 a, b = pts[i], pts[(i + 1) % n]
-                clipped = _clip_segment_to_unit_square(a, b)
-                if clipped is None or _is_boundary_segment(clipped[0], clipped[1]):
+                clipped = _clip_segment_to_boundary(a, b, self.geometry_family)
+                if clipped is None or _is_boundary_segment(
+                    clipped[0], clipped[1], self.geometry_family
+                ):
                     continue
                 key = _seg_key(clipped[0], clipped[1])
                 if key not in seen:
@@ -1024,9 +1355,10 @@ class BlockDesignerState:
         self,
         name: str,
         *,
-        geometry_family: str = "square",
+        geometry_family: str | None = None,
         source_library_id: int | None = None,
     ) -> Block:
+        fam = geometry_family if geometry_family is not None else self.geometry_family
         return Block(
             name=name.strip(),
             patches=[
@@ -1038,7 +1370,7 @@ class BlockDesignerState:
                 )
                 for idx, patch in enumerate(self.patches)
             ],
-            geometry_family=geometry_family,
+            geometry_family=fam,
             grid_cols=self.grid_cols,
             grid_rows=self.grid_rows,
             is_builtin=False,

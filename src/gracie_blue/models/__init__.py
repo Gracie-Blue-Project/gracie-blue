@@ -1,9 +1,14 @@
 from gracie_blue.models.assets import (
+    BLOCK_GEOMETRY_ASPECT_RATIOS,
+    BLOCK_GEOMETRY_BADGES,
+    BLOCK_GEOMETRY_FAMILIES,
+    BLOCK_GEOMETRY_LABELS,
     FABRIC_TYPES,
     Block,
     Fabric,
     Patch,
     Point,
+    block_boundary_polygon,
     is_sketch_fabric,
     make_sketch_fabric,
     normalize_hex_color,
@@ -61,6 +66,10 @@ from gracie_blue.models.stash import (
 )
 
 __all__ = [
+    "BLOCK_GEOMETRY_ASPECT_RATIOS",
+    "BLOCK_GEOMETRY_BADGES",
+    "BLOCK_GEOMETRY_FAMILIES",
+    "BLOCK_GEOMETRY_LABELS",
     "BORDER_CORNERS",
     "BORDER_EDGES",
     "BORDER_FILL_MODES",
@@ -108,6 +117,7 @@ __all__ = [
     "StashItem",
     "StashTransaction",
     "StashTransactionReason",
+    "block_boundary_polygon",
     "cutting_strip_key",
     "is_sketch_fabric",
     "make_sketch_fabric",
