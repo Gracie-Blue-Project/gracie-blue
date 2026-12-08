@@ -1,10 +1,21 @@
 from __future__ import annotations
 
 import math
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from typing import Literal
 
 from gracie_blue.models.assets import Point
+
+DEFAULT_SINGLE_GRID_LINE_COLOR: str = "#9AA3B0"
+LAYER_GRID_LINE_PALETTE: tuple[str, ...] = (
+    "#2563EB",  # Steel Blue
+    "#D97706",  # Warm Amber
+    "#0D9488",  # Teal
+    "#9333EA",  # Plum
+    "#E11D48",  # Rose
+    "#65A30D",  # Olive Green
+)
 
 BorderEdge = Literal["top", "right", "bottom", "left"]
 BorderCorner = Literal["top_left", "top_right", "bottom_right", "bottom_left"]
@@ -59,6 +70,7 @@ class GridSpec:
     sashing_outer_edges: bool = False
     snap_blocks_together: bool = True
     snap_increment_in: float = 1.0
+    grid_line_color: str | None = None
 
     def __post_init__(self) -> None:
         if self.cols < 1 or self.rows < 1:
@@ -73,6 +85,21 @@ class GridSpec:
             raise ValueError("Grid sashing_width_in must be non-negative.")
         if self.snap_increment_in <= 0:
             raise ValueError("Grid snap_increment_in must be positive.")
+        if self.grid_line_color is not None:
+            cleaned = str(self.grid_line_color).strip()
+            if not cleaned:
+                self.grid_line_color = None
+            else:
+                raw = cleaned.lstrip("#")
+                if len(raw) == 3:
+                    raw = "".join(ch * 2 for ch in raw)
+                if len(raw) != 6:
+                    raise ValueError(f"Invalid grid_line_color: {self.grid_line_color!r}")
+                try:
+                    int(raw, 16)
+                except ValueError as exc:
+                    raise ValueError(f"Invalid grid_line_color: {self.grid_line_color!r}") from exc
+                self.grid_line_color = f"#{raw.upper()}"
 
 
 @dataclass
@@ -489,3 +516,40 @@ class FPPPattern:
 
     def color_slots(self) -> list[int]:
         return sorted({p.color_slot for sec in self.sections for p in sec.pieces})
+
+
+def resolve_grid_line_color(
+    layers: Sequence[Layer],
+    target_layer: GridLayer,
+) -> str:
+    """Resolve the display hex color for a GridLayer's guide lines.
+
+    - If the layer specifies an explicit ``grid_line_color``, always honor it.
+    - If there is only a single GridLayer in the quilt, keep neutral studio gray
+      (``DEFAULT_SINGLE_GRID_LINE_COLOR``) so simple quilts stay color-neutral.
+    - When 2+ GridLayers exist, automatically assign each GridLayer a distinct
+      studio guide color from ``LAYER_GRID_LINE_PALETTE`` in bottom-to-top order.
+    """
+    explicit = target_layer.grid_spec.grid_line_color
+    if explicit is not None:
+        return explicit
+
+    grid_layers = [layer for layer in layers if isinstance(layer, GridLayer)]
+    if len(grid_layers) <= 1:
+        return DEFAULT_SINGLE_GRID_LINE_COLOR
+
+    for idx, layer in enumerate(grid_layers):
+        if layer.id == target_layer.id:
+            return LAYER_GRID_LINE_PALETTE[idx % len(LAYER_GRID_LINE_PALETTE)]
+    return LAYER_GRID_LINE_PALETTE[0]
+
+
+def should_show_grid_color_badge(
+    layers: Sequence[Layer],
+    target_layer: GridLayer,
+) -> bool:
+    """Return True when the Layers panel should show a grid-line color dot for ``target_layer``."""
+    if target_layer.grid_spec.grid_line_color is not None:
+        return True
+    grid_count = sum(1 for layer in layers if isinstance(layer, GridLayer))
+    return grid_count >= 2

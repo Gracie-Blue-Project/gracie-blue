@@ -2409,6 +2409,7 @@ class MainWindow(QMainWindow):
         active_grid = self.canvas.active_grid_layer()
         if active_grid is not None:
             spec = copy.deepcopy(active_grid.grid_spec)
+            spec.grid_line_color = None
         else:
             existing_grid = next(
                 (layer for layer in self._document.layers if isinstance(layer, GridLayer)),
@@ -2416,6 +2417,7 @@ class MainWindow(QMainWindow):
             )
             if existing_grid is not None:
                 spec = copy.deepcopy(existing_grid.grid_spec)
+                spec.grid_line_color = None
             else:
                 spec = GridSpec(
                     grid_type="square",
@@ -3533,6 +3535,7 @@ class MainWindow(QMainWindow):
         if spec.fit_to_canvas:
             sync_document_layout(self._document)
         self._mark_modified_and_redraw("Update Grid")
+        self._refresh_layers_panel()
         self._refresh_properties_panel()
 
     def apply_sashing_fabric(self, layer_id: str, part: str, fabric: Fabric) -> None:

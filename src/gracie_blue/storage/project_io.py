@@ -211,6 +211,8 @@ def _serialize_layer(layer: Layer) -> dict[str, Any]:
             grid_dict["snap_blocks_together"] = False
         if abs(spec.snap_increment_in - 1.0) > 1e-6:
             grid_dict["snap_increment_in"] = spec.snap_increment_in
+        if spec.grid_line_color is not None:
+            grid_dict["grid_line_color"] = spec.grid_line_color
         base["grid_spec"] = grid_dict
         base["cells"] = {
             cell_key: _serialize_cell(cell) for cell_key, cell in layer.cells.items()
@@ -407,6 +409,7 @@ def _deserialize_layer(data: dict[str, Any]) -> Layer:
             sashing_outer_edges=bool(raw_spec.get("sashing_outer_edges", False)),
             snap_blocks_together=bool(raw_spec.get("snap_blocks_together", True)),
             snap_increment_in=float(raw_spec.get("snap_increment_in", 1.0)),
+            grid_line_color=raw_spec.get("grid_line_color"),
         )
         cells = {
             str(cell_key): _deserialize_cell(raw_cell)

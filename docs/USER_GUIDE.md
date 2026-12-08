@@ -126,6 +126,15 @@ Add new grid layers via **Layer → Add Square Grid Layer** or **Layer → Add C
 - **Double Wedding Ring:** Interactive interlocking arcs, melons, centers, and cornerstones
   with **Auto-Color Rings** and region-level recoloring.
 
+### Per-Layer Grid Line Colors
+- Single-grid quilts keep a clean neutral slate-gray grid line by default.
+- When a quilt has **two or more Grid Layers**, Gracie Blue automatically assigns each grid
+  layer a distinct guide-line color (with a matching color dot in the **Layers** panel) so
+  overlapping grids are easy to tell apart—the active layer draws crisp and bright while
+  inactive visible grids stay softly translucent.
+- Customize any grid layer's guide color in **Properties → Grid Lines**, or click **Auto** to
+  return to automatic per-layer colors.
+
 ---
 
 <a id="borders-freeform-quilting"></a>

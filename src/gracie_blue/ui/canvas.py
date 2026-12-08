@@ -58,6 +58,8 @@ from gracie_blue.models import (
     QuiltDocument,
     RectBounds,
     ReferenceLayer,
+    resolve_grid_line_color,
+    should_show_grid_color_badge,
 )
 from gracie_blue.operations import resolve_floating_patch_fabric, resolve_patch_fabric
 from gracie_blue.operations.units import format_length
@@ -1312,19 +1314,36 @@ class QuiltCanvasView(QGraphicsView):
             self._scene.addItem(s_item)
             self._sashing_items.append(s_item)
 
-        empty_grid_pen = QPen(QColor("#B4BAC4"), 1.0, Qt.PenStyle.DashLine)
+        grid_hex = resolve_grid_line_color(doc.layers, layer)
+        has_distinct_grid_color = should_show_grid_color_badge(doc.layers, layer)
+
+        empty_col = QColor(grid_hex)
+        if has_distinct_grid_color:
+            empty_col.setAlpha(220 if is_active else 115)
+            empty_width = 1.35 if is_active else 1.0
+        else:
+            empty_col.setAlpha(215 if is_active else 135)
+            empty_width = 1.0 if is_active else 0.9
+        empty_grid_pen = QPen(empty_col, empty_width, Qt.PenStyle.DashLine)
         empty_grid_pen.setCosmetic(True)
 
-        occupied_grid_pen = QPen(QColor(36, 39, 43, 85), 1.0)
+        if has_distinct_grid_color:
+            occ_col = QColor(grid_hex)
+            occ_col.setAlpha(145 if is_active else 75)
+            occupied_grid_pen = QPen(occ_col, 1.15 if is_active else 0.9)
+        else:
+            occupied_grid_pen = QPen(QColor(36, 39, 43, 85), 1.0)
         occupied_grid_pen.setCosmetic(True)
 
         if is_modular_grid(layer.grid_spec.grid_type):
-            if self._show_grid_lines and is_active and hasattr(geom, "bounds_in"):
+            if self._show_grid_lines and hasattr(geom, "bounds_in"):
                 b = geom.bounds_in()  # type: ignore[union-attr]
                 step = max(1.0, float(layer.grid_spec.snap_increment_in))
                 if step < 2.0 and max(b.width, b.height) > 36.0:
                     step = 2.0
-                mod_pen = QPen(QColor(180, 186, 196, 130), 0.9, Qt.PenStyle.DotLine)
+                mod_col = QColor(grid_hex)
+                mod_col.setAlpha(170 if is_active else 85)
+                mod_pen = QPen(mod_col, 1.0 if is_active else 0.85, Qt.PenStyle.DotLine)
                 mod_pen.setCosmetic(True)
                 x_cur = b.x + step
                 while x_cur < b.x + b.width - 1e-6:
@@ -1507,7 +1526,7 @@ class QuiltCanvasView(QGraphicsView):
                         self._scene.addItem(item)
                         self._patch_items.append(item)
 
-            if self._show_grid_lines and (is_active or placement is not None):
+            if self._show_grid_lines:
                 qpoly = self._polygon_from_inches(cell_poly_in)
                 if placement is not None and occupied_outline_path is not None:
                     occupied_outline_path.addPolygon(qpoly)

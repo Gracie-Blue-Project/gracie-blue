@@ -24,6 +24,8 @@ from gracie_blue.models.layers import (
     BORDER_EDGES,
     BORDER_FILL_MODES,
     CORNER_STYLES,
+    DEFAULT_SINGLE_GRID_LINE_COLOR,
+    LAYER_GRID_LINE_PALETTE,
     BorderCorner,
     BorderEdge,
     BorderFillMode,
@@ -45,6 +47,8 @@ from gracie_blue.models.layers import (
     Layer,
     RectBounds,
     ReferenceLayer,
+    resolve_grid_line_color,
+    should_show_grid_color_badge,
 )
 from gracie_blue.models.stash import (
     STASH_CUT_KINDS,
@@ -62,7 +66,9 @@ __all__ = [
     "BORDER_FILL_MODES",
     "CORNER_STYLES",
     "CURRENT_SCHEMA_VERSION",
+    "DEFAULT_SINGLE_GRID_LINE_COLOR",
     "FABRIC_TYPES",
+    "LAYER_GRID_LINE_PALETTE",
     "QUILTING_PATTERNS",
     "STASH_CUT_KINDS",
     "STASH_CUT_LABELS",
@@ -106,4 +112,6 @@ __all__ = [
     "is_sketch_fabric",
     "make_sketch_fabric",
     "normalize_hex_color",
+    "resolve_grid_line_color",
+    "should_show_grid_color_badge",
 ]

@@ -1,8 +1,10 @@
 from __future__ import annotations
 
-from PySide6.QtCore import QSize, Qt, Signal
+from PySide6.QtCore import QRectF, QSize, Qt, Signal
+from PySide6.QtGui import QColor, QIcon, QPainter, QPen, QPixmap
 from PySide6.QtWidgets import (
     QCheckBox,
+    QColorDialog,
     QComboBox,
     QDoubleSpinBox,
     QFileDialog,
@@ -22,6 +24,7 @@ from PySide6.QtWidgets import (
 )
 
 from gracie_blue.models import (
+    DEFAULT_SINGLE_GRID_LINE_COLOR,
     Block,
     BorderLayer,
     BorderSpec,
@@ -36,6 +39,7 @@ from gracie_blue.models import (
     QuiltDocument,
     RectBounds,
     ReferenceLayer,
+    resolve_grid_line_color,
 )
 from gracie_blue.operations.units import display_to_inches, inches_to_display, unit_suffix
 from gracie_blue.ui.dialogs import GRID_TYPE_LABELS, IMAGE_FILE_FILTER
@@ -218,6 +222,7 @@ class PropertiesPanelWidget(QWidget):
         self._display_units: DisplayUnits = "in"
         self._length_spins: list[_LengthSpinBox] = []
         self._dark_mode: bool = False
+        self._current_grid_line_color: str | None = None
 
         content = QWidget()
         root = QVBoxLayout(content)
@@ -346,11 +351,31 @@ class PropertiesPanelWidget(QWidget):
         self.grid_snap_inc_spin = self._make_inch_spin(0.25, 12.0, 1.0)
         self.grid_snap_inc_spin.setToolTip("Snap grid increment for Modular block placement/resize")
 
+        self.grid_line_color_row = QWidget()
+        grid_color_layout = QHBoxLayout(self.grid_line_color_row)
+        grid_color_layout.setContentsMargins(0, 0, 0, 0)
+        grid_color_layout.setSpacing(4)
+        self.grid_line_color_btn = QPushButton("Auto")
+        self.grid_line_color_btn.setToolTip(
+            "Choose a custom color for this grid layer's guide lines "
+            "(defaults to distinct automatic colors when 2+ grid layers exist)"
+        )
+        self.grid_line_color_btn.clicked.connect(self._on_pick_grid_line_color)
+        self.grid_line_color_auto_btn = QPushButton("Auto")
+        self.grid_line_color_auto_btn.setFixedWidth(48)
+        self.grid_line_color_auto_btn.setToolTip(
+            "Reset to automatic per-layer grid line color"
+        )
+        self.grid_line_color_auto_btn.clicked.connect(self._on_reset_grid_line_color)
+        grid_color_layout.addWidget(self.grid_line_color_btn, 1)
+        grid_color_layout.addWidget(self.grid_line_color_auto_btn)
+
         self.fit_quilt_btn = QPushButton("Fit Quilt Size to Layers")
         self.fit_quilt_btn.clicked.connect(self.fit_quilt_bounds_requested.emit)
 
         form.addRow("", self.grid_fit_canvas_check)
         form.addRow("Geometry:", self.grid_type_combo)
+        form.addRow("Grid Lines:", self.grid_line_color_row)
         form.addRow("Columns:", self.grid_cols_spin)
         form.addRow("Rows:", self.grid_rows_spin)
         form.addRow("Cell Width:", self.grid_cell_w_spin)
@@ -848,6 +873,13 @@ class PropertiesPanelWidget(QWidget):
                 self.grid_origin_y_spin.set_inches(spec.origin_y_in)
                 self.grid_snap_together_check.setChecked(spec.snap_blocks_together)
                 self.grid_snap_inc_spin.set_inches(spec.snap_increment_in)
+                self._current_grid_line_color = spec.grid_line_color
+                resolved_grid_hex = (
+                    resolve_grid_line_color(document.layers, layer)
+                    if document is not None
+                    else (spec.grid_line_color or DEFAULT_SINGLE_GRID_LINE_COLOR)
+                )
+                self._refresh_grid_line_color_ui(resolved_grid_hex)
                 self.grid_sashing_width_spin.set_inches(spec.sashing_width_in)
                 self.grid_sashing_outer_check.setChecked(spec.sashing_outer_edges)
                 self.grid_sashing_cornerstones_check.setChecked(spec.sashing_cornerstones)
@@ -1268,8 +1300,74 @@ class PropertiesPanelWidget(QWidget):
             sashing_outer_edges=sash_outer,
             snap_blocks_together=self.grid_snap_together_check.isChecked(),
             snap_increment_in=max(0.25, self.grid_snap_inc_spin.inches()),
+            grid_line_color=self._current_grid_line_color,
         )
         self.grid_spec_changed.emit(self._current_layer_id, spec)
+
+    @staticmethod
+    def _make_grid_swatch_icon(color_hex: str) -> QIcon:
+        px = QPixmap(14, 14)
+        px.fill(Qt.GlobalColor.transparent)
+        painter = QPainter(px)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        painter.setBrush(QColor(color_hex))
+        painter.setPen(QPen(QColor(0, 0, 0, 75), 1.0))
+        painter.drawRoundedRect(QRectF(1.5, 1.5, 11.0, 11.0), 3.0, 3.0)
+        painter.end()
+        return QIcon(px)
+
+    def _refresh_grid_line_color_ui(self, resolved_hex: str) -> None:
+        self.grid_line_color_btn.setIcon(self._make_grid_swatch_icon(resolved_hex))
+        self.grid_line_color_btn.setIconSize(QSize(14, 14))
+        if self._current_grid_line_color is None:
+            self.grid_line_color_btn.setText(f"Auto ({resolved_hex})")
+            self.grid_line_color_auto_btn.setEnabled(False)
+        else:
+            self.grid_line_color_btn.setText(self._current_grid_line_color)
+            self.grid_line_color_auto_btn.setEnabled(True)
+
+    def set_grid_line_color(self, color_hex: str | None) -> None:
+        """Apply or reset the active GridLayer's custom grid-line color."""
+        if self._current_layer_id is None or not isinstance(self._current_layer, GridLayer):
+            return
+        self._current_grid_line_color = color_hex.upper() if color_hex else None
+        resolved = (
+            self._current_grid_line_color
+            if self._current_grid_line_color is not None
+            else (
+                resolve_grid_line_color(
+                    self._current_document.layers,
+                    GridLayer(
+                        id=self._current_layer.id,
+                        name=self._current_layer.name,
+                        grid_spec=GridSpec(grid_line_color=None),
+                    ),
+                )
+                if self._current_document is not None
+                else DEFAULT_SINGLE_GRID_LINE_COLOR
+            )
+        )
+        self._refresh_grid_line_color_ui(resolved)
+        self._on_grid_changed()
+
+    def _on_pick_grid_line_color(self) -> None:
+        if self._current_layer_id is None or not isinstance(self._current_layer, GridLayer):
+            return
+        initial_hex = (
+            resolve_grid_line_color(self._current_document.layers, self._current_layer)
+            if self._current_document is not None
+            else (self._current_grid_line_color or DEFAULT_SINGLE_GRID_LINE_COLOR)
+        )
+        chosen = QColorDialog.getColor(
+            QColor(initial_hex),
+            self,
+            "Choose Grid Line Color",
+        )
+        if chosen.isValid():
+            self.set_grid_line_color(chosen.name().upper())
+
+    def _on_reset_grid_line_color(self) -> None:
+        self.set_grid_line_color(None)
 
     def _on_sashing_fabric_changed(self, part: str) -> None:
         if self._syncing or self._current_layer_id is None:

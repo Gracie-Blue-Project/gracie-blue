@@ -1,7 +1,7 @@
 from __future__ import annotations
 
-from PySide6.QtCore import QSize, Qt, Signal
-from PySide6.QtGui import QAction, QColor, QDropEvent
+from PySide6.QtCore import QRectF, QSize, Qt, Signal
+from PySide6.QtGui import QAction, QColor, QDropEvent, QIcon, QPainter, QPen, QPixmap
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QHBoxLayout,
@@ -18,7 +18,12 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from gracie_blue.models import Layer
+from gracie_blue.models import (
+    GridLayer,
+    Layer,
+    resolve_grid_line_color,
+    should_show_grid_color_badge,
+)
 from gracie_blue.ui.icons import render_ui_icon
 from gracie_blue.ui.theme import ThemeName
 
@@ -39,6 +44,23 @@ LAYER_TYPE_LABELS: dict[str, str] = {
 def format_layer_type(layer_type: str) -> str:
     """Return a clean human-readable display label for a layer type."""
     return LAYER_TYPE_LABELS.get(layer_type, layer_type.replace("_", " ").title())
+
+
+def _make_grid_color_icon(color_hex: str, *, visible: bool = True) -> QIcon:
+    """Render a crisp 12x12 circular color indicator matching a GridLayer's canvas guide lines."""
+    px = QPixmap(14, 14)
+    px.fill(Qt.GlobalColor.transparent)
+    painter = QPainter(px)
+    painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+    fill = QColor(color_hex)
+    if not visible:
+        fill.setAlpha(110)
+    border = QColor(0, 0, 0, 70 if visible else 40)
+    painter.setBrush(fill)
+    painter.setPen(QPen(border, 1.0))
+    painter.drawEllipse(QRectF(2.5, 2.5, 9.0, 9.0))
+    painter.end()
+    return QIcon(px)
 
 
 class _LayerTreeWidget(QTreeWidget):
@@ -277,6 +299,14 @@ class LayersPanelWidget(QWidget):
                     item.setCheckState(COL_LOCKED, lock_state)
                 if item.text(COL_NAME) != layer.name:
                     item.setText(COL_NAME, layer.name)
+                if isinstance(layer, GridLayer) and should_show_grid_color_badge(layers, layer):
+                    g_hex = resolve_grid_line_color(layers, layer)
+                    item.setIcon(COL_NAME, _make_grid_color_icon(g_hex, visible=layer.visible))
+                    mode = "Custom" if layer.grid_spec.grid_line_color is not None else "Auto"
+                    item.setToolTip(COL_NAME, f"{layer.name} — Grid line color: {g_hex} ({mode})")
+                else:
+                    item.setIcon(COL_NAME, QIcon())
+                    item.setToolTip(COL_NAME, layer.name)
                 type_label = format_layer_type(layer.type)
                 if item.text(COL_TYPE) != type_label:
                     item.setText(COL_TYPE, type_label)

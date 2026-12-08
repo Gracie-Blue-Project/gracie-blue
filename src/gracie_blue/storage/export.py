@@ -35,6 +35,7 @@ from gracie_blue.geometry.grid import (
     map_patch_to_cell,
 )
 from gracie_blue.models import (
+    DEFAULT_SINGLE_GRID_LINE_COLOR,
     BorderLayer,
     Fabric,
     FPPLayer,
@@ -45,6 +46,7 @@ from gracie_blue.models import (
     Point,
     QuiltDocument,
     RectBounds,
+    resolve_grid_line_color,
 )
 from gracie_blue.operations.recolor import (
     resolve_floating_patch_fabric,
@@ -87,6 +89,7 @@ class _RenderLayerGroup:
     opacity: float
     polygons: list[_RenderPolygon]
     grid_outlines: list[list[Point]]
+    grid_line_color: str = DEFAULT_SINGLE_GRID_LINE_COLOR
 
 
 def _collect_render_groups(
@@ -105,8 +108,10 @@ def _collect_render_groups(
 
         polys: list[_RenderPolygon] = []
         outlines: list[list[Point]] = []
+        grid_color = DEFAULT_SINGLE_GRID_LINE_COLOR
 
         if isinstance(layer, GridLayer):
+            grid_color = resolve_grid_line_color(doc.layers, layer)
             for sp in build_sashing_pieces(layer.grid_spec):
                 if len(sp.points) >= 3:
                     fab = doc.fabrics.get(sp.fabric_id) if sp.fabric_id is not None else None
@@ -254,6 +259,7 @@ def _collect_render_groups(
                 opacity=layer.opacity,
                 polygons=polys,
                 grid_outlines=outlines,
+                grid_line_color=grid_color,
             )
         )
 
@@ -311,7 +317,6 @@ def _paint_quilt_groups(
     seam_pen = QPen(QColor("#24272B"), seam_line_px)
     seam_pen.setJoinStyle(Qt.PenJoinStyle.MiterJoin)
 
-    grid_pen = QPen(QColor(36, 39, 43, 95), max(0.8, seam_line_px * 0.8), Qt.PenStyle.DashLine)
     has_gui = QGuiApplication.instance() is not None
 
     for group in groups:
@@ -349,8 +354,15 @@ def _paint_quilt_groups(
                 painter.restore()
 
         if group.grid_outlines:
+            g_col = QColor(group.grid_line_color)
+            g_col.setAlpha(190)
+            layer_grid_pen = QPen(
+                g_col,
+                max(0.8, seam_line_px * 0.8),
+                Qt.PenStyle.DashLine,
+            )
             painter.setBrush(Qt.BrushStyle.NoBrush)
-            painter.setPen(grid_pen)
+            painter.setPen(layer_grid_pen)
             for outline in group.grid_outlines:
                 painter.drawPolygon(_poly_to_qpolygon(outline, scale_px_per_in))
 
@@ -415,7 +427,7 @@ def build_quilt_svg(
         for outline in group.grid_outlines:
             pts_str = " ".join(f"{x:.4f},{y:.4f}" for x, y in outline)
             lines.append(
-                f'    <polygon points="{pts_str}" fill="none" stroke="#6B7280" '
+                f'    <polygon points="{pts_str}" fill="none" stroke="{group.grid_line_color}" '
                 f'stroke-width="0.025" stroke-dasharray="0.12 0.12" />'
             )
         lines.append("  </g>")
