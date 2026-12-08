@@ -17,10 +17,11 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from gracie_blue.geometry import AppliqueShapeKind
-from gracie_blue.models import Block, Fabric
+from gracie_blue.geometry import APPLIQUE_SHAPE_LABELS, AppliqueShapeKind
+from gracie_blue.models import Block, DisplayUnits, Fabric
 from gracie_blue.operations import QuiltBlockVariant, RecolorScope
-from gracie_blue.ui.canvas import CanvasTool
+from gracie_blue.operations.units import format_length
+from gracie_blue.ui.canvas import CanvasMeasurement, CanvasTool
 from gracie_blue.ui.icons import render_block_icon, render_fabric_icon, render_ui_icon
 from gracie_blue.ui.theme import ThemeName
 
@@ -46,6 +47,8 @@ TOOL_TITLES: dict[CanvasTool, str] = {
     CanvasTool.SELECT_CELLS: "Select / Move",
     CanvasTool.DRAW_FREEFORM: "Freeform / Appliqué",
     CanvasTool.EYEDROPPER: "Eyedropper",
+    CanvasTool.PAN: "Hand / Pan",
+    CanvasTool.MEASURE: "Tape Measure",
 }
 
 
@@ -93,8 +96,19 @@ class ToolOptionsBar(QWidget):
     scrappy_randomize_requested = Signal()
     clear_selection_requested = Signal()
     delete_freeform_requested = Signal()
+    edit_freeform_nodes_toggled = Signal(bool)
+    duplicate_freeform_requested = Signal()
+    flip_freeform_requested = Signal(str)  # "h" | "v"
+    reorder_freeform_requested = Signal(str)  # "forward" | "backward"
+    center_freeform_requested = Signal()
     freeform_mode_changed = Signal(object)  # FreeformDrawMode
+    freeform_smooth_curve_changed = Signal(bool)
+    import_svg_applique_requested = Signal()
+    add_text_applique_requested = Signal()
     modular_snap_changed = Signal(bool, float)  # snap_blocks_together, snap_increment_in
+    fussy_cut_mode_toggled = Signal(bool)
+    fit_view_requested = Signal()
+    clear_measurement_requested = Signal()
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -127,6 +141,8 @@ class ToolOptionsBar(QWidget):
         self._build_select_page()
         self._build_freeform_page()
         self._build_eyedropper_page()
+        self._build_pan_page()
+        self._build_measure_page()
         self._refresh_icons()
 
         self.set_active_tool(CanvasTool.PLACE_BLOCK)
@@ -168,6 +184,11 @@ class ToolOptionsBar(QWidget):
         self.paste_selection_button.setIcon(render_ui_icon("paste", size=16, dark_mode=dm))
         self.clear_selection_button.setIcon(render_ui_icon("clear", size=16, dark_mode=dm))
         self.delete_freeform_button.setIcon(render_ui_icon("trash", size=16, dark_mode=dm))
+        self.duplicate_freeform_button.setIcon(render_ui_icon("copy", size=16, dark_mode=dm))
+        self.flip_h_freeform_button.setIcon(render_ui_icon("flip_h", size=16, dark_mode=dm))
+        self.flip_v_freeform_button.setIcon(render_ui_icon("flip_v", size=16, dark_mode=dm))
+        self.forward_freeform_button.setIcon(render_ui_icon("arrow_up", size=16, dark_mode=dm))
+        self.backward_freeform_button.setIcon(render_ui_icon("arrow_down", size=16, dark_mode=dm))
 
     # ------------------------------------------------------------------
     # Tool option pages
@@ -398,6 +419,7 @@ class ToolOptionsBar(QWidget):
             "Fussy Cut Mode (Shift+F) — click any patch to position, rotate & scale its fabric "
             "print (you can also right-click any patch in Recolor or Select mode)"
         )
+        self.fussy_cut_mode_check.toggled.connect(self.fussy_cut_mode_toggled.emit)
 
         layout.addWidget(QLabel("Fabric:"))
         layout.addWidget(self.recolor_fabric_combo)
@@ -460,16 +482,69 @@ class ToolOptionsBar(QWidget):
         self.clear_selection_button.setEnabled(False)
         self.clear_selection_button.clicked.connect(self.clear_selection_requested.emit)
 
+        self.edit_freeform_nodes_button = QPushButton("Edit Points")
+        self.edit_freeform_nodes_button.setCheckable(True)
+        self.edit_freeform_nodes_button.setToolTip(
+            "Edit Points — drag vertices directly on the quilt (double-click edge to add, "
+            "right-click point to delete, Esc to exit)"
+        )
+        self.edit_freeform_nodes_button.setVisible(False)
+        self.edit_freeform_nodes_button.toggled.connect(self._on_edit_nodes_toggled)
+
+        self.duplicate_freeform_button = self._make_icon_button(
+            "Duplicate Selected Shape (Ctrl+D)"
+        )
+        self.duplicate_freeform_button.setVisible(False)
+        self.duplicate_freeform_button.clicked.connect(self.duplicate_freeform_requested.emit)
+
+        self.flip_h_freeform_button = self._make_icon_button("Flip Selected Shape Horizontally")
+        self.flip_h_freeform_button.setVisible(False)
+        self.flip_h_freeform_button.clicked.connect(lambda: self.flip_freeform_requested.emit("h"))
+
+        self.flip_v_freeform_button = self._make_icon_button("Flip Selected Shape Vertically")
+        self.flip_v_freeform_button.setVisible(False)
+        self.flip_v_freeform_button.clicked.connect(lambda: self.flip_freeform_requested.emit("v"))
+
+        self.forward_freeform_button = self._make_icon_button(
+            "Bring Selected Shape Forward in Stacking Order"
+        )
+        self.forward_freeform_button.setVisible(False)
+        self.forward_freeform_button.clicked.connect(
+            lambda: self.reorder_freeform_requested.emit("forward")
+        )
+
+        self.backward_freeform_button = self._make_icon_button(
+            "Send Selected Shape Backward in Stacking Order"
+        )
+        self.backward_freeform_button.setVisible(False)
+        self.backward_freeform_button.clicked.connect(
+            lambda: self.reorder_freeform_requested.emit("backward")
+        )
+
+        self.center_freeform_button = QPushButton("Center")
+        self.center_freeform_button.setToolTip("Center selected shape on the quilt canvas")
+        self.center_freeform_button.setVisible(False)
+        self.center_freeform_button.clicked.connect(self.center_freeform_requested.emit)
+
         self.delete_freeform_button = self._make_icon_button(
             "Delete Selected Shape (Del) — remove the selected freeform shape or floating block"
         )
         self.delete_freeform_button.setVisible(False)
         self.delete_freeform_button.clicked.connect(self.delete_freeform_requested.emit)
 
+        self._selected_freeform_name: str | None = None
+
         layout.addWidget(self.selection_count_label)
         layout.addWidget(self.save_selection_button)
         layout.addWidget(self.copy_selection_button)
         layout.addWidget(self.paste_selection_button)
+        layout.addWidget(self.edit_freeform_nodes_button)
+        layout.addWidget(self.duplicate_freeform_button)
+        layout.addWidget(self.flip_h_freeform_button)
+        layout.addWidget(self.flip_v_freeform_button)
+        layout.addWidget(self.forward_freeform_button)
+        layout.addWidget(self.backward_freeform_button)
+        layout.addWidget(self.center_freeform_button)
         layout.addWidget(self.delete_freeform_button)
         layout.addWidget(self.clear_selection_button)
         layout.addStretch(1)
@@ -490,15 +565,15 @@ class ToolOptionsBar(QWidget):
         ):
             self.freeform_mode_combo.addItem(label, mode.value)
 
-        self.freeform_shape_combo = QComboBox()
-        for label, shape in (
-            ("Star", AppliqueShapeKind.STAR),
-            ("Circle", AppliqueShapeKind.CIRCLE),
-            ("Heart", AppliqueShapeKind.HEART),
-            ("Diamond", AppliqueShapeKind.DIAMOND),
-            ("Leaf", AppliqueShapeKind.LEAF),
-        ):
+        self.freeform_shape_combo = _BoundedComboBox()
+        for label, shape in APPLIQUE_SHAPE_LABELS:
             self.freeform_shape_combo.addItem(label, shape.value)
+
+        self.freeform_smooth_curve_check = QCheckBox("Smooth Curve")
+        self.freeform_smooth_curve_check.setToolTip(
+            "Smooth traced polygon vertices into organic curves (Catmull-Rom spline)"
+        )
+        self.freeform_smooth_curve_check.toggled.connect(self.freeform_smooth_curve_changed.emit)
 
         self.freeform_size_spin = QDoubleSpinBox()
         self.freeform_size_spin.setRange(1.0, 48.0)
@@ -513,14 +588,29 @@ class ToolOptionsBar(QWidget):
         self.freeform_rotation_spin.setSuffix("°")
         self.freeform_rotation_spin.setValue(0.0)
 
+        self.freeform_import_svg_button = QPushButton("Import SVG…")
+        self.freeform_import_svg_button.setToolTip(
+            "Import any SVG motif or silhouette onto the active Appliqué layer"
+        )
+        self.freeform_import_svg_button.clicked.connect(self.import_svg_applique_requested.emit)
+
+        self.freeform_add_text_button = QPushButton("Add Text…")
+        self.freeform_add_text_button.setToolTip(
+            "Add fabric-filled Text or Monogram appliqué shapes"
+        )
+        self.freeform_add_text_button.clicked.connect(self.add_text_applique_requested.emit)
+
         layout.addWidget(QLabel("Mode:"))
         layout.addWidget(self.freeform_mode_combo)
         layout.addWidget(QLabel("Shape:"))
         layout.addWidget(self.freeform_shape_combo)
+        layout.addWidget(self.freeform_smooth_curve_check)
         layout.addWidget(QLabel("Size:"))
         layout.addWidget(self.freeform_size_spin)
         layout.addWidget(QLabel("Angle:"))
         layout.addWidget(self.freeform_rotation_spin)
+        layout.addWidget(self.freeform_import_svg_button)
+        layout.addWidget(self.freeform_add_text_button)
         layout.addStretch(1)
 
         self.freeform_mode_combo.currentIndexChanged.connect(self._on_freeform_mode_changed)
@@ -544,11 +634,74 @@ class ToolOptionsBar(QWidget):
 
         self._tool_pages[CanvasTool.EYEDROPPER] = self.stack.addWidget(page)
 
+    def _build_pan_page(self) -> None:
+        page = QWidget()
+        layout = QHBoxLayout(page)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(8)
+
+        self.pan_fit_button = QPushButton("Fit Quilt to View")
+        self.pan_fit_button.setToolTip("Center and scale the entire quilt (Ctrl+0)")
+        self.pan_fit_button.clicked.connect(self.fit_view_requested.emit)
+        tip = QLabel("Drag canvas to pan  •  Scroll wheel to zoom  •  Space pans from any tool")
+        tip.setStyleSheet("color: #6B7280;")
+
+        layout.addWidget(self.pan_fit_button)
+        layout.addWidget(tip)
+        layout.addStretch(1)
+
+        self._tool_pages[CanvasTool.PAN] = self.stack.addWidget(page)
+
+    def _build_measure_page(self) -> None:
+        page = QWidget()
+        layout = QHBoxLayout(page)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(8)
+
+        self.measure_readout_label = QLabel(
+            "Drag between any two points to measure (hold Shift for 45° snap)"
+        )
+        self.measure_readout_label.setStyleSheet("font-weight: 600;")
+
+        self.measure_clear_button = QPushButton("Clear")
+        self.measure_clear_button.setToolTip("Clear active measurement (Right-click or Esc)")
+        self.measure_clear_button.setEnabled(False)
+        self.measure_clear_button.clicked.connect(self.clear_measurement_requested.emit)
+
+        layout.addWidget(self.measure_readout_label)
+        layout.addWidget(self.measure_clear_button)
+        layout.addStretch(1)
+
+        self._tool_pages[CanvasTool.MEASURE] = self.stack.addWidget(page)
+
+    def set_measurement(
+        self,
+        measurement: CanvasMeasurement | None,
+        units: DisplayUnits = "in",
+    ) -> None:
+        if measurement is None:
+            self.measure_readout_label.setText(
+                "Drag between any two points to measure (hold Shift for 45° snap)"
+            )
+            self.measure_clear_button.setEnabled(False)
+            return
+        dist = format_length(measurement.distance_in, units)
+        dx = format_length(measurement.dx_in, units)
+        dy = format_length(measurement.dy_in, units)
+        self.measure_readout_label.setText(
+            f"Distance: {dist}   |   ΔX: {dx}   ΔY: {dy}   |   Angle: {measurement.angle_deg:.1f}°"
+        )
+        self.measure_clear_button.setEnabled(True)
+
     def _sync_freeform_controls(self) -> None:
         mode = self.freeform_draw_mode()
         self.freeform_shape_combo.setEnabled(mode == FreeformDrawMode.STAMP_APPLIQUE)
+        self.freeform_smooth_curve_check.setEnabled(mode == FreeformDrawMode.DRAW_POLYGON)
         self.freeform_size_spin.setEnabled(mode != FreeformDrawMode.DRAW_POLYGON)
         self.freeform_rotation_spin.setEnabled(mode != FreeformDrawMode.DRAW_POLYGON)
+
+    def freeform_smooth_curve_enabled(self) -> bool:
+        return self.freeform_smooth_curve_check.isChecked()
 
     def _on_freeform_mode_changed(self) -> None:
         self._sync_freeform_controls()
@@ -841,6 +994,7 @@ class ToolOptionsBar(QWidget):
             self._syncing = False
 
     def set_selection_count(self, count: int) -> None:
+        self._selected_freeform_name = None
         suffix = "cell" if count == 1 else "cells"
         self.selection_count_label.setText(f"{count} {suffix} selected")
         self.save_selection_button.setVisible(True)
@@ -848,20 +1002,74 @@ class ToolOptionsBar(QWidget):
         self.copy_selection_button.setVisible(True)
         self.copy_selection_button.setEnabled(count > 0)
         self.paste_selection_button.setVisible(True)
-        self.delete_freeform_button.setVisible(False)
+        for btn in (
+            self.edit_freeform_nodes_button,
+            self.duplicate_freeform_button,
+            self.flip_h_freeform_button,
+            self.flip_v_freeform_button,
+            self.forward_freeform_button,
+            self.backward_freeform_button,
+            self.center_freeform_button,
+            self.delete_freeform_button,
+        ):
+            btn.setVisible(False)
+        self.set_freeform_node_edit_checked(False)
         self.clear_selection_button.setEnabled(count > 0)
 
     def set_clipboard_available(self, available: bool) -> None:
         self.paste_selection_button.setEnabled(available)
 
-    def set_selected_freeform_label(self, label: str | None) -> None:
-        if label:
+    def _on_edit_nodes_toggled(self, checked: bool) -> None:
+        if self._syncing:
+            return
+        self._refresh_selected_freeform_prompt(checked)
+        self.edit_freeform_nodes_toggled.emit(checked)
+
+    def _refresh_selected_freeform_prompt(self, node_edit: bool) -> None:
+        name = self._selected_freeform_name
+        if not name:
+            return
+        if node_edit:
             self.selection_count_label.setText(
-                f"Selected: {label} (drag to move, corners to scale, top handle to rotate)"
+                f"Edit Points: {name} (drag points • dbl-click edge to add • right-click to delete)"
             )
+        else:
+            self.selection_count_label.setText(f"Selected: {name}")
+
+    def set_freeform_node_edit_checked(self, checked: bool) -> None:
+        self._syncing = True
+        try:
+            self.edit_freeform_nodes_button.setChecked(bool(checked))
+        finally:
+            self._syncing = False
+        self._refresh_selected_freeform_prompt(bool(checked))
+
+    def set_selected_freeform_label(
+        self,
+        label: str | None,
+        *,
+        item_kind: str = "",
+        is_freeform_layer: bool = False,
+    ) -> None:
+        if label:
+            self._selected_freeform_name = label
+            self._refresh_selected_freeform_prompt(self.edit_freeform_nodes_button.isChecked())
             self.save_selection_button.setVisible(False)
             self.copy_selection_button.setVisible(False)
             self.paste_selection_button.setVisible(False)
+            can_node_edit = is_freeform_layer and item_kind == "polygon"
+            self.edit_freeform_nodes_button.setVisible(can_node_edit)
+            if not can_node_edit:
+                self.set_freeform_node_edit_checked(False)
+            for btn in (
+                self.duplicate_freeform_button,
+                self.flip_h_freeform_button,
+                self.flip_v_freeform_button,
+                self.forward_freeform_button,
+                self.backward_freeform_button,
+            ):
+                btn.setVisible(is_freeform_layer)
+            self.center_freeform_button.setVisible(is_freeform_layer)
             self.delete_freeform_button.setVisible(True)
             self.clear_selection_button.setEnabled(True)
         else:

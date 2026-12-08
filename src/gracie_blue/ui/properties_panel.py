@@ -39,6 +39,7 @@ from gracie_blue.models import (
 )
 from gracie_blue.operations.units import display_to_inches, inches_to_display, unit_suffix
 from gracie_blue.ui.dialogs import GRID_TYPE_LABELS, IMAGE_FILE_FILTER
+from gracie_blue.ui.fabric_color_picker import FabricColorPickerDialog
 from gracie_blue.ui.icons import render_fabric_icon, render_ui_icon
 from gracie_blue.ui.theme import ThemeName
 
@@ -188,6 +189,13 @@ class PropertiesPanelWidget(QWidget):
         str, str, str, float, float, float, float
     )  # layer_id, item_kind, item_id, x_in, y_in, scale, rotation_deg
     freeform_item_deleted = Signal(str, str, str)  # layer_id, item_kind, item_id
+    freeform_item_duplicated = Signal(str, str, str)  # layer_id, item_kind, item_id
+    freeform_item_flipped = Signal(str, str, str, str)  # layer_id, item_kind, item_id, "h"|"v"
+    freeform_item_reordered = Signal(
+        str, str, str, str
+    )  # layer_id, item_kind, item_id, "back"|"backward"|"forward"|"front"
+    freeform_polygon_smoothed = Signal(str, str)  # layer_id, polygon_id
+    freeform_fabric_applied = Signal(str, str, object)  # layer_id, polygon_id, Fabric
     reference_spec_changed = Signal(
         str, str, float, float, float, float, float
     )  # layer_id, image_path, x_in, y_in, width_in, height_in, rotation_deg
@@ -204,6 +212,7 @@ class PropertiesPanelWidget(QWidget):
         self._syncing: bool = False
         self._current_layer_id: str | None = None
         self._current_layer: Layer | None = None
+        self._current_document: QuiltDocument | None = None
         self._blocks: list[Block] = []
         self._fabrics: list[Fabric] = []
         self._display_units: DisplayUnits = "in"
@@ -445,7 +454,32 @@ class PropertiesPanelWidget(QWidget):
         self.border_pieced_unit_spin = self._make_inch_spin(0.5, 24.0, 4.0)
 
         self.border_edge_fabric_combo = QComboBox()
+        self.border_edge_color_btn = QPushButton("Color…")
+        self.border_edge_color_btn.setToolTip(
+            "Choose a Sketch Color (or search all fabrics) for the border edges"
+        )
+        self.border_edge_color_btn.clicked.connect(lambda: self._pick_border_color("edge"))
+        self._border_edge_row = QWidget()
+        edge_row = QHBoxLayout(self._border_edge_row)
+        edge_row.setContentsMargins(0, 0, 0, 0)
+        edge_row.setSpacing(4)
+        edge_row.addWidget(self.border_edge_fabric_combo, 1)
+        edge_row.addWidget(self.border_edge_color_btn)
+
         self.border_secondary_fabric_combo = QComboBox()
+        self.border_secondary_color_btn = QPushButton("Color…")
+        self.border_secondary_color_btn.setToolTip(
+            "Choose a Sketch Color (or search all fabrics) for cornerstones or pieced accents"
+        )
+        self.border_secondary_color_btn.clicked.connect(
+            lambda: self._pick_border_color("secondary")
+        )
+        self._border_secondary_row = QWidget()
+        sec_row = QHBoxLayout(self._border_secondary_row)
+        sec_row.setContentsMargins(0, 0, 0, 0)
+        sec_row.setSpacing(4)
+        sec_row.addWidget(self.border_secondary_fabric_combo, 1)
+        sec_row.addWidget(self.border_secondary_color_btn)
 
         self.border_inner_x_spin = self._make_inch_spin(-100.0, 200.0, 0.0)
         self.border_inner_y_spin = self._make_inch_spin(-100.0, 200.0, 0.0)
@@ -468,8 +502,8 @@ class PropertiesPanelWidget(QWidget):
         form.addRow("Fill Mode:", self.border_fill_combo)
         form.addRow("Pieced Unit:", self.border_pieced_block_combo)
         form.addRow("Unit Length:", self.border_pieced_unit_spin)
-        form.addRow("Edge Fabric:", self.border_edge_fabric_combo)
-        form.addRow("Corner / Alt:", self.border_secondary_fabric_combo)
+        form.addRow("Edge Fabric / Color:", self._border_edge_row)
+        form.addRow("Corner / Alt:", self._border_secondary_row)
         form.addRow("Inner X:", self.border_inner_x_spin)
         form.addRow("Inner Y:", self.border_inner_y_spin)
         form.addRow("Inner Width:", self.border_inner_w_spin)
@@ -523,6 +557,23 @@ class PropertiesPanelWidget(QWidget):
         self.freeform_name_edit = QLineEdit()
         self.freeform_name_edit.setPlaceholderText("Shape name")
         self.freeform_name_edit.editingFinished.connect(self._on_freeform_name_edited)
+
+        self.freeform_fabric_combo = QComboBox()
+        self.freeform_fabric_combo.currentIndexChanged.connect(
+            self._on_freeform_fabric_combo_changed
+        )
+        self.freeform_color_btn = QPushButton("Color…")
+        self.freeform_color_btn.setToolTip(
+            "Choose a Sketch Color (or search all fabrics) for this appliqué shape"
+        )
+        self.freeform_color_btn.clicked.connect(self._pick_freeform_color)
+        self._freeform_fabric_row = QWidget()
+        ff_fab_lay = QHBoxLayout(self._freeform_fabric_row)
+        ff_fab_lay.setContentsMargins(0, 0, 0, 0)
+        ff_fab_lay.setSpacing(4)
+        ff_fab_lay.addWidget(self.freeform_fabric_combo, 1)
+        ff_fab_lay.addWidget(self.freeform_color_btn)
+
         self.freeform_x_spin = self._make_inch_spin(-100.0, 300.0, 0.0)
         self.freeform_y_spin = self._make_inch_spin(-100.0, 300.0, 0.0)
         self.freeform_scale_spin = QDoubleSpinBox()
@@ -537,15 +588,72 @@ class PropertiesPanelWidget(QWidget):
         self.freeform_rot_spin.setSingleStep(15.0)
         self.freeform_rot_spin.setSuffix("°")
 
+        # Stack Order (Z-Order) controls
+        self.freeform_back_btn = QPushButton("Back")
+        self.freeform_back_btn.setToolTip("Send shape to the bottom of this appliqué layer")
+        self.freeform_back_btn.clicked.connect(lambda: self._on_reorder_freeform_item("back"))
+        self.freeform_backward_btn = QPushButton("Down")
+        self.freeform_backward_btn.setToolTip("Send shape one step backward in stacking order")
+        self.freeform_backward_btn.clicked.connect(
+            lambda: self._on_reorder_freeform_item("backward")
+        )
+        self.freeform_forward_btn = QPushButton("Up")
+        self.freeform_forward_btn.setToolTip("Bring shape one step forward in stacking order")
+        self.freeform_forward_btn.clicked.connect(
+            lambda: self._on_reorder_freeform_item("forward")
+        )
+        self.freeform_front_btn = QPushButton("Front")
+        self.freeform_front_btn.setToolTip("Bring shape to the top of this appliqué layer")
+        self.freeform_front_btn.clicked.connect(lambda: self._on_reorder_freeform_item("front"))
+        self._freeform_order_row = QWidget()
+        ord_lay = QHBoxLayout(self._freeform_order_row)
+        ord_lay.setContentsMargins(0, 0, 0, 0)
+        ord_lay.setSpacing(3)
+        for btn in (
+            self.freeform_back_btn,
+            self.freeform_backward_btn,
+            self.freeform_forward_btn,
+            self.freeform_front_btn,
+        ):
+            ord_lay.addWidget(btn)
+
+        # Quick transform actions (Duplicate, Flip H, Flip V, Smooth)
+        self.freeform_duplicate_btn = QPushButton("Duplicate")
+        self.freeform_duplicate_btn.setToolTip("Duplicate selected shape (Ctrl+D)")
+        self.freeform_duplicate_btn.clicked.connect(self._on_duplicate_freeform_item)
+        self.freeform_flip_h_btn = QPushButton("Flip H")
+        self.freeform_flip_h_btn.setToolTip("Mirror shape horizontally")
+        self.freeform_flip_h_btn.clicked.connect(lambda: self._on_flip_freeform_item("h"))
+        self.freeform_flip_v_btn = QPushButton("Flip V")
+        self.freeform_flip_v_btn.setToolTip("Mirror shape vertically")
+        self.freeform_flip_v_btn.clicked.connect(lambda: self._on_flip_freeform_item("v"))
+        self._freeform_edit_row = QWidget()
+        ed_lay = QHBoxLayout(self._freeform_edit_row)
+        ed_lay.setContentsMargins(0, 0, 0, 0)
+        ed_lay.setSpacing(4)
+        ed_lay.addWidget(self.freeform_duplicate_btn)
+        ed_lay.addWidget(self.freeform_flip_h_btn)
+        ed_lay.addWidget(self.freeform_flip_v_btn)
+
+        self.freeform_smooth_btn = QPushButton("Smooth Curve")
+        self.freeform_smooth_btn.setToolTip(
+            "Convert sharp corners of this appliqué polygon into smooth organic curves"
+        )
+        self.freeform_smooth_btn.clicked.connect(self._on_smooth_freeform_polygon)
+
         self.freeform_delete_item_btn = QPushButton("Delete Selected Item")
         self.freeform_delete_item_btn.clicked.connect(self._on_delete_freeform_item)
 
         form.addRow("Item:", self.freeform_item_combo)
         form.addRow("Shape Name:", self.freeform_name_edit)
+        form.addRow("Fabric / Color:", self._freeform_fabric_row)
         form.addRow("Position X:", self.freeform_x_spin)
         form.addRow("Position Y:", self.freeform_y_spin)
         form.addRow("Scale:", self.freeform_scale_spin)
         form.addRow("Rotation:", self.freeform_rot_spin)
+        form.addRow("Stack Order:", self._freeform_order_row)
+        form.addRow("Actions:", self._freeform_edit_row)
+        form.addRow("", self.freeform_smooth_btn)
         form.addRow("", self.freeform_delete_item_btn)
 
         self.freeform_item_combo.currentIndexChanged.connect(self._on_freeform_item_selected)
@@ -668,6 +776,7 @@ class PropertiesPanelWidget(QWidget):
                 self.border_secondary_fabric_combo,
                 self.grid_sashing_fabric_combo,
                 self.grid_sashing_corner_fabric_combo,
+                self.freeform_fabric_combo,
             ):
                 combo.clear()
                 for fab in capped:
@@ -685,6 +794,7 @@ class PropertiesPanelWidget(QWidget):
         try:
             self._current_layer = layer
             self._current_layer_id = layer.id if layer is not None else None
+            self._current_document = document
 
             if document is not None:
                 self.quilt_group.setEnabled(True)
@@ -820,6 +930,24 @@ class PropertiesPanelWidget(QWidget):
                 return
         self.border_pieced_block_combo.setCurrentIndex(0)
 
+    @staticmethod
+    def _select_or_insert_combo_fabric(combo: QComboBox, fabric: Fabric) -> None:
+        for idx in range(combo.count()):
+            existing = combo.itemData(idx)
+            if isinstance(existing, Fabric):
+                if (
+                    fabric.source_library_id is not None
+                    and existing.source_library_id == fabric.source_library_id
+                ) or (
+                    existing.name == fabric.name
+                    and existing.color_hex.upper() == fabric.color_hex.upper()
+                    and existing.fabric_type == fabric.fabric_type
+                ):
+                    combo.setCurrentIndex(idx)
+                    return
+        combo.insertItem(0, render_fabric_icon(fabric, 16), fabric.name, fabric)
+        combo.setCurrentIndex(0)
+
     def _select_border_fabrics_in_combos(
         self,
         bspec: BorderSpec,
@@ -829,11 +957,10 @@ class PropertiesPanelWidget(QWidget):
             return
         edge_key = next(iter(bspec.edge_fabrics.values()), None)
         if edge_key and edge_key in document.fabrics:
-            edge_name = document.fabrics[edge_key].name
-            for idx in range(self.border_edge_fabric_combo.count()):
-                if self.border_edge_fabric_combo.itemText(idx) == edge_name:
-                    self.border_edge_fabric_combo.setCurrentIndex(idx)
-                    break
+            self._select_or_insert_combo_fabric(
+                self.border_edge_fabric_combo,
+                document.fabrics[edge_key],
+            )
 
         sec_key = (
             bspec.pieced_slot_fabrics.get(2)
@@ -841,11 +968,10 @@ class PropertiesPanelWidget(QWidget):
             else next(iter(bspec.cornerstone_fabrics.values()), None)
         )
         if sec_key and sec_key in document.fabrics:
-            sec_name = document.fabrics[sec_key].name
-            for idx in range(self.border_secondary_fabric_combo.count()):
-                if self.border_secondary_fabric_combo.itemText(idx) == sec_name:
-                    self.border_secondary_fabric_combo.setCurrentIndex(idx)
-                    break
+            self._select_or_insert_combo_fabric(
+                self.border_secondary_fabric_combo,
+                document.fabrics[sec_key],
+            )
 
     def _select_sashing_fabrics_in_combos(
         self,
@@ -1037,7 +1163,7 @@ class PropertiesPanelWidget(QWidget):
         )
         sync_form_row_enabled(
             bf,
-            self.border_secondary_fabric_combo,
+            self._border_secondary_row,
             is_pieced or is_cornerstone,
             disabled_reason="Applies to Cornerstone corners or Pieced Borders",
         )
@@ -1227,6 +1353,40 @@ class PropertiesPanelWidget(QWidget):
         if isinstance(fabric, Fabric):
             self.border_fabric_applied.emit(self._current_layer_id, target_kind, fabric)
 
+    def _pick_border_color(self, target_kind: str) -> None:
+        if self._current_layer_id is None:
+            return
+        combo = (
+            self.border_edge_fabric_combo
+            if target_kind == "edge"
+            else self.border_secondary_fabric_combo
+        )
+        cur = combo.currentData()
+        cur_fab = cur if isinstance(cur, Fabric) else None
+        title = (
+            "Choose Border Edge Fabric or Color"
+            if target_kind == "edge"
+            else "Choose Cornerstone / Alt Fabric or Color"
+        )
+        dlg = FabricColorPickerDialog(
+            fabrics=self._fabrics,
+            current_fabric=cur_fab,
+            current_color_hex=cur_fab.color_hex if cur_fab is not None else None,
+            title=title,
+            initial_tab="colors",
+            dark_mode=self._dark_mode,
+            parent=self,
+        )
+        if dlg.exec() == FabricColorPickerDialog.DialogCode.Accepted:
+            chosen = dlg.selected_fabric()
+            if chosen is not None:
+                self._syncing = True
+                try:
+                    self._select_or_insert_combo_fabric(combo, chosen)
+                finally:
+                    self._syncing = False
+                self.border_fabric_applied.emit(self._current_layer_id, target_kind, chosen)
+
     def _on_wrap_border_clicked(self) -> None:
         if self._current_layer_id is not None:
             self.wrap_border_requested.emit(self._current_layer_id)
@@ -1270,10 +1430,14 @@ class PropertiesPanelWidget(QWidget):
         )
         for widget in (
             self.freeform_name_edit,
+            self._freeform_fabric_row,
             self.freeform_x_spin,
             self.freeform_y_spin,
             self.freeform_scale_spin,
             self.freeform_rot_spin,
+            self._freeform_order_row,
+            self._freeform_edit_row,
+            self.freeform_smooth_btn,
             self.freeform_delete_item_btn,
         ):
             sync_form_row_enabled(
@@ -1310,6 +1474,17 @@ class PropertiesPanelWidget(QWidget):
                 self.freeform_y_spin.set_inches(poly.y_in)
                 self.freeform_scale_spin.setValue(poly.scale)
                 self.freeform_rot_spin.setValue(poly.rotation_deg)
+                sync_form_row_enabled(self._freeform_form, self._freeform_fabric_row, True)
+                sync_form_row_enabled(self._freeform_form, self.freeform_smooth_btn, True)
+                if (
+                    self._current_document is not None
+                    and poly.fabric_id
+                    and poly.fabric_id in self._current_document.fabrics
+                ):
+                    self._select_or_insert_combo_fabric(
+                        self.freeform_fabric_combo,
+                        self._current_document.fabrics[poly.fabric_id],
+                    )
             else:
                 fb = layer.get_block(item_id)
                 self.freeform_name_edit.setText(fb.name or fb.block_key)
@@ -1317,6 +1492,20 @@ class PropertiesPanelWidget(QWidget):
                 self.freeform_y_spin.set_inches(fb.y_in)
                 self.freeform_scale_spin.setValue(fb.scale)
                 self.freeform_rot_spin.setValue(fb.rotation_deg)
+                sync_form_row_enabled(
+                    self._freeform_form,
+                    self._freeform_fabric_row,
+                    False,
+                    disabled_reason=(
+                        "Floating blocks have multiple patches — use Recolor (G) to color slots"
+                    ),
+                )
+                sync_form_row_enabled(
+                    self._freeform_form,
+                    self.freeform_smooth_btn,
+                    False,
+                    disabled_reason="Smooth Curve applies to appliqué shapes",
+                )
         except KeyError:
             pass
 
@@ -1379,6 +1568,73 @@ class PropertiesPanelWidget(QWidget):
         if parsed is None:
             return
         self.freeform_item_deleted.emit(self._current_layer_id, parsed[0], parsed[1])
+
+    def _on_duplicate_freeform_item(self) -> None:
+        if self._current_layer_id is None:
+            return
+        parsed = self._parse_freeform_item_data(self.freeform_item_combo.currentData())
+        if parsed is not None:
+            self.freeform_item_duplicated.emit(self._current_layer_id, parsed[0], parsed[1])
+
+    def _on_flip_freeform_item(self, axis: str) -> None:
+        if self._current_layer_id is None:
+            return
+        parsed = self._parse_freeform_item_data(self.freeform_item_combo.currentData())
+        if parsed is not None:
+            self.freeform_item_flipped.emit(self._current_layer_id, parsed[0], parsed[1], axis)
+
+    def _on_reorder_freeform_item(self, direction: str) -> None:
+        if self._current_layer_id is None:
+            return
+        parsed = self._parse_freeform_item_data(self.freeform_item_combo.currentData())
+        if parsed is not None:
+            self.freeform_item_reordered.emit(
+                self._current_layer_id, parsed[0], parsed[1], direction
+            )
+
+    def _on_smooth_freeform_polygon(self) -> None:
+        if self._current_layer_id is None:
+            return
+        parsed = self._parse_freeform_item_data(self.freeform_item_combo.currentData())
+        if parsed is not None and parsed[0] == "polygon":
+            self.freeform_polygon_smoothed.emit(self._current_layer_id, parsed[1])
+
+    def _on_freeform_fabric_combo_changed(self) -> None:
+        if self._syncing or self._current_layer_id is None:
+            return
+        parsed = self._parse_freeform_item_data(self.freeform_item_combo.currentData())
+        if parsed is None or parsed[0] != "polygon":
+            return
+        fab = self.freeform_fabric_combo.currentData()
+        if isinstance(fab, Fabric):
+            self.freeform_fabric_applied.emit(self._current_layer_id, parsed[1], fab)
+
+    def _pick_freeform_color(self) -> None:
+        if self._current_layer_id is None:
+            return
+        parsed = self._parse_freeform_item_data(self.freeform_item_combo.currentData())
+        if parsed is None or parsed[0] != "polygon":
+            return
+        cur = self.freeform_fabric_combo.currentData()
+        cur_fab = cur if isinstance(cur, Fabric) else None
+        dlg = FabricColorPickerDialog(
+            fabrics=self._fabrics,
+            current_fabric=cur_fab,
+            current_color_hex=cur_fab.color_hex if cur_fab is not None else None,
+            title="Choose Appliqué Shape Fabric or Color",
+            initial_tab="colors",
+            dark_mode=self._dark_mode,
+            parent=self,
+        )
+        if dlg.exec() == FabricColorPickerDialog.DialogCode.Accepted:
+            chosen = dlg.selected_fabric()
+            if chosen is not None:
+                self._syncing = True
+                try:
+                    self._select_or_insert_combo_fabric(self.freeform_fabric_combo, chosen)
+                finally:
+                    self._syncing = False
+                self.freeform_fabric_applied.emit(self._current_layer_id, parsed[1], chosen)
 
     def _on_browse_reference_image(self) -> None:
         selected, _ = QFileDialog.getOpenFileName(

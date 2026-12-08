@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import math
+from dataclasses import dataclass
 from enum import StrEnum
 
 from PySide6.QtCore import QPoint, QPointF, QRectF, Qt, Signal
@@ -41,6 +42,7 @@ from gracie_blue.geometry import (
     is_modular_grid,
     map_patch_to_cell,
     polygon_interior_point,
+    smooth_closed_polygon,
     snap_modular_block_position,
     snap_modular_block_size,
     transform_normalized_polygon,
@@ -58,6 +60,7 @@ from gracie_blue.models import (
     ReferenceLayer,
 )
 from gracie_blue.operations import resolve_floating_patch_fabric, resolve_patch_fabric
+from gracie_blue.operations.units import format_length
 from gracie_blue.ui.textures import (
     build_fabric_brush,
     load_swatch_pixmap,
@@ -77,6 +80,20 @@ class CanvasTool(StrEnum):
     SELECT_CELLS = "select_cells"
     DRAW_FREEFORM = "draw_freeform"
     EYEDROPPER = "eyedropper"
+    PAN = "pan"
+    MEASURE = "measure"
+
+
+@dataclass(frozen=True)
+class CanvasMeasurement:
+    """Two-point ruler measurement in quilt inches."""
+
+    start_in: Point
+    end_in: Point
+    distance_in: float
+    dx_in: float
+    dy_in: float
+    angle_deg: float
 
 
 class PatchGraphicsItem(QGraphicsPolygonItem):
@@ -198,6 +215,8 @@ class QuiltCanvasView(QGraphicsView):
     freeform_item_transformed = Signal(
         str, str, str, float, float, float, float
     )  # layer_id, item_kind, item_id, x_in, y_in, scale, rotation_deg
+    freeform_polygon_points_changed = Signal(str, str, list)  # layer_id, poly_id, list[Point]
+    freeform_node_edit_toggled = Signal(bool)
     freeform_drag_finished = Signal()
     freeform_item_delete_requested = Signal(str, str, str)  # layer_id, item_kind, item_id
     canvas_point_clicked = Signal(
@@ -211,6 +230,7 @@ class QuiltCanvasView(QGraphicsView):
     eyedropper_block_coloring_sampled = Signal(
         str, object
     )  # block_key, dict[int, str] (slot -> fabric_key)
+    measurement_changed = Signal(object)  # CanvasMeasurement | None
     viewport_changed = Signal()
 
     def __init__(self, parent: QWidget | None = None) -> None:
@@ -250,6 +270,7 @@ class QuiltCanvasView(QGraphicsView):
         self._paint_stroke_any: bool = False
         self._paint_drag_on_recolor: bool = True
         self._polygon_draw_mode: bool = False
+        self._draft_polygon_smooth: bool = False
         self._draft_polygon_pts: list[Point] = []
         self._draft_preview_items: list[object] = []
 
@@ -257,12 +278,18 @@ class QuiltCanvasView(QGraphicsView):
         self._selected_freeform: tuple[str, str, str] | None = None
         self._freeform_overlay_items: list[object] = []
         self._freeform_handles_in: dict[str, Point] = {}
-        self._ff_drag_mode: str | None = None  # "move" | "scale" | "rotate"
+        self._ff_drag_mode: str | None = None  # "move" | "scale" | "rotate" | "node"
         self._ff_drag_start_in: Point = (0.0, 0.0)
         self._ff_drag_orig: tuple[float, float, float, float] = (0.0, 0.0, 1.0, 0.0)
+        self._ff_node_edit_mode: bool = False
+        self._ff_drag_node_index: int | None = None
         self._fpp_last_scale: float = 1.0
         self._snap_guides_enabled: bool = True
         self._snap_guide_items: list[QGraphicsLineItem] = []
+        self._is_measuring: bool = False
+        self._measure_start_in: Point | None = None
+        self._measure_end_in: Point | None = None
+        self._measure_overlay_items: list[object] = []
         self._active_snap_guides: list[tuple[str, float]] = []
 
         self.setRenderHints(
@@ -417,8 +444,141 @@ class QuiltCanvasView(QGraphicsView):
         self._active_tool = tool
         if tool != CanvasTool.DRAW_FREEFORM:
             self.cancel_draft_polygon()
+        if tool != CanvasTool.MEASURE and self._measure_start_in is not None:
+            self.clear_measurement()
+        if tool != CanvasTool.SELECT_CELLS and self._ff_node_edit_mode:
+            self.set_freeform_node_edit_mode(False)
         self._clear_hover()
         self._update_cursor()
+
+    def current_measurement(self) -> CanvasMeasurement | None:
+        """Return the active two-point measurement, or None if cleared."""
+        if self._measure_start_in is None or self._measure_end_in is None:
+            return None
+        x0, y0 = self._measure_start_in
+        x1, y1 = self._measure_end_in
+        dx = x1 - x0
+        dy = y1 - y0
+        dist = math.hypot(dx, dy)
+        angle = math.degrees(math.atan2(-dy, dx)) % 360.0
+        return CanvasMeasurement(
+            start_in=(x0, y0),
+            end_in=(x1, y1),
+            distance_in=dist,
+            dx_in=abs(dx),
+            dy_in=abs(dy),
+            angle_deg=angle,
+        )
+
+    def measure_between(self, start_in: Point, end_in: Point) -> CanvasMeasurement:
+        """Programmatically set a two-point measurement on the canvas."""
+        self._measure_start_in = (float(start_in[0]), float(start_in[1]))
+        self._measure_end_in = (float(end_in[0]), float(end_in[1]))
+        self._rebuild_measurement_overlay()
+        m = self.current_measurement()
+        assert m is not None
+        self.measurement_changed.emit(m)
+        return m
+
+    def clear_measurement(self) -> None:
+        """Remove any active tape-measure overlay from the canvas."""
+        self._is_measuring = False
+        self._measure_start_in = None
+        self._measure_end_in = None
+        self._rebuild_measurement_overlay()
+        self.measurement_changed.emit(None)
+
+    def _clear_measurement_overlay_items(self) -> None:
+        for item in self._measure_overlay_items:
+            if item.scene() is self._scene:  # type: ignore[union-attr]
+                self._scene.removeItem(item)  # type: ignore[arg-type]
+        self._measure_overlay_items.clear()
+
+    def _rebuild_measurement_overlay(self) -> None:
+        self._clear_measurement_overlay_items()
+        m = self.current_measurement()
+        if m is None:
+            return
+        p0 = self.inches_to_scene(*m.start_in)
+        p1 = self.inches_to_scene(*m.end_in)
+
+        # Crisp high-contrast halo + amber tape line
+        halo_pen = QPen(QColor(255, 255, 255, 210), 4.0)
+        halo_pen.setCosmetic(True)
+        halo_pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+        halo = QGraphicsLineItem(p0.x(), p0.y(), p1.x(), p1.y())
+        halo.setPen(halo_pen)
+        halo.setZValue(1005.0)
+        self._scene.addItem(halo)
+        self._measure_overlay_items.append(halo)
+
+        line_pen = QPen(QColor("#D97706"), 2.0, Qt.PenStyle.DashLine)
+        line_pen.setDashPattern([6.0, 4.0])
+        line_pen.setCosmetic(True)
+        line = QGraphicsLineItem(p0.x(), p0.y(), p1.x(), p1.y())
+        line.setPen(line_pen)
+        line.setZValue(1006.0)
+        self._scene.addItem(line)
+        self._measure_overlay_items.append(line)
+
+        # Endpoint pins (screen-size invariant)
+        pin_pen = QPen(QColor("#111827"), 1.3)
+        pin_brush = QBrush(QColor("#FBBF24"))
+        for pt in (p0, p1):
+            pin = QGraphicsEllipseItem(-4.0, -4.0, 8.0, 8.0)
+            pin.setPos(pt)
+            pin.setPen(pin_pen)
+            pin.setBrush(pin_brush)
+            pin.setFlag(pin.GraphicsItemFlag.ItemIgnoresTransformations, True)
+            pin.setZValue(1007.0)
+            self._scene.addItem(pin)
+            self._measure_overlay_items.append(pin)
+
+        # Floating distance badge at midpoint (screen-size invariant)
+        units = self._document.display_units if self._document is not None else "in"
+        label_text = format_length(m.distance_in, units)
+        mid = QPointF((p0.x() + p1.x()) * 0.5, (p0.y() + p1.y()) * 0.5)
+
+        txt = QGraphicsSimpleTextItem(label_text)
+        font = QFont("Sans Serif", 9)
+        font.setBold(True)
+        txt.setFont(font)
+        txt.setBrush(QBrush(QColor("#FFFFFF")))
+        br = txt.boundingRect()
+        pad_x, pad_y = 6.0, 3.0
+        pill = QGraphicsRectItem(
+            -br.width() * 0.5 - pad_x,
+            -br.height() - 10.0 - pad_y,
+            br.width() + pad_x * 2.0,
+            br.height() + pad_y * 2.0,
+        )
+        pill.setPos(mid)
+        pill.setBrush(QBrush(QColor(17, 24, 39, 225)))
+        pill.setPen(QPen(QColor("#FBBF24"), 1.2))
+        pill.setFlag(pill.GraphicsItemFlag.ItemIgnoresTransformations, True)
+        pill.setZValue(1008.0)
+        self._scene.addItem(pill)
+        self._measure_overlay_items.append(pill)
+
+        txt.setParentItem(pill)
+        txt.setPos(-br.width() * 0.5, -br.height() - 10.0)
+
+    @staticmethod
+    def _constrain_measure_point(
+        start_in: Point,
+        raw_end_in: Point,
+        modifiers: Qt.KeyboardModifiers,
+    ) -> Point:
+        if not bool(modifiers & Qt.KeyboardModifier.ShiftModifier):
+            return raw_end_in
+        dx = raw_end_in[0] - start_in[0]
+        dy = raw_end_in[1] - start_in[1]
+        dist = math.hypot(dx, dy)
+        if dist < 1e-6:
+            return raw_end_in
+        ang = math.atan2(dy, dx)
+        snapped = round(ang / (math.pi / 4.0)) * (math.pi / 4.0)
+        return (start_in[0] + dist * math.cos(snapped), start_in[1] + dist * math.sin(snapped))
 
     def set_paint_drag_on_recolor(self, enabled: bool) -> None:
         """Enable click-and-drag fabric painting with RECOLOR tool (typically Patch scope)."""
@@ -469,6 +629,10 @@ class QuiltCanvasView(QGraphicsView):
         if not enabled:
             self.cancel_draft_polygon()
 
+    def set_polygon_smooth_mode(self, enabled: bool) -> None:
+        self._draft_polygon_smooth = bool(enabled)
+        self._rebuild_draft_polygon_preview()
+
     def cancel_draft_polygon(self) -> None:
         self._draft_polygon_pts.clear()
         self._rebuild_draft_polygon_preview()
@@ -478,6 +642,8 @@ class QuiltCanvasView(QGraphicsView):
             self.cancel_draft_polygon()
             return False
         pts = list(self._draft_polygon_pts)
+        if self._draft_polygon_smooth:
+            pts = smooth_closed_polygon(pts, subdivisions=6)
         self._draft_polygon_pts.clear()
         self._rebuild_draft_polygon_preview()
         self.freeform_polygon_finished.emit(pts)
@@ -490,7 +656,21 @@ class QuiltCanvasView(QGraphicsView):
         self._draft_preview_items.clear()
         if not self._draft_polygon_pts:
             return
-        line_pen = QPen(QColor("#2563EB"), 2.0, Qt.PenStyle.DashLine)
+        if self._draft_polygon_smooth and len(self._draft_polygon_pts) >= 3:
+            smoothed = smooth_closed_polygon(self._draft_polygon_pts, subdivisions=6)
+            curve_pen = QPen(QColor("#2563EB"), 2.0)
+            curve_pen.setCosmetic(True)
+            curve_item = QGraphicsPolygonItem(self._polygon_from_inches(smoothed))
+            curve_item.setPen(curve_pen)
+            curve_item.setBrush(QBrush(QColor(37, 99, 235, 34)))
+            curve_item.setZValue(979.0)
+            self._scene.addItem(curve_item)
+            self._draft_preview_items.append(curve_item)
+        line_pen = QPen(
+            QColor("#93C5FD" if self._draft_polygon_smooth else "#2563EB"),
+            1.4 if self._draft_polygon_smooth else 2.0,
+            Qt.PenStyle.DashLine,
+        )
         line_pen.setCosmetic(True)
         for i in range(len(self._draft_polygon_pts) - 1):
             p0 = self.inches_to_scene(*self._draft_polygon_pts[i])
@@ -604,6 +784,29 @@ class QuiltCanvasView(QGraphicsView):
         """Return active manipulation handle positions in quilt inches."""
         return dict(self._freeform_handles_in)
 
+    @property
+    def freeform_node_edit_mode(self) -> bool:
+        return self._ff_node_edit_mode
+
+    def set_freeform_node_edit_mode(
+        self,
+        enabled: bool,
+        *,
+        emit_signal: bool = True,
+    ) -> None:
+        can_edit = (
+            bool(enabled)
+            and self._selected_freeform is not None
+            and self._selected_freeform[1] == "polygon"
+        )
+        if self._ff_node_edit_mode == can_edit:
+            return
+        self._ff_node_edit_mode = can_edit
+        self._ff_drag_node_index = None
+        self._rebuild_freeform_selection_overlay()
+        if emit_signal:
+            self.freeform_node_edit_toggled.emit(can_edit)
+
     def set_selected_freeform_item(
         self,
         layer_id: str | None,
@@ -621,6 +824,10 @@ class QuiltCanvasView(QGraphicsView):
             self._rebuild_freeform_selection_overlay()
             return
         self._selected_freeform = new_sel
+        if self._ff_node_edit_mode and (new_sel is None or new_sel[1] != "polygon"):
+            self._ff_node_edit_mode = False
+            self._ff_drag_node_index = None
+            self.freeform_node_edit_toggled.emit(False)
         self._rebuild_freeform_selection_overlay()
         if emit_signal:
             if new_sel is None:
@@ -723,8 +930,41 @@ class QuiltCanvasView(QGraphicsView):
         info = self._get_selected_freeform_model()
         if info is None:
             return
-        layer, _kind, _item_id, _cx, _cy, _scale, _rot, world_pts = info
+        layer, kind, _item_id, _cx, _cy, _scale, _rot, world_pts = info
         if not world_pts:
+            return
+
+        if self._ff_node_edit_mode and kind == "polygon" and isinstance(layer, FreeformLayer):
+            # Node-edit overlay: crisp polygon outline + draggable vertex handles
+            outline_pen = QPen(QColor("#2563EB"), 1.8)
+            outline_pen.setCosmetic(True)
+            outline = QGraphicsPolygonItem(self._polygon_from_inches(world_pts))
+            outline.setPen(outline_pen)
+            outline.setBrush(Qt.BrushStyle.NoBrush)
+            outline.setZValue(962.0)
+            self._scene.addItem(outline)
+            self._freeform_overlay_items.append(outline)
+
+            if layer.locked:
+                return
+
+            node_pen = QPen(QColor("#1D4ED8"), 1.6)
+            node_brush = QBrush(QColor("#FFFFFF"))
+            active_brush = QBrush(QColor("#FBBF24"))
+            for idx, pt in enumerate(world_pts):
+                self._freeform_handles_in[f"node:{idx}"] = pt
+                sp = self.inches_to_scene(*pt)
+                r = 4.5 if idx == self._ff_drag_node_index else 3.8
+                dot = QGraphicsEllipseItem(-r, -r, r * 2.0, r * 2.0)
+                dot.setFlag(
+                    QGraphicsEllipseItem.GraphicsItemFlag.ItemIgnoresTransformations, True
+                )
+                dot.setPos(sp)
+                dot.setPen(node_pen)
+                dot.setBrush(active_brush if idx == self._ff_drag_node_index else node_brush)
+                dot.setZValue(974.0)
+                self._scene.addItem(dot)
+                self._freeform_overlay_items.append(dot)
             return
 
         xs = [pt[0] for pt in world_pts]
@@ -946,6 +1186,7 @@ class QuiltCanvasView(QGraphicsView):
         self._freeform_overlay_items.clear()
         self._draft_preview_items.clear()
         self._snap_guide_items.clear()
+        self._measure_overlay_items.clear()
         self._active_snap_guides.clear()
         self._active_geometry = None
 
@@ -1005,6 +1246,7 @@ class QuiltCanvasView(QGraphicsView):
         self._rebuild_selection_overlay()
         self._rebuild_freeform_selection_overlay()
         self._rebuild_draft_polygon_preview()
+        self._rebuild_measurement_overlay()
 
     def _render_quilting_overlay(self, doc: QuiltDocument) -> None:
         spec = doc.quilting_overlay
@@ -1547,6 +1789,15 @@ class QuiltCanvasView(QGraphicsView):
             self._update_cursor()
             event.accept()
             return
+        if self._ff_node_edit_mode and event.key() == Qt.Key.Key_Escape:
+            self.set_freeform_node_edit_mode(False)
+            event.accept()
+            return
+        if self._active_tool == CanvasTool.MEASURE and event.key() == Qt.Key.Key_Escape:
+            if self._measure_start_in is not None:
+                self.clear_measurement()
+                event.accept()
+                return
         if self._active_tool == CanvasTool.DRAW_FREEFORM and self._polygon_draw_mode:
             if event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter):
                 self.finish_draft_polygon()
@@ -1599,13 +1850,14 @@ class QuiltCanvasView(QGraphicsView):
     def _update_cursor(self) -> None:
         if self._is_panning:
             self.viewport().setCursor(Qt.CursorShape.ClosedHandCursor)
-        elif self._space_pressed:
+        elif self._space_pressed or self._active_tool == CanvasTool.PAN:
             self.viewport().setCursor(Qt.CursorShape.OpenHandCursor)
         elif self._active_tool in (
             CanvasTool.PLACE_BLOCK,
             CanvasTool.RECOLOR,
             CanvasTool.DRAW_FREEFORM,
             CanvasTool.EYEDROPPER,
+            CanvasTool.MEASURE,
         ):
             self.viewport().setCursor(Qt.CursorShape.CrossCursor)
         else:
@@ -1666,6 +1918,10 @@ class QuiltCanvasView(QGraphicsView):
         if self._hover_item is None:
             return cell_key or ""
 
+        if self._active_tool in (CanvasTool.PAN, CanvasTool.MEASURE):
+            self._hover_item.setVisible(False)
+            return cell_key or ""
+
         if self._active_tool in (CanvasTool.RECOLOR, CanvasTool.EYEDROPPER):
             target_item = self._recolor_item_at_scene_pos(scene_pos)
             if target_item is not None:
@@ -1693,13 +1949,41 @@ class QuiltCanvasView(QGraphicsView):
 
     def mousePressEvent(self, event: QMouseEvent) -> None:
         if event.button() == Qt.MouseButton.MiddleButton or (
-            self._space_pressed and event.button() == Qt.MouseButton.LeftButton
+            event.button() == Qt.MouseButton.LeftButton
+            and (self._space_pressed or self._active_tool == CanvasTool.PAN)
         ):
             self._is_panning = True
             self._pan_start_pos = event.position().toPoint()
             self._update_cursor()
             event.accept()
             return
+
+        if self._active_tool == CanvasTool.MEASURE:
+            if event.button() == Qt.MouseButton.RightButton:
+                self.clear_measurement()
+                event.accept()
+                return
+            if event.button() == Qt.MouseButton.LeftButton:
+                scene_pos = self.mapToScene(event.position().toPoint())
+                pt_in = self.scene_to_inches(scene_pos)
+                self._is_measuring = True
+                self.measure_between(pt_in, pt_in)
+                event.accept()
+                return
+
+        if (
+            self._active_tool == CanvasTool.SELECT_CELLS
+            and self._ff_node_edit_mode
+            and event.button() == Qt.MouseButton.RightButton
+        ):
+            scene_pos = self.mapToScene(event.position().toPoint())
+            x_in, y_in = self.scene_to_inches(scene_pos)
+            handle = self._hit_freeform_handle(x_in, y_in)
+            if handle is not None and handle.startswith("node:"):
+                idx = int(handle.split(":", 1)[1])
+                if self.delete_selected_polygon_vertex(idx):
+                    event.accept()
+                    return
 
         if (
             self._active_tool == CanvasTool.SELECT_CELLS
@@ -1742,6 +2026,14 @@ class QuiltCanvasView(QGraphicsView):
 
         scene_pos = self.mapToScene(event.position().toPoint())
         x_in, y_in = self.scene_to_inches(scene_pos)
+        if self._is_measuring and self._measure_start_in is not None:
+            end_in = self._constrain_measure_point(
+                self._measure_start_in, (x_in, y_in), event.modifiers()
+            )
+            self.measure_between(self._measure_start_in, end_in)
+            self.cursor_moved_in.emit(end_in[0], end_in[1], "")
+            event.accept()
+            return
         if self._ff_drag_mode is not None:
             self._update_freeform_drag(x_in, y_in, event.modifiers())
             event.accept()
@@ -1764,8 +2056,13 @@ class QuiltCanvasView(QGraphicsView):
         super().mouseMoveEvent(event)
 
     def mouseReleaseEvent(self, event: QMouseEvent) -> None:
+        if self._is_measuring and event.button() == Qt.MouseButton.LeftButton:
+            self._is_measuring = False
+            event.accept()
+            return
         if self._ff_drag_mode is not None and event.button() == Qt.MouseButton.LeftButton:
             self._ff_drag_mode = None
+            self._ff_drag_node_index = None
             self._clear_snap_guides()
             self._update_cursor()
             self.freeform_drag_finished.emit()
@@ -1806,6 +2103,21 @@ class QuiltCanvasView(QGraphicsView):
             self.finish_draft_polygon()
             event.accept()
             return
+        if (
+            self._active_tool == CanvasTool.SELECT_CELLS
+            and event.button() == Qt.MouseButton.LeftButton
+        ):
+            scene_pos = self.mapToScene(event.position().toPoint())
+            x_in, y_in = self.scene_to_inches(scene_pos)
+            if self._ff_node_edit_mode and self.insert_selected_polygon_vertex_at(x_in, y_in):
+                event.accept()
+                return
+            ff_item = self._freeform_item_at_scene_pos(scene_pos)
+            if isinstance(ff_item, FreeformPolygonGraphicsItem):
+                self.set_selected_freeform_item(ff_item.layer_id, "polygon", ff_item.item_id)
+                self.set_freeform_node_edit_mode(not self._ff_node_edit_mode)
+                event.accept()
+                return
         super().mouseDoubleClickEvent(event)
 
     def _sample_at_scene_pos(self, scene_pos: QPointF) -> tuple[str, str]:
@@ -2023,16 +2335,30 @@ class QuiltCanvasView(QGraphicsView):
     ) -> None:
         x_in, y_in = self.scene_to_inches(scene_pos)
 
-        # 1. Check active freeform/modular/FPP selection handles first (scale / rotate)
+        # 1. Check active freeform/modular/FPP selection handles first (node / scale / rotate)
         handle = self._hit_freeform_handle(x_in, y_in)
         if handle is not None:
             info = self._get_selected_freeform_model()
             if info is not None and not info[0].locked:
+                if handle.startswith("node:"):
+                    self._ff_drag_mode = "node"
+                    self._ff_drag_node_index = int(handle.split(":", 1)[1])
+                    self._ff_drag_start_in = (x_in, y_in)
+                    self._ff_drag_orig = (info[3], info[4], info[5], info[6])
+                    self._rebuild_freeform_selection_overlay()
+                    return
                 self._ff_drag_mode = "rotate" if handle == "rotate" else "scale"
                 self._ff_drag_start_in = (x_in, y_in)
                 self._ff_drag_orig = (info[3], info[4], info[5], info[6])
                 self._fpp_last_scale = 1.0
                 return
+
+        if (
+            self._ff_node_edit_mode
+            and bool(modifiers & Qt.KeyboardModifier.ShiftModifier)
+            and self.insert_selected_polygon_vertex_at(x_in, y_in)
+        ):
+            return
 
         # 2. Check clicking directly on any freeform polygon, modular block, or FPP section
         ff_item = self._freeform_item_at_scene_pos(scene_pos)
@@ -2089,6 +2415,10 @@ class QuiltCanvasView(QGraphicsView):
         layer_id, kind, item_id = self._selected_freeform
         orig_x, orig_y, orig_scale, orig_rot = self._ff_drag_orig
         start_x, start_y = self._ff_drag_start_in
+
+        if self._ff_drag_mode == "node" and self._ff_drag_node_index is not None:
+            self.move_selected_polygon_vertex(self._ff_drag_node_index, x_in, y_in)
+            return
 
         if self._ff_drag_mode == "move":
             new_x = orig_x + (x_in - start_x)
@@ -2176,6 +2506,141 @@ class QuiltCanvasView(QGraphicsView):
             self.freeform_item_transformed.emit(
                 layer_id, kind, item_id, orig_x, orig_y, orig_scale, new_rot
             )
+
+    @staticmethod
+    def _world_to_polygon_local(
+        wx: float,
+        wy: float,
+        *,
+        cx: float,
+        cy: float,
+        scale: float,
+        rotation_deg: float,
+    ) -> Point:
+        dx = wx - cx
+        dy = wy - cy
+        rad = math.radians(rotation_deg)
+        cos_a = math.cos(rad)
+        sin_a = math.sin(rad)
+        inv_scale = 1.0 / max(1e-6, scale)
+        lx = (dx * cos_a + dy * sin_a) * inv_scale
+        ly = (-dx * sin_a + dy * cos_a) * inv_scale
+        return (lx, ly)
+
+    def move_selected_polygon_vertex(self, vertex_index: int, wx_in: float, wy_in: float) -> bool:
+        """Move one vertex of the currently selected FreeformPolygon to world ``(wx_in, wy_in)``."""
+        if self._document is None or self._selected_freeform is None:
+            return False
+        layer_id, kind, item_id = self._selected_freeform
+        if kind != "polygon":
+            return False
+        try:
+            layer = self._document.get_layer(layer_id)
+            if not isinstance(layer, FreeformLayer) or layer.locked:
+                return False
+            poly = layer.get_polygon(item_id)
+        except KeyError:
+            return False
+        if not (0 <= vertex_index < len(poly.points)):
+            return False
+        new_pts = list(poly.points)
+        new_pts[vertex_index] = self._world_to_polygon_local(
+            wx_in,
+            wy_in,
+            cx=poly.x_in,
+            cy=poly.y_in,
+            scale=poly.scale,
+            rotation_deg=poly.rotation_deg,
+        )
+        self.freeform_polygon_points_changed.emit(layer_id, item_id, new_pts)
+        return True
+
+    def delete_selected_polygon_vertex(self, vertex_index: int) -> bool:
+        """Delete a vertex from the selected FreeformPolygon (keeping at least 3 vertices)."""
+        if self._document is None or self._selected_freeform is None:
+            return False
+        layer_id, kind, item_id = self._selected_freeform
+        if kind != "polygon":
+            return False
+        try:
+            layer = self._document.get_layer(layer_id)
+            if not isinstance(layer, FreeformLayer) or layer.locked:
+                return False
+            poly = layer.get_polygon(item_id)
+        except KeyError:
+            return False
+        if len(poly.points) <= 3 or not (0 <= vertex_index < len(poly.points)):
+            return False
+        new_pts = [pt for i, pt in enumerate(poly.points) if i != vertex_index]
+        self.freeform_polygon_points_changed.emit(layer_id, item_id, new_pts)
+        self.freeform_drag_finished.emit()
+        return True
+
+    def insert_selected_polygon_vertex_at(
+        self,
+        wx_in: float,
+        wy_in: float,
+        *,
+        max_dist_in: float | None = None,
+    ) -> bool:
+        """Insert a new vertex onto the closest edge of the selected FreeformPolygon."""
+        if self._document is None or self._selected_freeform is None:
+            return False
+        layer_id, kind, item_id = self._selected_freeform
+        if kind != "polygon":
+            return False
+        try:
+            layer = self._document.get_layer(layer_id)
+            if not isinstance(layer, FreeformLayer) or layer.locked:
+                return False
+            poly = layer.get_polygon(item_id)
+        except KeyError:
+            return False
+
+        world_pts = poly.world_points()
+        n = len(world_pts)
+        if n < 3:
+            return False
+        zoom = max(0.15, self.current_zoom())
+        tol = (
+            max_dist_in
+            if max_dist_in is not None
+            else max(0.35, 10.0 / (SCENE_UNITS_PER_INCH * zoom))
+        )
+
+        best_idx = -1
+        best_dist = tol
+        best_proj: Point = (wx_in, wy_in)
+        for i in range(n):
+            ax, ay = world_pts[i]
+            bx, by = world_pts[(i + 1) % n]
+            abx, aby = bx - ax, by - ay
+            ab_len2 = abx * abx + aby * aby
+            if ab_len2 <= 1e-9:
+                continue
+            t = max(0.05, min(0.95, ((wx_in - ax) * abx + (wy_in - ay) * aby) / ab_len2))
+            px, py = ax + t * abx, ay + t * aby
+            d = math.hypot(wx_in - px, wy_in - py)
+            if d < best_dist:
+                best_dist = d
+                best_idx = i + 1
+                best_proj = (px, py)
+
+        if best_idx < 0:
+            return False
+        local_pt = self._world_to_polygon_local(
+            best_proj[0],
+            best_proj[1],
+            cx=poly.x_in,
+            cy=poly.y_in,
+            scale=poly.scale,
+            rotation_deg=poly.rotation_deg,
+        )
+        new_pts = list(poly.points)
+        new_pts.insert(best_idx, local_pt)
+        self.freeform_polygon_points_changed.emit(layer_id, item_id, new_pts)
+        self.freeform_drag_finished.emit()
+        return True
 
     def paint_drag_inch_points(self, points: list[Point]) -> None:
         """Programmatic press-drag-release helper for fabric paint strokes in tests."""

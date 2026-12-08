@@ -1,17 +1,22 @@
 from gracie_blue.storage.block_io import (
     BLOCK_PACK_SCHEMA_VERSION,
+    SvgAppliqueShape,
     export_blocks_pack,
     extract_blocks_from_project,
+    import_applique_from_svg,
+    import_applique_from_svg_text,
     import_block_from_svg,
     import_block_from_svg_text,
     import_blocks_pack,
 )
 from gracie_blue.storage.export import (
     PAGE_DIMENSIONS_IN,
+    AppliqueTemplateMode,
     PdfPageSizeName,
     build_fpp_assembly_instructions,
     build_quilt_svg,
     compute_tile_grid,
+    export_applique_templates_pdf,
     export_fpp_pattern_pdf,
     export_pattern_summary_pdf,
     export_quilt_png,
@@ -69,6 +74,7 @@ from gracie_blue.storage.swatches import (
 )
 
 __all__ = [
+    "AppliqueTemplateMode",
     "AutosaveManager",
     "BLOCK_PACK_SCHEMA_VERSION",
     "CURRENT_LIBRARY_SCHEMA_VERSION",
@@ -79,6 +85,7 @@ __all__ = [
     "PdfPageSizeName",
     "RecentFilesStore",
     "SUPPORTED_SWATCH_EXTENSIONS",
+    "SvgAppliqueShape",
     "SwatchFilenameMetadata",
     "SwatchStore",
     "analyze_hex_color",
@@ -96,6 +103,7 @@ __all__ = [
     "deserialize_document",
     "document_from_json",
     "document_to_json",
+    "export_applique_templates_pdf",
     "export_blocks_pack",
     "export_fpp_pack",
     "export_fpp_pattern_pdf",
@@ -104,6 +112,8 @@ __all__ = [
     "export_quilt_svg",
     "export_tiled_pdf",
     "extract_blocks_from_project",
+    "import_applique_from_svg",
+    "import_applique_from_svg_text",
     "import_block_from_svg",
     "import_block_from_svg_text",
     "import_blocks_pack",

@@ -31,6 +31,9 @@ Referenced by [DESIGN.md](DESIGN.md).
   - Export all quilt pieces grouped by fabric with seam allowances applied, **tightly 2D-nested** onto user-specified fabric/bed sheet dimensions (e.g., laser bed size or fat quarter / WOF sheet, auto-paginating across multiple sheets when needed).
   - Support polygon nesting (triangles, diamonds, hexagons, curves, appliqué, FPP pieces) with configurable **piece spacing / kerf**, **grain-direction constraint** (lock to straight-of-grain `0°/180°`, `90°` steps, or free rotation for non-directional fabrics), and optional **shared-edge / dog-ear trimming**.
   - Color-coded vector layers for laser workflows (e.g., hairline **Cut** outlines vs. optional **Score / Etch** seam-line guides and piece ID labels, plus optional `1"` calibration square).
+- [ ] **Dedicated Appliqué Motif Designer Workshop & Reusable Motifs Library:**
+  - Focused workshop dialog (matching **Block Designer** and **FPP Designer**) that saves multi-piece appliqué motifs to a **Motifs** tab in the Library palette for stamping and recoloring across quilts.
+  - Quilt-native vector drafting tools inside the workshop: Bezier curve handles, radial/mirror wreath symmetry (`4×` / `8×` Baltimore Album style), Grouping / Ungrouping, Boolean Weld (Union) & Punch Hole (Subtract), and optional underlap bulk-trimming for layered pieces.
 
 ---
 

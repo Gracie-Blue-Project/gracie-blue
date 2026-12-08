@@ -329,6 +329,136 @@ def render_tool_icon(
         )
         painter.setBrush(QBrush(fg))
         painter.drawPolygon(bulb)
+    elif tool_name == "pan":
+        # Friendly open-hand silhouette for panning the quilt canvas
+        hand = QPainterPath()
+        # Thumb on left
+        hand.moveTo(s * 0.24, s * 0.56)
+        hand.cubicTo(s * 0.14, s * 0.48, s * 0.16, s * 0.38, s * 0.25, s * 0.42)
+        hand.lineTo(s * 0.34, s * 0.50)
+        # Index finger
+        hand.lineTo(s * 0.34, s * 0.22)
+        hand.cubicTo(s * 0.34, s * 0.16, s * 0.43, s * 0.16, s * 0.43, s * 0.22)
+        hand.lineTo(s * 0.43, s * 0.44)
+        # Middle finger
+        hand.lineTo(s * 0.46, s * 0.17)
+        hand.cubicTo(s * 0.46, s * 0.11, s * 0.55, s * 0.11, s * 0.55, s * 0.17)
+        hand.lineTo(s * 0.55, s * 0.44)
+        # Ring finger
+        hand.lineTo(s * 0.58, s * 0.21)
+        hand.cubicTo(s * 0.58, s * 0.15, s * 0.67, s * 0.15, s * 0.67, s * 0.21)
+        hand.lineTo(s * 0.67, s * 0.46)
+        # Pinky finger
+        hand.lineTo(s * 0.70, s * 0.30)
+        hand.cubicTo(s * 0.70, s * 0.25, s * 0.78, s * 0.25, s * 0.78, s * 0.30)
+        hand.lineTo(s * 0.78, s * 0.60)
+        # Palm base
+        hand.cubicTo(s * 0.78, s * 0.80, s * 0.66, s * 0.86, s * 0.50, s * 0.86)
+        hand.cubicTo(s * 0.35, s * 0.86, s * 0.28, s * 0.74, s * 0.24, s * 0.56)
+        hand.closeSubpath()
+        painter.setBrush(QBrush(QColor("#374151" if dark_mode else "#F3F4F6")))
+        painter.drawPath(hand)
+    elif tool_name == "measure":
+        # Angled amber quilting ruler / tape measure with crisp tick marks
+        ruler = QPolygonF(
+            [
+                QPointF(s * 0.14, s * 0.66),
+                QPointF(s * 0.66, s * 0.14),
+                QPointF(s * 0.86, s * 0.34),
+                QPointF(s * 0.34, s * 0.86),
+            ]
+        )
+        painter.setBrush(QBrush(QColor("#F59E0B" if dark_mode else "#FBBF24")))
+        painter.drawPolygon(ruler)
+        tick_pen = QPen(QColor("#111827"), 1.35)
+        tick_pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+        painter.setPen(tick_pen)
+        for i in range(1, 5):
+            t = i / 5.0
+            bx = s * (0.14 + 0.52 * t)
+            by = s * (0.66 - 0.52 * t)
+            tick_len = s * (0.11 if i % 2 == 0 else 0.07)
+            painter.drawLine(QPointF(bx, by), QPointF(bx + tick_len, by + tick_len))
+    elif tool_name == "fussy_cut":
+        # Framing viewfinder corners + centered motif diamond
+        bracket_pen = QPen(accent_color, 2.0)
+        bracket_pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+        bracket_pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
+        painter.setPen(bracket_pen)
+        m, arm = s * 0.16, s * 0.22
+        x1, y1 = s - m, s - m
+        # Top-left
+        painter.drawLine(QPointF(m, m + arm), QPointF(m, m))
+        painter.drawLine(QPointF(m, m), QPointF(m + arm, m))
+        # Top-right
+        painter.drawLine(QPointF(x1 - arm, m), QPointF(x1, m))
+        painter.drawLine(QPointF(x1, m), QPointF(x1, m + arm))
+        # Bottom-right
+        painter.drawLine(QPointF(x1, y1 - arm), QPointF(x1, y1))
+        painter.drawLine(QPointF(x1, y1), QPointF(x1 - arm, y1))
+        # Bottom-left
+        painter.drawLine(QPointF(m + arm, y1), QPointF(m, y1))
+        painter.drawLine(QPointF(m, y1), QPointF(m, y1 - arm))
+        # Center fabric motif diamond
+        painter.setPen(QPen(fg, 1.3))
+        painter.setBrush(QBrush(QColor("#E06D53" if dark_mode else "#C45B43")))
+        diamond = QPolygonF(
+            [
+                QPointF(s * 0.50, s * 0.30),
+                QPointF(s * 0.70, s * 0.50),
+                QPointF(s * 0.50, s * 0.70),
+                QPointF(s * 0.30, s * 0.50),
+            ]
+        )
+        painter.drawPolygon(diamond)
+    elif tool_name == "seams":
+        # Crisp stitched quilt seams icon (square frame + dashed internal seam cross)
+        m = s * 0.16
+        w = s - 2 * m
+        painter.setBrush(QBrush(QColor("#2D333B" if dark_mode else "#F8FAFC")))
+        painter.drawRect(QRectF(m, m, w, w))
+        seam_pen = QPen(accent_color, 1.7, Qt.PenStyle.DashLine)
+        seam_pen.setDashPattern([2.4, 2.2])
+        seam_pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+        painter.setPen(seam_pen)
+        painter.drawLine(QPointF(s * 0.50, m + 1.5), QPointF(s * 0.50, m + w - 1.5))
+        painter.drawLine(QPointF(m + 1.5, s * 0.50), QPointF(m + w - 1.5, s * 0.50))
+    elif tool_name == "grayscale":
+        # Half-filled contrast circle (classic light/dark value-check icon)
+        m = s * 0.16
+        rect = QRectF(m, m, s - 2 * m, s - 2 * m)
+        painter.setBrush(QBrush(QColor("#F9FAFB")))
+        painter.drawEllipse(rect)
+        clip_path = QPainterPath()
+        clip_path.addEllipse(rect)
+        painter.save()
+        painter.setClipPath(clip_path)
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.setBrush(QBrush(QColor("#1F2937")))
+        painter.drawRect(QRectF(s * 0.50, m, s * 0.50, s - 2 * m))
+        painter.restore()
+        painter.setBrush(Qt.BrushStyle.NoBrush)
+        painter.setPen(stroke)
+        painter.drawEllipse(rect)
+    elif tool_name == "yardage":
+        # Folded fabric bolt + cutting ruler card
+        bolt = QRectF(s * 0.16, s * 0.22, s * 0.52, s * 0.60)
+        painter.setBrush(QBrush(QColor("#3B82F6" if dark_mode else "#2B4C7E")))
+        painter.drawRoundedRect(bolt, 2.5, 2.5)
+        fold = QRectF(s * 0.24, s * 0.30, s * 0.36, s * 0.44)
+        painter.setBrush(QBrush(QColor("#93C5FD" if dark_mode else "#DBEAFE")))
+        painter.drawRect(fold)
+        # Vertical amber measuring strip on right
+        strip = QRectF(s * 0.68, s * 0.16, s * 0.18, s * 0.68)
+        painter.setBrush(QBrush(QColor("#F59E0B" if dark_mode else "#FBBF24")))
+        painter.drawRoundedRect(strip, 1.5, 1.5)
+        tick_pen = QPen(QColor("#111827"), 1.2)
+        painter.setPen(tick_pen)
+        for y_frac in (0.30, 0.44, 0.58, 0.72):
+            painter.drawLine(
+                QPointF(s * 0.69, s * y_frac),
+                QPointF(s * 0.78, s * y_frac),
+            )
 
     painter.end()
     return QIcon(pixmap)

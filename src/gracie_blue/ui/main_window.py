@@ -24,12 +24,14 @@ from gracie_blue.geometry import (
     applique_shape_points,
     create_grid_geometry,
     document_content_bounds_in,
+    flip_polygon_points,
     fpp_section_from_block,
     grid_bounds_in,
     is_fabric_only_grid,
     is_modular_grid,
     map_patch_to_cell,
     shift_document_layers,
+    smooth_closed_polygon,
     snap_modular_block_position,
     swap_fpp_piece_order,
     sync_document_layout,
@@ -66,6 +68,7 @@ from gracie_blue.models import (
     ReferenceLayer,
     StashCutKind,
     StashItem,
+    make_sketch_fabric,
 )
 from gracie_blue.operations import (
     BorderCornerstoneTarget,
@@ -109,6 +112,7 @@ from gracie_blue.storage import (
     PdfPageSizeName,
     RecentFilesStore,
     SwatchStore,
+    export_applique_templates_pdf,
     export_blocks_pack,
     export_fpp_pack,
     export_pattern_summary_pdf,
@@ -116,12 +120,18 @@ from gracie_blue.storage import (
     export_quilt_svg,
     export_tiled_pdf,
     extract_blocks_from_project,
+    import_applique_from_svg,
     import_block_from_svg,
     import_blocks_pack,
     import_fpp_pack,
     load_project,
     save_portable_project,
     save_project,
+)
+from gracie_blue.ui.applique_dialogs import (
+    AddTextAppliqueDialog,
+    ExportAppliquePdfDialog,
+    text_to_applique_shapes,
 )
 from gracie_blue.ui.block_designer import SVG_FILE_FILTER, BlockDesignerDialog
 from gracie_blue.ui.canvas import CanvasTool, QuiltCanvasView
@@ -192,6 +202,10 @@ TOOL_HINTS: dict[CanvasTool, str] = {
     CanvasTool.EYEDROPPER: (
         "Eyedropper: Click any patch to sample its fabric (Alt+Click works from any tool)"
     ),
+    CanvasTool.PAN: "Hand / Pan: Drag anywhere on the canvas to pan; scroll wheel to zoom",
+    CanvasTool.MEASURE: (
+        "Tape Measure: Click and drag between two points to measure (Shift: 45° snap; Esc: clear)"
+    ),
 }
 
 SCOPE_HINTS: dict[RecolorScope, str] = {
@@ -229,6 +243,12 @@ TOOL_TOOLTIPS: dict[CanvasTool, str] = {
     ),
     CanvasTool.DRAW_FREEFORM: (
         "Freeform / Appliqué (P) — stamp shapes, place floating blocks, or trace custom polygons"
+    ),
+    CanvasTool.PAN: (
+        "Hand / Pan (H) — click and drag to pan around large quilts (Space works from any tool)"
+    ),
+    CanvasTool.MEASURE: (
+        "Tape Measure (M) — click and drag between any two points to read exact distance & angle"
     ),
 }
 
@@ -396,6 +416,10 @@ class MainWindow(QMainWindow):
         self.canvas.sashing_clicked.connect(self._on_sashing_clicked)
         self.canvas.freeform_item_selected.connect(self._on_canvas_freeform_selected)
         self.canvas.freeform_item_transformed.connect(self._on_canvas_freeform_transformed)
+        self.canvas.freeform_polygon_points_changed.connect(self._on_canvas_freeform_points_changed)
+        self.canvas.freeform_node_edit_toggled.connect(
+            self.tool_options.set_freeform_node_edit_checked
+        )
         self.canvas.freeform_drag_finished.connect(self._on_canvas_freeform_drag_finished)
         self.canvas.freeform_item_delete_requested.connect(self.delete_freeform_item)
         self.canvas.canvas_point_clicked.connect(self._on_canvas_point_clicked)
@@ -404,6 +428,7 @@ class MainWindow(QMainWindow):
         self.canvas.eyedropper_block_coloring_sampled.connect(
             self._on_eyedropper_block_coloring_sampled
         )
+        self.canvas.measurement_changed.connect(self._on_canvas_measurement_changed)
         self.canvas.cursor_moved_in.connect(self._on_cursor_moved)
         self.canvas.zoom_changed.connect(self._on_zoom_changed)
         self.canvas.selection_changed.connect(self._on_selection_changed)
@@ -452,8 +477,23 @@ class MainWindow(QMainWindow):
         self.tool_options.scrappy_randomize_requested.connect(self._on_scrappy_randomize)
         self.tool_options.clear_selection_requested.connect(self.canvas.clear_selection)
         self.tool_options.delete_freeform_requested.connect(self._on_delete_selected_freeform)
+        self.tool_options.edit_freeform_nodes_toggled.connect(
+            self._on_tool_options_edit_nodes_toggled
+        )
+        self.tool_options.duplicate_freeform_requested.connect(self._on_duplicate_selected_freeform)
+        self.tool_options.flip_freeform_requested.connect(self._on_flip_selected_freeform)
+        self.tool_options.reorder_freeform_requested.connect(self._on_reorder_selected_freeform)
+        self.tool_options.center_freeform_requested.connect(self._on_center_selected_freeform)
         self.tool_options.freeform_mode_changed.connect(self._on_freeform_mode_changed)
+        self.tool_options.freeform_smooth_curve_changed.connect(
+            self.canvas.set_polygon_smooth_mode
+        )
+        self.tool_options.import_svg_applique_requested.connect(self._on_import_svg_applique)
+        self.tool_options.add_text_applique_requested.connect(self._on_add_text_applique)
         self.tool_options.modular_snap_changed.connect(self._on_modular_snap_changed)
+        self.tool_options.fussy_cut_mode_toggled.connect(self._on_fussy_cut_checkbox_toggled)
+        self.tool_options.fit_view_requested.connect(self.canvas.fit_quilt_in_view)
+        self.tool_options.clear_measurement_requested.connect(self.canvas.clear_measurement)
 
         # Connect layers panel signals
         self.layers_panel.active_layer_changed.connect(self.select_active_layer)
@@ -491,6 +531,11 @@ class MainWindow(QMainWindow):
             self.update_freeform_item_transform
         )
         self.properties_panel.freeform_item_deleted.connect(self.delete_freeform_item)
+        self.properties_panel.freeform_item_duplicated.connect(self.duplicate_freeform_item)
+        self.properties_panel.freeform_item_flipped.connect(self.flip_freeform_item)
+        self.properties_panel.freeform_item_reordered.connect(self.reorder_freeform_item)
+        self.properties_panel.freeform_polygon_smoothed.connect(self.smooth_freeform_polygon)
+        self.properties_panel.freeform_fabric_applied.connect(self.apply_freeform_fabric)
         self.properties_panel.reference_spec_changed.connect(self.update_reference_layer)
         self.properties_panel.reference_fit_canvas_requested.connect(
             self.fit_reference_layer_to_canvas
@@ -649,6 +694,13 @@ class MainWindow(QMainWindow):
         )
         self.action_export_fpp_pdf.triggered.connect(lambda: self._on_export_pdf(default_fpp=True))
 
+        self.action_export_applique_pdf = QAction("Export 1:1 &Appliqué Templates (PDF)...", self)
+        self._set_action_help(
+            self.action_export_applique_pdf,
+            "Export 1:1 Appliqué templates (Fusible Mirrored or Needle-Turn) + Placement Key",
+        )
+        self.action_export_applique_pdf.triggered.connect(self._on_export_applique_pdf)
+
         self.action_export_pattern_pdf = QAction(
             "Export Pattern &Summary && Cutting Guide PDF...", self
         )
@@ -668,6 +720,7 @@ class MainWindow(QMainWindow):
         self.action_export_portable.triggered.connect(self._on_export_portable_bundle)
 
         self.action_yardage = QAction("&Yardage && Cutting Estimator...", self)
+        self.action_yardage.setIcon(render_tool_icon("yardage"))
         self.action_yardage.setShortcut(QKeySequence("Ctrl+Y"))
         self._set_action_help(
             self.action_yardage,
@@ -682,12 +735,14 @@ class MainWindow(QMainWindow):
 
         # Edit actions (Undo / Redo / Copy / Paste / Scrappy)
         self.action_undo = QAction("&Undo", self)
+        self.action_undo.setIcon(render_ui_icon("undo", size=22))
         self.action_undo.setShortcut(QKeySequence.StandardKey.Undo)
         self.action_undo.setEnabled(False)
         self._set_action_help(self.action_undo, "Undo (Ctrl+Z) — revert the last canvas change")
         self.action_undo.triggered.connect(self.undo)
 
         self.action_redo = QAction("&Redo", self)
+        self.action_redo.setIcon(render_ui_icon("redo", size=22))
         self.action_redo.setShortcut(QKeySequence("Ctrl+Shift+Z"))
         self.action_redo.setEnabled(False)
         self._set_action_help(
@@ -712,6 +767,15 @@ class MainWindow(QMainWindow):
         )
         self.action_paste_cells.triggered.connect(self.paste_cells)
 
+        self.action_duplicate_freeform = QAction("&Duplicate Selected Appliqué Shape", self)
+        self.action_duplicate_freeform.setShortcut(QKeySequence("Ctrl+D"))
+        self._set_action_help(
+            self.action_duplicate_freeform,
+            "Duplicate (Ctrl+D) — copy the currently selected appliqué shape or floating block",
+        )
+        self.action_duplicate_freeform.triggered.connect(self._on_duplicate_selected_freeform)
+        self.addAction(self.action_duplicate_freeform)
+
         self.action_scrappy_randomize = QAction("&Scrappy Randomize Fabrics...", self)
         self._set_action_help(
             self.action_scrappy_randomize,
@@ -734,10 +798,12 @@ class MainWindow(QMainWindow):
         self.action_colorways.triggered.connect(self._on_manage_colorways)
 
         self.action_fussy_cut_mode = QAction("&Fussy Cut Fabric Mode", self)
+        self.action_fussy_cut_mode.setIcon(render_tool_icon("fussy_cut"))
+        self.action_fussy_cut_mode.setCheckable(True)
         self.action_fussy_cut_mode.setShortcut(QKeySequence("Shift+F"))
         self._set_action_help(
             self.action_fussy_cut_mode,
-            "Activate Fussy Cut mode — click any patch, appliqué shape, or FPP piece to "
+            "Fussy Cut Mode (Shift+F) — click any patch, appliqué shape, or FPP piece to "
             "position, rotate, mirror, and scale its fabric print",
         )
         self.action_fussy_cut_mode.triggered.connect(self._on_activate_fussy_cut_mode)
@@ -792,6 +858,7 @@ class MainWindow(QMainWindow):
         self.action_toggle_grid.toggled.connect(self.canvas.set_show_grid_lines)
 
         self.action_toggle_seams = QAction("Show &Seam Lines", self)
+        self.action_toggle_seams.setIcon(render_tool_icon("seams"))
         self.action_toggle_seams.setCheckable(True)
         self.action_toggle_seams.setChecked(True)
         self._set_action_help(
@@ -809,6 +876,7 @@ class MainWindow(QMainWindow):
         self.action_toggle_rulers.toggled.connect(self.canvas_container.set_rulers_visible)
 
         self.action_toggle_grayscale = QAction("&Grayscale / Value Check", self)
+        self.action_toggle_grayscale.setIcon(render_tool_icon("grayscale"))
         self.action_toggle_grayscale.setCheckable(True)
         self.action_toggle_grayscale.setChecked(False)
         self.action_toggle_grayscale.setShortcut(QKeySequence("Ctrl+Shift+G"))
@@ -885,6 +953,20 @@ class MainWindow(QMainWindow):
             "Add FPP Layer (Ctrl+Shift+P) — create a numbered Foundation Paper Piecing section",
         )
         self.action_add_fpp.triggered.connect(self._on_add_fpp_layer)
+
+        self.action_import_svg_applique = QAction("Import &SVG as Appliqué...", self)
+        self._set_action_help(
+            self.action_import_svg_applique,
+            "Import an SVG motif or silhouette onto the active Appliqué layer",
+        )
+        self.action_import_svg_applique.triggered.connect(self._on_import_svg_applique)
+
+        self.action_add_text_applique = QAction("Add &Text / Monogram Appliqué...", self)
+        self._set_action_help(
+            self.action_add_text_applique,
+            "Create fabric-filled text or monogram appliqué shapes in any installed font",
+        )
+        self.action_add_text_applique.triggered.connect(self._on_add_text_applique)
 
         self.action_add_fabric = QAction("Import / Add &Fabric Swatch...", self)
         self._set_action_help(
@@ -1165,6 +1247,10 @@ class MainWindow(QMainWindow):
         self.action_tool_freeform = self._make_tool_action(
             "Freeform / Appliqué", CanvasTool.DRAW_FREEFORM, "P"
         )
+        self.action_tool_pan = self._make_tool_action("Hand / Pan", CanvasTool.PAN, "H")
+        self.action_tool_measure = self._make_tool_action(
+            "Tape Measure", CanvasTool.MEASURE, "M"
+        )
 
         # Recolor scope actions (Patch / Block / Layer / All Layers)
         self.scope_action_group = QActionGroup(self)
@@ -1221,6 +1307,7 @@ class MainWindow(QMainWindow):
         export_menu.addSeparator()
         export_menu.addAction(self.action_export_pdf)
         export_menu.addAction(self.action_export_fpp_pdf)
+        export_menu.addAction(self.action_export_applique_pdf)
         export_menu.addAction(self.action_export_pattern_pdf)
         export_menu.addSeparator()
         export_menu.addAction(self.action_export_portable)
@@ -1234,6 +1321,7 @@ class MainWindow(QMainWindow):
         edit_menu.addSeparator()
         edit_menu.addAction(self.action_copy_cells)
         edit_menu.addAction(self.action_paste_cells)
+        edit_menu.addAction(self.action_duplicate_freeform)
         edit_menu.addSeparator()
         layout_helpers_menu = edit_menu.addMenu("Layout &Helpers")
         all_menus.append(layout_helpers_menu)
@@ -1246,6 +1334,8 @@ class MainWindow(QMainWindow):
         layer_menu.addAction(self.action_add_custom_grid)
         layer_menu.addAction(self.action_add_border)
         layer_menu.addAction(self.action_add_freeform)
+        layer_menu.addAction(self.action_import_svg_applique)
+        layer_menu.addAction(self.action_add_text_applique)
         layer_menu.addAction(self.action_add_fpp)
         layer_menu.addSeparator()
         layer_menu.addAction(self.action_add_reference)
@@ -1276,6 +1366,7 @@ class MainWindow(QMainWindow):
         print_patterns_menu.addAction(self.action_export_pattern_pdf)
         print_patterns_menu.addAction(self.action_export_pdf)
         print_patterns_menu.addAction(self.action_export_fpp_pdf)
+        print_patterns_menu.addAction(self.action_export_applique_pdf)
 
         library_menu = self.menuBar().addMenu("Li&brary")
         all_menus.append(library_menu)
@@ -1382,15 +1473,21 @@ class MainWindow(QMainWindow):
         self.tools_toolbar.addAction(self.action_tool_rotate)
         self.tools_toolbar.addAction(self.action_tool_recolor)
         self.tools_toolbar.addAction(self.action_tool_eyedropper)
+        self.tools_toolbar.addAction(self.action_fussy_cut_mode)
         self.tools_toolbar.addAction(self.action_tool_clear)
         self.tools_toolbar.addAction(self.action_tool_select)
         self.tools_toolbar.addAction(self.action_tool_freeform)
+        self.tools_toolbar.addAction(self.action_tool_pan)
+        self.tools_toolbar.addAction(self.action_tool_measure)
         self.tools_toolbar.addSeparator()
+        self.tools_toolbar.addAction(self.action_toggle_seams)
+        self.tools_toolbar.addAction(self.action_toggle_grayscale)
+        self.tools_toolbar.addSeparator()
+        self.tools_toolbar.addAction(self.action_undo)
+        self.tools_toolbar.addAction(self.action_redo)
         self.tools_toolbar.addAction(self.action_design_block)
-        self.tools_toolbar.addAction(self.action_add_border)
+        self.tools_toolbar.addAction(self.action_yardage)
         self.tools_toolbar.addSeparator()
-        self.tools_toolbar.addAction(self.action_zoom_out)
-        self.tools_toolbar.addAction(self.action_zoom_in)
         self.tools_toolbar.addAction(self.action_fit_view)
 
         # 2. Context-sensitive Tool Options toolbar (also movable/floatable)
@@ -1513,11 +1610,34 @@ class MainWindow(QMainWindow):
                 action.setChecked(True)
                 break
         self.tool_options.set_active_tool(tool)
+        if tool != CanvasTool.RECOLOR:
+            self.tool_options.set_fussy_cut_mode(False)
+        self._sync_fussy_cut_action_checked()
         self.canvas.set_polygon_draw_mode(
             tool == CanvasTool.DRAW_FREEFORM
             and self.tool_options.freeform_draw_mode() == FreeformDrawMode.DRAW_POLYGON
         )
         self._update_hint()
+
+    def _sync_fussy_cut_action_checked(self) -> None:
+        active = (
+            self.canvas.active_tool == CanvasTool.RECOLOR
+            and self.tool_options.fussy_cut_mode_enabled()
+        )
+        self.action_fussy_cut_mode.blockSignals(True)
+        try:
+            self.action_fussy_cut_mode.setChecked(active)
+        finally:
+            self.action_fussy_cut_mode.blockSignals(False)
+
+    def _on_fussy_cut_checkbox_toggled(self, _checked: bool) -> None:
+        self._sync_fussy_cut_action_checked()
+
+    def _on_canvas_measurement_changed(self, measurement: object) -> None:
+        self.tool_options.set_measurement(
+            measurement,  # type: ignore[arg-type]
+            self._document.display_units,
+        )
 
     def _on_freeform_mode_changed(self, mode: object) -> None:
         self.canvas.set_polygon_draw_mode(
@@ -2409,6 +2529,10 @@ class MainWindow(QMainWindow):
             fabrics=self.palette.all_fabrics(),
             blocks=self._library_repo.list_blocks(),
             default_name=default_name,
+            initial_primary_fabric=self.palette.selected_fabric(),
+            initial_secondary_fabric=self.palette.secondary_fabric(),
+            stash_ids=self._library_repo.stash_fabric_ids(),
+            dark_mode=self.current_theme == "dark",
             parent=self,
         )
         if dialog.exec() == AddBorderDialog.DialogCode.Accepted:
@@ -2626,7 +2750,11 @@ class MainWindow(QMainWindow):
                 fb = layer.get_block(item_id)
                 blk = self._document.blocks.get(fb.block_key)
                 label = fb.name or (blk.name if blk else "Floating Block")
-            self.tool_options.set_selected_freeform_label(label)
+            self.tool_options.set_selected_freeform_label(
+                label,
+                item_kind=item_kind,
+                is_freeform_layer=True,
+            )
         elif isinstance(layer, GridLayer) and item_kind == "block":
             try:
                 fb = layer.get_modular_block(item_id)
@@ -2636,14 +2764,20 @@ class MainWindow(QMainWindow):
             w_in = fb.width_in * fb.scale
             h_in = fb.height_in * fb.scale
             name = fb.name or (blk.name if blk else "Block")
-            self.tool_options.set_selected_freeform_label(f'{name} ({w_in:.1f}" × {h_in:.1f}")')
+            self.tool_options.set_selected_freeform_label(
+                f'{name} ({w_in:.1f}" × {h_in:.1f}")',
+                item_kind=item_kind,
+                is_freeform_layer=False,
+            )
         elif isinstance(layer, FPPLayer) and item_kind == "fpp_layer" and layer.sections:
             all_pts = [pt for sec in layer.sections for pt in sec.section_quad_in()]
             if all_pts:
                 w_in = max(p[0] for p in all_pts) - min(p[0] for p in all_pts)
                 h_in = max(p[1] for p in all_pts) - min(p[1] for p in all_pts)
                 self.tool_options.set_selected_freeform_label(
-                    f'{layer.name} ({w_in:.1f}" × {h_in:.1f}")'
+                    f'{layer.name} ({w_in:.1f}" × {h_in:.1f}")',
+                    item_kind=item_kind,
+                    is_freeform_layer=False,
                 )
 
     def _on_properties_freeform_selected(
@@ -2835,6 +2969,438 @@ class MainWindow(QMainWindow):
             self._mark_modified_and_redraw()
             self._refresh_properties_panel()
         return changed
+
+    def _ensure_active_freeform_layer(self) -> FreeformLayer:
+        active_id = self.canvas.active_layer_id
+        if active_id:
+            try:
+                active = self._document.get_layer(active_id)
+                if isinstance(active, FreeformLayer) and not active.locked:
+                    return active
+            except KeyError:
+                pass
+        for layer in reversed(self._document.layers):
+            if isinstance(layer, FreeformLayer) and not layer.locked:
+                self.canvas.set_active_layer(layer.id)
+                return layer
+        return self.add_freeform_layer("Freeform Appliqué")
+
+    def duplicate_freeform_item(
+        self,
+        layer_id: str,
+        item_kind: str,
+        item_id: str,
+        *,
+        offset_in: tuple[float, float] = (1.0, 1.0),
+    ) -> str | None:
+        layer = self._document.get_layer(layer_id)
+        if not isinstance(layer, FreeformLayer) or layer.locked:
+            return None
+        new_id: str | None = None
+        if item_kind == "polygon":
+            try:
+                orig = layer.get_polygon(item_id)
+            except KeyError:
+                return None
+            new_id = self._next_freeform_item_id(layer, "poly")
+            dup = copy.deepcopy(orig)
+            dup.id = new_id
+            dup.x_in = orig.x_in + offset_in[0]
+            dup.y_in = orig.y_in + offset_in[1]
+            layer.polygons.append(dup)
+        elif item_kind == "block":
+            try:
+                orig_b = layer.get_block(item_id)
+            except KeyError:
+                return None
+            new_id = self._next_freeform_item_id(layer, "fblk")
+            dup_b = copy.deepcopy(orig_b)
+            dup_b.id = new_id
+            dup_b.x_in = orig_b.x_in + offset_in[0]
+            dup_b.y_in = orig_b.y_in + offset_in[1]
+            layer.blocks.append(dup_b)
+        else:
+            return None
+
+        self._mark_modified_and_redraw("Duplicate Appliqué Shape")
+        self.canvas.set_selected_freeform_item(layer_id, item_kind, new_id)
+        self._refresh_properties_panel()
+        self.properties_panel.select_freeform_item(item_kind, new_id)
+        return new_id
+
+    def _on_duplicate_selected_freeform(self) -> None:
+        sel = self.canvas.selected_freeform_item
+        if sel is not None:
+            self.duplicate_freeform_item(*sel)
+            return
+        active_id = self.canvas.active_layer_id
+        if active_id and self.properties_panel.freeform_item_combo.count():
+            try:
+                active = self._document.get_layer(active_id)
+            except KeyError:
+                active = None
+            if isinstance(active, FreeformLayer):
+                parsed = self.properties_panel._parse_freeform_item_data(
+                    self.properties_panel.freeform_item_combo.currentData()
+                )
+                if parsed is not None:
+                    self.duplicate_freeform_item(active.id, parsed[0], parsed[1])
+
+    def flip_freeform_item(
+        self,
+        layer_id: str,
+        item_kind: str,
+        item_id: str,
+        axis: str,
+    ) -> bool:
+        layer = self._document.get_layer(layer_id)
+        if not isinstance(layer, FreeformLayer) or layer.locked:
+            return False
+        horiz = axis.lower().startswith("h")
+        if item_kind == "polygon":
+            try:
+                poly = layer.get_polygon(item_id)
+            except KeyError:
+                return False
+            poly.points = flip_polygon_points(poly.points, horizontal=horiz)
+        elif item_kind == "block":
+            try:
+                fb = layer.get_block(item_id)
+            except KeyError:
+                return False
+            if horiz:
+                fb.flip_h = not fb.flip_h
+            else:
+                fb.flip_v = not fb.flip_v
+        else:
+            return False
+        self._mark_modified_and_redraw(
+            "Flip Appliqué Horizontally" if horiz else "Flip Appliqué Vertically"
+        )
+        return True
+
+    def _on_tool_options_edit_nodes_toggled(self, checked: bool) -> None:
+        self.canvas.set_freeform_node_edit_mode(checked, emit_signal=False)
+
+    def _on_canvas_freeform_points_changed(
+        self,
+        layer_id: str,
+        poly_id: str,
+        new_points: list[Point],
+    ) -> None:
+        layer = self._document.get_layer(layer_id)
+        if not isinstance(layer, FreeformLayer) or layer.locked or len(new_points) < 3:
+            return
+        try:
+            poly = layer.get_polygon(poly_id)
+        except KeyError:
+            return
+        poly.points = [(float(pt[0]), float(pt[1])) for pt in new_points]
+        self._mark_modified_and_redraw("Edit Appliqué Points", record_history=False)
+
+    def _on_flip_selected_freeform(self, axis: str) -> None:
+        sel = self.canvas.selected_freeform_item
+        if sel is not None:
+            self.flip_freeform_item(sel[0], sel[1], sel[2], axis)
+
+    def _on_reorder_selected_freeform(self, direction: str) -> None:
+        sel = self.canvas.selected_freeform_item
+        if sel is not None:
+            self.reorder_freeform_item(sel[0], sel[1], sel[2], direction)
+
+    def center_freeform_item(self, layer_id: str, item_kind: str, item_id: str) -> bool:
+        """Center a FreeformPolygon or FloatingBlock on the quilt canvas."""
+        layer = self._document.get_layer(layer_id)
+        if not isinstance(layer, FreeformLayer) or layer.locked:
+            return False
+        cx = self._document.width_in * 0.5
+        cy = self._document.height_in * 0.5
+        try:
+            if item_kind == "polygon":
+                poly = layer.get_polygon(item_id)
+                poly.x_in = cx
+                poly.y_in = cy
+            elif item_kind == "block":
+                fb = layer.get_block(item_id)
+                fb.x_in = cx
+                fb.y_in = cy
+            else:
+                return False
+        except KeyError:
+            return False
+        self._mark_modified_and_redraw("Center Appliqué Shape")
+        self._refresh_properties_panel()
+        self.properties_panel.select_freeform_item(item_kind, item_id)
+        return True
+
+    def _on_center_selected_freeform(self) -> None:
+        sel = self.canvas.selected_freeform_item
+        if sel is not None:
+            self.center_freeform_item(*sel)
+
+    def reorder_freeform_item(
+        self,
+        layer_id: str,
+        item_kind: str,
+        item_id: str,
+        direction: str,
+    ) -> bool:
+        layer = self._document.get_layer(layer_id)
+        if not isinstance(layer, FreeformLayer) or layer.locked:
+            return False
+        items: list[object] = layer.polygons if item_kind == "polygon" else layer.blocks
+        idx = next((i for i, it in enumerate(items) if getattr(it, "id", None) == item_id), -1)
+        if idx < 0 or len(items) < 2:
+            return False
+        target = idx
+        if direction == "back":
+            target = 0
+        elif direction == "backward":
+            target = max(0, idx - 1)
+        elif direction == "forward":
+            target = min(len(items) - 1, idx + 1)
+        elif direction == "front":
+            target = len(items) - 1
+        if target == idx:
+            return False
+        moved = items.pop(idx)
+        items.insert(target, moved)
+        self._mark_modified_and_redraw("Reorder Appliqué Shape")
+        self._refresh_properties_panel()
+        self.properties_panel.select_freeform_item(item_kind, item_id)
+        return True
+
+    def smooth_freeform_polygon(self, layer_id: str, poly_id: str) -> bool:
+        layer = self._document.get_layer(layer_id)
+        if not isinstance(layer, FreeformLayer) or layer.locked:
+            return False
+        try:
+            poly = layer.get_polygon(poly_id)
+        except KeyError:
+            return False
+        if len(poly.points) < 3 or len(poly.points) > 240:
+            return False
+        poly.points = smooth_closed_polygon(poly.points, subdivisions=5)
+        self._mark_modified_and_redraw("Smooth Appliqué Curve")
+        return True
+
+    def apply_freeform_fabric(self, layer_id: str, poly_id: str, fabric: Fabric) -> bool:
+        layer = self._document.get_layer(layer_id)
+        if not isinstance(layer, FreeformLayer) or layer.locked:
+            return False
+        try:
+            poly = layer.get_polygon(poly_id)
+        except KeyError:
+            return False
+        fab_key = self._ensure_document_fabric_key(fabric)
+        if poly.fabric_id == fab_key:
+            return False
+        poly.fabric_id = fab_key
+        self._mark_modified_and_redraw("Recolor Appliqué Shape")
+        return True
+
+    def import_svg_applique_file(
+        self,
+        path: Path | str,
+        *,
+        target_size_in: float = 10.0,
+    ) -> list[FreeformPolygon]:
+        shapes = import_applique_from_svg(path, target_size_in=target_size_in)
+        layer = self._ensure_active_freeform_layer()
+        cx = self._document.width_in * 0.5
+        cy = self._document.height_in * 0.5
+        default_fab = self.palette.selected_fabric()
+        default_key = (
+            self._ensure_document_fabric_key(default_fab) if default_fab is not None else None
+        )
+
+        created: list[FreeformPolygon] = []
+        for shape in shapes:
+            if shape.fill_hex:
+                sketch = make_sketch_fabric(shape.fill_hex, f"SVG {shape.fill_hex}")
+                fab_key: str | None = self._ensure_document_fabric_key(sketch)
+            else:
+                fab_key = default_key
+            poly = FreeformPolygon(
+                id=self._next_freeform_item_id(layer, "poly"),
+                points=list(shape.local_points),
+                x_in=cx + shape.offset_x_in,
+                y_in=cy + shape.offset_y_in,
+                fabric_id=fab_key,
+                name=shape.name,
+            )
+            layer.polygons.append(poly)
+            created.append(poly)
+
+        self._mark_modified_and_redraw("Import SVG Appliqué")
+        self._refresh_layers_panel()
+        if created:
+            self.canvas.set_selected_freeform_item(layer.id, "polygon", created[-1].id)
+            self._refresh_properties_panel()
+            self.properties_panel.select_freeform_item("polygon", created[-1].id)
+        return created
+
+    def _on_import_svg_applique(self) -> None:
+        selected, _ = QFileDialog.getOpenFileName(
+            self,
+            "Import SVG as Appliqué",
+            "",
+            SVG_FILE_FILTER,
+        )
+        if not selected:
+            return
+        try:
+            created = self.import_svg_applique_file(
+                selected,
+                target_size_in=self.tool_options.freeform_size_in(),
+            )
+        except Exception as exc:
+            QMessageBox.warning(
+                self,
+                "SVG Import Failed",
+                f"Could not import SVG appliqué motif:\n{exc}",
+            )
+            return
+        self.set_tool(CanvasTool.SELECT_CELLS)
+        active_id = self.canvas.active_layer_id
+        lname = "Appliqué"
+        if active_id:
+            try:
+                lname = self._document.get_layer(active_id).name
+            except KeyError:
+                pass
+        self.statusBar().showMessage(
+            f"Imported {len(created)} SVG appliqué shape(s) onto {lname}",
+            3500,
+        )
+
+    def add_text_applique(
+        self,
+        text: str,
+        *,
+        font_family: str = "Sans Serif",
+        height_in: float = 4.0,
+        fabric: Fabric | None = None,
+        bold: bool = True,
+        italic: bool = False,
+    ) -> list[FreeformPolygon]:
+        shapes = text_to_applique_shapes(
+            text,
+            font_family=font_family,
+            height_in=height_in,
+            bold=bold,
+            italic=italic,
+        )
+        if not shapes:
+            return []
+        layer = self._ensure_active_freeform_layer()
+        chosen_fab = fabric or self.palette.selected_fabric()
+        fab_key = (
+            self._ensure_document_fabric_key(chosen_fab) if chosen_fab is not None else None
+        )
+        cx = self._document.width_in * 0.5
+        cy = self._document.height_in * 0.5
+
+        created: list[FreeformPolygon] = []
+        for shape in shapes:
+            poly = FreeformPolygon(
+                id=self._next_freeform_item_id(layer, "poly"),
+                points=list(shape.local_points),
+                x_in=cx + shape.offset_x_in,
+                y_in=cy + shape.offset_y_in,
+                fabric_id=fab_key,
+                name=shape.name,
+            )
+            layer.polygons.append(poly)
+            created.append(poly)
+
+        self._mark_modified_and_redraw(f'Add Text Appliqué "{text.strip()}"')
+        self._refresh_layers_panel()
+        if created:
+            self.canvas.set_selected_freeform_item(layer.id, "polygon", created[-1].id)
+            self._refresh_properties_panel()
+            self.properties_panel.select_freeform_item("polygon", created[-1].id)
+        return created
+
+    def _on_add_text_applique(self) -> None:
+        dlg = AddTextAppliqueDialog(
+            fabrics=self.palette.all_fabrics(),
+            initial_fabric=self.palette.selected_fabric(),
+            stash_ids=self._library_repo.stash_fabric_ids(),
+            dark_mode=self.current_theme == "dark",
+            parent=self,
+        )
+        if dlg.exec() != AddTextAppliqueDialog.DialogCode.Accepted:
+            return
+        cfg = dlg.build_config()
+        text = str(cfg["text"])
+        if not text:
+            return
+        created = self.add_text_applique(
+            text,
+            font_family=str(cfg["font_family"]),
+            height_in=float(cfg["height_in"]),  # type: ignore[arg-type]
+            fabric=cfg["fabric"],  # type: ignore[arg-type]
+            bold=bool(cfg["bold"]),
+            italic=bool(cfg["italic"]),
+        )
+        if created:
+            self.set_tool(CanvasTool.SELECT_CELLS)
+            self.statusBar().showMessage(
+                f'Added text appliqué "{text}" ({len(created)} piece(s))', 3500
+            )
+
+    def _on_export_applique_pdf(self) -> None:
+        piece_count = sum(
+            len(layer.polygons)
+            for layer in self._document.layers
+            if layer.visible and isinstance(layer, FreeformLayer)
+        )
+        if piece_count == 0:
+            QMessageBox.information(
+                self,
+                "No Appliqué Shapes",
+                "Add one or more appliqué shapes (Stamp, Draw, SVG, or Text) on a visible "
+                "Freeform Appliqué layer before exporting 1:1 Appliqué templates.",
+            )
+            return
+        dlg = ExportAppliquePdfDialog(piece_count=piece_count, parent=self)
+        if dlg.exec() != ExportAppliquePdfDialog.DialogCode.Accepted:
+            return
+        cfg = dlg.build_config()
+        default_name = f"{self._document.name}_applique_templates.pdf"
+        selected, _ = QFileDialog.getSaveFileName(
+            self,
+            "Export 1:1 Appliqué Templates (PDF)",
+            default_name,
+            "PDF Documents (*.pdf);;All Files (*)",
+        )
+        if not selected:
+            return
+        target = Path(selected)
+        if target.suffix.lower() != ".pdf":
+            target = target.with_suffix(".pdf")
+        try:
+            pages = export_applique_templates_pdf(
+                self._document,
+                target,
+                mode=cfg["mode"],  # type: ignore[arg-type]
+                turn_under_in=float(cfg["turn_under_in"]),  # type: ignore[arg-type]
+                page_size=cfg["page_size"],  # type: ignore[arg-type]
+                include_placement_key=bool(cfg["include_placement_key"]),
+                include_color_fills=bool(cfg["include_color_fills"]),
+            )
+        except Exception as exc:
+            QMessageBox.critical(
+                self,
+                "Export Failed",
+                f"Could not export Appliqué templates PDF:\n{exc}",
+            )
+            return
+        self.statusBar().showMessage(
+            f"Exported 1:1 Appliqué templates ({pages} page(s)) to {target.name}",
+            4000,
+        )
 
     def update_reference_layer(
         self,
@@ -3839,6 +4405,12 @@ class MainWindow(QMainWindow):
                 action.setIcon(render_tool_icon(tool, dark_mode=dark_mode))
         self.action_design_block.setIcon(render_tool_icon("design_block", dark_mode=dark_mode))
         self.action_add_border.setIcon(render_tool_icon("add_border", dark_mode=dark_mode))
+        self.action_fussy_cut_mode.setIcon(render_tool_icon("fussy_cut", dark_mode=dark_mode))
+        self.action_toggle_seams.setIcon(render_tool_icon("seams", dark_mode=dark_mode))
+        self.action_toggle_grayscale.setIcon(render_tool_icon("grayscale", dark_mode=dark_mode))
+        self.action_yardage.setIcon(render_tool_icon("yardage", dark_mode=dark_mode))
+        self.action_undo.setIcon(render_ui_icon("undo", size=22, dark_mode=dark_mode))
+        self.action_redo.setIcon(render_ui_icon("redo", size=22, dark_mode=dark_mode))
         self.action_zoom_in.setIcon(render_ui_icon("zoom_in", size=22, dark_mode=dark_mode))
         self.action_zoom_out.setIcon(render_ui_icon("zoom_out", size=22, dark_mode=dark_mode))
         self.action_fit_view.setIcon(render_ui_icon("zoom_fit", size=22, dark_mode=dark_mode))
@@ -4169,6 +4741,9 @@ class MainWindow(QMainWindow):
         if units in self.unit_actions:
             self.unit_actions[units].setChecked(True)
         self._on_cursor_moved(0.0, 0.0, "")
+        if self.canvas.current_measurement() is not None:
+            self.canvas._rebuild_measurement_overlay()
+            self.tool_options.set_measurement(self.canvas.current_measurement(), units)
         if changed and record_history:
             self._mark_modified(f"Display Units ({units})")
 
@@ -5010,14 +5585,20 @@ class MainWindow(QMainWindow):
                 2500,
             )
 
-    def _on_activate_fussy_cut_mode(self) -> None:
-        self.set_tool(CanvasTool.RECOLOR)
-        self.tool_options.set_fussy_cut_mode(True)
-        self.statusBar().showMessage(
-            "Fussy Cut Mode: Click any patch, appliqué shape, or FPP piece to position & align "
-            "its fabric print.",
-            4500,
-        )
+    def _on_activate_fussy_cut_mode(self, checked: bool = True) -> None:
+        if checked or not self.tool_options.fussy_cut_mode_enabled():
+            self.set_tool(CanvasTool.RECOLOR)
+            self.tool_options.set_fussy_cut_mode(True)
+            self._sync_fussy_cut_action_checked()
+            self.statusBar().showMessage(
+                "Fussy Cut Mode: Click any patch, appliqué shape, or FPP piece to position & align "
+                "its fabric print.",
+                4500,
+            )
+        else:
+            self.tool_options.set_fussy_cut_mode(False)
+            self._sync_fussy_cut_action_checked()
+            self.statusBar().showMessage("Fussy Cut Mode disabled.", 2000)
 
     def _apply_fussy_cut_dialog_result(
         self,

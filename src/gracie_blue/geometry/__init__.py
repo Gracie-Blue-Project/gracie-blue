@@ -38,7 +38,13 @@ from gracie_blue.geometry.fpp import (
     validate_fpp_section_sewing_order,
     world_fpp_piece_polygons,
 )
-from gracie_blue.geometry.freeform import AppliqueShapeKind, applique_shape_points
+from gracie_blue.geometry.freeform import (
+    APPLIQUE_SHAPE_LABELS,
+    AppliqueShapeKind,
+    applique_shape_points,
+    flip_polygon_points,
+    smooth_closed_polygon,
+)
 from gracie_blue.geometry.grid import (
     BLOCK_GRID_TYPES,
     FABRIC_ONLY_GRID_TYPES,
@@ -69,6 +75,7 @@ from gracie_blue.geometry.grid import (
 from gracie_blue.geometry.quilting import build_quilting_paths
 
 __all__ = [
+    "APPLIQUE_SHAPE_LABELS",
     "BLOCK_GRID_TYPES",
     "FABRIC_ONLY_GRID_TYPES",
     "GRID_TYPES",
@@ -108,6 +115,7 @@ __all__ = [
     "create_grid_geometry",
     "document_content_bounds_in",
     "extract_planar_faces",
+    "flip_polygon_points",
     "fpp_section_from_block",
     "grid_bounds_in",
     "is_fabric_only_grid",
@@ -118,6 +126,7 @@ __all__ = [
     "point_in_polygon",
     "polygon_interior_point",
     "polygon_signed_area",
+    "smooth_closed_polygon",
     "quadratic_bezier_segments",
     "shift_document_layers",
     "snap_modular_block_position",

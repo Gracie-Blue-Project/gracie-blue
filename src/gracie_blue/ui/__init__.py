@@ -1,3 +1,9 @@
+from gracie_blue.ui.applique_dialogs import (
+    AddTextAppliqueDialog,
+    ExportAppliquePdfDialog,
+    TextAppliqueShape,
+    text_to_applique_shapes,
+)
 from gracie_blue.ui.block_designer import (
     BlockDesignerDialog,
     BlockEditorCanvas,
@@ -6,6 +12,7 @@ from gracie_blue.ui.block_designer import (
 )
 from gracie_blue.ui.canvas import (
     BorderGraphicsItem,
+    CanvasMeasurement,
     CanvasTool,
     FloatingBlockPatchGraphicsItem,
     FPPPieceGraphicsItem,
@@ -111,6 +118,7 @@ __all__ = [
     "AddFPPSectionDialog",
     "AddFabricDialog",
     "AddGridLayerDialog",
+    "AddTextAppliqueDialog",
     "AlternatingLayoutDialog",
     "AssetPaletteWidget",
     "BatchImportFabricsDialog",
@@ -119,12 +127,14 @@ __all__ = [
     "BlockEditorTool",
     "BlockRepeatPreview",
     "BorderGraphicsItem",
+    "CanvasMeasurement",
     "CanvasRulerContainer",
     "CanvasRulerWidget",
     "CanvasTool",
     "CollapsibleSection",
     "ColorwaysDialog",
     "DARK_STUDIO",
+    "ExportAppliquePdfDialog",
     "ExportPdfDialog",
     "FPPDesignerDialog",
     "FPPEditorCanvas",
@@ -169,6 +179,7 @@ __all__ = [
     "SwatchCropCalibratorWidget",
     "SwatchImportDialog",
     "SwatchTilePreviewWidget",
+    "TextAppliqueShape",
     "ThemeName",
     "ToolOptionsBar",
     "UI_ICON_NAMES",
@@ -190,4 +201,5 @@ __all__ = [
     "render_fpp_pattern_icon",
     "render_tool_icon",
     "render_ui_icon",
+    "text_to_applique_shapes",
 ]

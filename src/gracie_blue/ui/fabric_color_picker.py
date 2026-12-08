@@ -410,6 +410,7 @@ class FabricColorPickerDialog(QDialog):
         current_color_hex: str | None = None,
         stash_ids: set[int] | None = None,
         title: str = "Choose Fabric or Sketch Color",
+        initial_tab: str | None = None,
         dark_mode: bool = False,
         parent: QWidget | None = None,
     ) -> None:
@@ -599,8 +600,13 @@ class FabricColorPickerDialog(QDialog):
         self._update_sketch_preview()
         self._refresh_fabric_list()
 
-        # Default to Colors tab if current selection is a sketch color or no real fabrics exist
-        if not self._all_fabrics or (
+        # Default to Colors tab if requested, if current selection is a sketch color,
+        # or if no real fabrics exist.
+        if initial_tab == "colors":
+            self.tabs.setCurrentIndex(1)
+        elif initial_tab == "fabrics":
+            self.tabs.setCurrentIndex(0)
+        elif not self._all_fabrics or (
             current_fabric is not None and is_sketch_fabric(current_fabric)
         ):
             self.tabs.setCurrentIndex(1)

@@ -64,6 +64,8 @@ from gracie_blue.storage.export import (
     export_pattern_summary_pdf,
 )
 from gracie_blue.storage.library import LibraryRepository
+from gracie_blue.ui.fabric_color_picker import FabricColorPickerDialog
+from gracie_blue.ui.icons import render_fabric_icon
 from gracie_blue.ui.milestone12_dialogs import WofCuttingDiagramWidget
 from gracie_blue.ui.textures import average_image_hex
 
@@ -431,12 +433,19 @@ class AddBorderDialog(QDialog):
         fabrics: list[Fabric],
         blocks: list[Block],
         default_name: str = "Outer Border",
+        initial_primary_fabric: Fabric | None = None,
+        initial_secondary_fabric: Fabric | None = None,
+        stash_ids: set[int] | None = None,
+        dark_mode: bool = False,
         parent: QWidget | None = None,
     ) -> None:
         super().__init__(parent)
         self.setWindowTitle("Add Border Layer")
-        self.setMinimumWidth(420)
+        self.setMinimumWidth(450)
         self._syncing_widths = False
+        self._all_fabrics = list(fabrics)
+        self._stash_ids = set(stash_ids or ())
+        self._dark_mode = bool(dark_mode)
 
         self.name_edit = QLineEdit(default_name)
 
@@ -489,12 +498,44 @@ class AddBorderDialog(QDialog):
         self.primary_fabric_combo = QComboBox()
         self.secondary_fabric_combo = QComboBox()
         for fab in fabrics:
-            self.primary_fabric_combo.addItem(fab.name, fab)
-            self.secondary_fabric_combo.addItem(fab.name, fab)
+            icon = render_fabric_icon(fab, 16)
+            self.primary_fabric_combo.addItem(icon, fab.name, fab)
+            self.secondary_fabric_combo.addItem(icon, fab.name, fab)
         if len(fabrics) > 2:
             self.secondary_fabric_combo.setCurrentIndex(2)
         elif len(fabrics) > 1:
             self.secondary_fabric_combo.setCurrentIndex(1)
+
+        if initial_primary_fabric is not None:
+            self.set_primary_fabric(initial_primary_fabric)
+        if initial_secondary_fabric is not None:
+            self.set_secondary_fabric(initial_secondary_fabric)
+
+        self.primary_color_btn = QPushButton("Color…")
+        self.primary_color_btn.setToolTip(
+            "Choose a Sketch Color (or search all fabrics) for the border edges"
+        )
+        self.primary_color_btn.clicked.connect(lambda: self._pick_border_color("primary"))
+
+        self.secondary_color_btn = QPushButton("Color…")
+        self.secondary_color_btn.setToolTip(
+            "Choose a Sketch Color (or search all fabrics) for cornerstones or pieced accents"
+        )
+        self.secondary_color_btn.clicked.connect(lambda: self._pick_border_color("secondary"))
+
+        self._primary_fabric_row = QWidget()
+        p_row = QHBoxLayout(self._primary_fabric_row)
+        p_row.setContentsMargins(0, 0, 0, 0)
+        p_row.setSpacing(6)
+        p_row.addWidget(self.primary_fabric_combo, 1)
+        p_row.addWidget(self.primary_color_btn)
+
+        self._secondary_fabric_row = QWidget()
+        s_row = QHBoxLayout(self._secondary_fabric_row)
+        s_row.setContentsMargins(0, 0, 0, 0)
+        s_row.setSpacing(6)
+        s_row.addWidget(self.secondary_fabric_combo, 1)
+        s_row.addWidget(self.secondary_color_btn)
 
         form = QFormLayout()
         self._border_form = form
@@ -506,8 +547,8 @@ class AddBorderDialog(QDialog):
         form.addRow("Fill Mode:", self.fill_mode_combo)
         form.addRow("Pieced Unit:", self.pieced_block_combo)
         form.addRow("Unit Length:", self.pieced_unit_spin)
-        form.addRow("Edge Fabric:", self.primary_fabric_combo)
-        form.addRow("Cornerstone / Alt Fabric:", self.secondary_fabric_combo)
+        form.addRow("Edge Fabric / Color:", self._primary_fabric_row)
+        form.addRow("Cornerstone / Alt:", self._secondary_fabric_row)
 
         buttons = QDialogButtonBox(
             QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
@@ -524,6 +565,56 @@ class AddBorderDialog(QDialog):
         self.fill_mode_combo.currentIndexChanged.connect(self._sync_mode_fields)
         self.corner_style_combo.currentIndexChanged.connect(self._sync_mode_fields)
         self._sync_mode_fields()
+
+    @staticmethod
+    def _select_or_insert_fabric(combo: QComboBox, fabric: Fabric) -> None:
+        for idx in range(combo.count()):
+            existing = combo.itemData(idx)
+            if isinstance(existing, Fabric):
+                if (
+                    fabric.source_library_id is not None
+                    and existing.source_library_id == fabric.source_library_id
+                ) or (
+                    existing.name == fabric.name
+                    and existing.color_hex.upper() == fabric.color_hex.upper()
+                    and existing.fabric_type == fabric.fabric_type
+                ):
+                    combo.setCurrentIndex(idx)
+                    return
+        combo.insertItem(0, render_fabric_icon(fabric, 16), fabric.name, fabric)
+        combo.setCurrentIndex(0)
+
+    def set_primary_fabric(self, fabric: Fabric) -> None:
+        self._select_or_insert_fabric(self.primary_fabric_combo, fabric)
+
+    def set_secondary_fabric(self, fabric: Fabric) -> None:
+        self._select_or_insert_fabric(self.secondary_fabric_combo, fabric)
+
+    def _pick_border_color(self, target: str) -> None:
+        combo = (
+            self.primary_fabric_combo if target == "primary" else self.secondary_fabric_combo
+        )
+        cur = combo.currentData()
+        cur_fab = cur if isinstance(cur, Fabric) else None
+        title = (
+            "Choose Border Edge Fabric or Color"
+            if target == "primary"
+            else "Choose Cornerstone / Alt Fabric or Color"
+        )
+        dlg = FabricColorPickerDialog(
+            fabrics=self._all_fabrics,
+            current_fabric=cur_fab,
+            current_color_hex=cur_fab.color_hex if cur_fab is not None else None,
+            stash_ids=self._stash_ids,
+            title=title,
+            initial_tab="colors",
+            dark_mode=self._dark_mode,
+            parent=self,
+        )
+        if dlg.exec() == FabricColorPickerDialog.DialogCode.Accepted:
+            chosen = dlg.selected_fabric()
+            if chosen is not None:
+                self._select_or_insert_fabric(combo, chosen)
 
     @staticmethod
     def _make_width_spin(default: float) -> QDoubleSpinBox:
@@ -551,7 +642,7 @@ class AddBorderDialog(QDialog):
         for field, enabled in (
             (self.pieced_block_combo, is_pieced),
             (self.pieced_unit_spin, is_pieced),
-            (self.secondary_fabric_combo, is_pieced or is_cornerstone),
+            (self._secondary_fabric_row, is_pieced or is_cornerstone),
         ):
             field.setEnabled(enabled)
             lbl = self._border_form.labelForField(field)

@@ -102,6 +102,14 @@ adapts to show controls for whichever tool is active.
   rotate.
 - **Freeform / Appliqué (`P`):** Stamp appliqué shapes, drop floating blocks, or click polygon
   vertices to trace custom improv shapes (double-click or `Enter` closes the polygon).
+- **Hand / Pan (`H`):** Click and drag anywhere on the canvas to pan smoothly across large quilts
+  (you can also hold `Space` to pan temporarily from any tool).
+- **Tape Measure (`M`):** Click and drag between any two points on the quilt to read exact
+  distance, `ΔX`, `ΔY`, and angle in your active display units. Hold `Shift` to snap to `45°`
+  increments; right-click or press `Esc` to clear.
+- **Quick Rail Controls:** Toggle **Show Seam Lines** or **Grayscale Value Check**, jump straight
+  to **Undo / Redo**, open **Design Block** or **Yardage & Cutting Estimator**, or **Fit to View**
+  directly from the left Tools rail.
 """,
     ),
     GuideSection(
@@ -153,9 +161,23 @@ Add new grid layers via **Layer → Add Square Grid Layer** or **Layer → Add C
   border blocks.
 
 ## Freeform & Appliqué Layers
-- Add a **Freeform / Appliqué** layer (**Layer → Add Freeform / Appliqué Layer**) to float
-  custom polygons, hearts, stars, circles, petals, leaves, or freely scaled/rotated quilt
-  blocks anywhere above your grid.
+- Add a **Freeform / Appliqué** layer (**Layer → Add Freeform / Appliqué Layer**) to place any of
+  the **12 classic quilting appliqué motifs** (*Star, Circle, Oval, Half-Circle, Melon/Orange
+  Peel, Heart, Diamond, Leaf, Teardrop/Petal, 5-Petal Flower, Folk Tulip, Curved Bias Stem*),
+  trace custom shapes with **Smooth Curve** enabled, or float scaled/rotated blocks above your grid.
+- **Import SVG & Add Text / Monograms:** Click **Import SVG…** or **Add Text…** on the Freeform
+  options bar (or under **Layer**) to import multi-part SVG motifs with preserved layout & colors
+  or stamp fabric-filled names and monograms in any installed font.
+- **Layering, Quick Actions & Edit Points:** When an appliqué shape is selected in **Select (`V`)**,
+  the top options bar displays contextual quick controls (**Edit Points**, **Duplicate (`Ctrl+D`)**,
+  **Flip H / V**, **Up / Down** stacking, **Center**, and **Delete**). Click **Edit Points** (or
+  double-click any appliqué shape) to drag individual vertices directly on the quilt, double-click
+  an edge to add a point, right-click a point to delete it, or press `Esc` to exit. Exact numeric
+  controls and **Fabric / Color** also live in the **Properties** panel.
+- **1:1 Appliqué Templates (PDF):** Export via **File → Export → Export 1:1 Appliqué Templates
+  (PDF)…** with a Page 1 numbered **Placement & Layering Key** plus your choice of **Raw-Edge
+  Fusible (Mirrored, `0"` allowance)** or **Needle-Turn (Right-side-up, `3/16"` or `1/4"`
+  turn-under line)**.
 - Toggle **View → Guides & Overlays → Alignment Snap Guides** for smart magnetic center and
   edge alignment while dragging.
 

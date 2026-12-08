@@ -6,6 +6,7 @@ import os
 import re
 import tempfile
 import xml.etree.ElementTree as ET
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -274,12 +275,10 @@ def _local_tag(tag: str) -> str:
     return tag.rsplit("}", 1)[-1].lower()
 
 
-def import_block_from_svg_text(
+def _extract_svg_shapes(
     svg_text: str,
-    *,
-    name: str = "Imported SVG Block",
-) -> Block:
-    """Parse an SVG document into a normalized [0.0, 1.0] Block with auto-clustered color slots."""
+) -> tuple[ET.Element, list[tuple[list[Point], str | None, str | None]]]:
+    """Walk an SVG document and return ``(root, [(points, fill_hex_or_none, elem_id), ...])``."""
     try:
         root = ET.fromstring(svg_text)
     except ET.ParseError as exc:
@@ -288,12 +287,13 @@ def import_block_from_svg_text(
     if _local_tag(root.tag) != "svg":
         raise ValueError("SVG root element must be <svg>.")
 
-    extracted: list[tuple[list[Point], str | None]] = []
+    extracted: list[tuple[list[Point], str | None, str | None]] = []
 
     def walk(elem: ET.Element, parent_mat: Matrix2D, inherited_fill: str | None) -> None:
         mat = _mul_matrix(parent_mat, _parse_transform(elem.attrib.get("transform")))
         fill = _normalize_svg_fill(elem, inherited_fill)
         tag = _local_tag(elem.tag)
+        elem_id = (elem.attrib.get("id") or "").strip() or None
 
         if tag in ("defs", "clippath", "mask", "symbol", "metadata"):
             return
@@ -301,7 +301,7 @@ def import_block_from_svg_text(
         if tag in ("polygon", "polyline"):
             pts = _parse_points_attr(elem.attrib.get("points", ""))
             if len(pts) >= 3:
-                extracted.append(([_apply_matrix(mat, p) for p in pts], fill))
+                extracted.append(([_apply_matrix(mat, p) for p in pts], fill, elem_id))
         elif tag == "rect":
             x = float(elem.attrib.get("x", "0"))
             y = float(elem.attrib.get("y", "0"))
@@ -309,33 +309,70 @@ def import_block_from_svg_text(
             h = float(elem.attrib.get("height", "0"))
             if w > 0 and h > 0:
                 rect_pts = [(x, y), (x + w, y), (x + w, y + h), (x, y + h)]
-                extracted.append(([_apply_matrix(mat, p) for p in rect_pts], fill))
+                extracted.append(([_apply_matrix(mat, p) for p in rect_pts], fill, elem_id))
+        elif tag == "circle":
+            cx = float(elem.attrib.get("cx", "0"))
+            cy = float(elem.attrib.get("cy", "0"))
+            r = float(elem.attrib.get("r", "0"))
+            if r > 0:
+                steps = 28
+                c_pts = [
+                    (
+                        cx + r * math.cos(2.0 * math.pi * i / steps),
+                        cy + r * math.sin(2.0 * math.pi * i / steps),
+                    )
+                    for i in range(steps)
+                ]
+                extracted.append(([_apply_matrix(mat, p) for p in c_pts], fill, elem_id))
+        elif tag == "ellipse":
+            cx = float(elem.attrib.get("cx", "0"))
+            cy = float(elem.attrib.get("cy", "0"))
+            rx = float(elem.attrib.get("rx", "0"))
+            ry = float(elem.attrib.get("ry", "0"))
+            if rx > 0 and ry > 0:
+                steps = 28
+                e_pts = [
+                    (
+                        cx + rx * math.cos(2.0 * math.pi * i / steps),
+                        cy + ry * math.sin(2.0 * math.pi * i / steps),
+                    )
+                    for i in range(steps)
+                ]
+                extracted.append(([_apply_matrix(mat, p) for p in e_pts], fill, elem_id))
         elif tag == "path":
             for poly in _parse_svg_path(elem.attrib.get("d", "")):
                 if len(poly) >= 3:
-                    extracted.append(([_apply_matrix(mat, p) for p in poly], fill))
+                    extracted.append(([_apply_matrix(mat, p) for p in poly], fill, elem_id))
 
         for child in elem:
             walk(child, mat, fill)
 
     walk(root, IDENTITY_MATRIX, None)
 
-    # Filter out zero-area polygons; if filled shapes exist, skip unfilled guide strokes
-    valid_shapes: list[tuple[list[Point], str | None]] = []
-    for raw_pts, fill in extracted:
+    valid_shapes: list[tuple[list[Point], str | None, str | None]] = []
+    for raw_pts, fill, elem_id in extracted:
         pts = _dedup_consecutive(raw_pts)
         if len(pts) >= 3 and abs(polygon_signed_area(pts)) > 1e-6:
-            valid_shapes.append((pts, fill))
+            valid_shapes.append((pts, fill, elem_id))
 
-    filled_shapes = [(pts, fill) for pts, fill in valid_shapes if fill != "none"]
+    filled_shapes = [(pts, fill, eid) for pts, fill, eid in valid_shapes if fill != "none"]
     chosen_shapes = filled_shapes if filled_shapes else valid_shapes
-
     if not chosen_shapes:
         raise ValueError("No closed polygon shapes found in SVG.")
+    return root, chosen_shapes
+
+
+def import_block_from_svg_text(
+    svg_text: str,
+    *,
+    name: str = "Imported SVG Block",
+) -> Block:
+    """Parse an SVG document into a normalized [0.0, 1.0] Block with auto-clustered color slots."""
+    root, chosen_shapes = _extract_svg_shapes(svg_text)
 
     # Compute normalization bounds (use viewBox if all shapes fit inside it, else tight bbox)
-    xs = [p[0] for pts, _ in chosen_shapes for p in pts]
-    ys = [p[1] for pts, _ in chosen_shapes for p in pts]
+    xs = [p[0] for pts, _, _ in chosen_shapes for p in pts]
+    ys = [p[1] for pts, _, _ in chosen_shapes for p in pts]
     min_x, max_x = min(xs), max(xs)
     min_y, max_y = min(ys), max(ys)
 
@@ -359,7 +396,7 @@ def import_block_from_svg_text(
 
     color_to_slot: dict[str, int] = {}
     patches: list[Patch] = []
-    for idx, (pts, fill) in enumerate(chosen_shapes):
+    for idx, (pts, fill, _eid) in enumerate(chosen_shapes):
         color_key = fill if fill and fill != "none" else "#000000"
         slot = color_to_slot.get(color_key)
         if slot is None:
@@ -406,6 +443,81 @@ def import_block_from_svg(path: Path | str, *, name: str | None = None) -> Block
         else file_path.stem.replace("_", " ").replace("-", " ").title()
     )
     return import_block_from_svg_text(svg_text, name=inferred_name)
+
+
+@dataclass(frozen=True)
+class SvgAppliqueShape:
+    """Single closed appliqué shape extracted from an SVG preserving aspect ratio & layout."""
+
+    name: str
+    local_points: list[Point]  # centered around (0, 0) in inches
+    offset_x_in: float  # center offset relative to overall SVG motif center
+    offset_y_in: float
+    fill_hex: str | None = None
+
+
+def import_applique_from_svg_text(
+    svg_text: str,
+    *,
+    target_size_in: float = 10.0,
+    base_name: str = "SVG Motif",
+) -> list[SvgAppliqueShape]:
+    """Parse an SVG into aspect-preserving appliqué shapes sized to ``target_size_in``."""
+    _root, chosen_shapes = _extract_svg_shapes(svg_text)
+    xs = [p[0] for pts, _, _ in chosen_shapes for p in pts]
+    ys = [p[1] for pts, _, _ in chosen_shapes for p in pts]
+    min_x, max_x = min(xs), max(xs)
+    min_y, max_y = min(ys), max(ys)
+    span = max(max_x - min_x, max_y - min_y)
+    if span <= 1e-9:
+        raise ValueError("SVG shapes have degenerate bounding box.")
+
+    scale = max(0.5, float(target_size_in)) / span
+    motif_cx = (min_x + max_x) * 0.5
+    motif_cy = (min_y + max_y) * 0.5
+
+    results: list[SvgAppliqueShape] = []
+    for idx, (pts, fill, elem_id) in enumerate(chosen_shapes, start=1):
+        scaled = [((x - motif_cx) * scale, (y - motif_cy) * scale) for x, y in pts]
+        if polygon_signed_area(scaled) < 0:
+            scaled.reverse()
+        sxs = [p[0] for p in scaled]
+        sys = [p[1] for p in scaled]
+        cx = (min(sxs) + max(sxs)) * 0.5
+        cy = (min(sys) + max(sys)) * 0.5
+        local_pts = [(x - cx, y - cy) for x, y in scaled]
+        clean_id = (
+            elem_id.replace("_", " ").replace("-", " ").title()
+            if elem_id
+            else (base_name if len(chosen_shapes) == 1 else f"{base_name} {idx}")
+        )
+        fill_hex = fill if (fill and fill.startswith("#") and len(fill) == 7) else None
+        results.append(
+            SvgAppliqueShape(
+                name=clean_id,
+                local_points=local_pts,
+                offset_x_in=cx,
+                offset_y_in=cy,
+                fill_hex=fill_hex,
+            )
+        )
+    return results
+
+
+def import_applique_from_svg(
+    path: Path | str,
+    *,
+    target_size_in: float = 10.0,
+) -> list[SvgAppliqueShape]:
+    """Load an SVG file into aspect-preserving appliqué shapes."""
+    file_path = Path(path)
+    svg_text = file_path.read_text(encoding="utf-8")
+    base = file_path.stem.replace("_", " ").replace("-", " ").title()
+    return import_applique_from_svg_text(
+        svg_text,
+        target_size_in=target_size_in,
+        base_name=base,
+    )
 
 
 # ------------------------------------------------------------------

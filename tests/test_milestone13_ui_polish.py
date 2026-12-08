@@ -299,3 +299,78 @@ def test_dark_theme_undo_icon_is_bright_and_readable_when_disabled(qt_app: QAppl
         ]
         assert lit_pixels, f"No visible pixels for undo icon in mode {mode}"
         assert max(lit_pixels) >= min_lightness
+
+
+def test_expanded_tools_rail_pan_and_tape_measure_tools(studio_window: MainWindow) -> None:
+    from PySide6.QtCore import Qt
+
+    from gracie_blue.ui.canvas import CanvasTool
+
+    toolbar_actions = studio_window.tools_toolbar.actions()
+    # Add Border was removed from the toolbar (belongs in Layers panel / menu)
+    assert studio_window.action_add_border not in toolbar_actions
+
+    # Universal tools & quick toggles are present on the left Tools rail
+    for act in (
+        studio_window.action_tool_place,
+        studio_window.action_tool_rotate,
+        studio_window.action_tool_recolor,
+        studio_window.action_tool_eyedropper,
+        studio_window.action_fussy_cut_mode,
+        studio_window.action_tool_clear,
+        studio_window.action_tool_select,
+        studio_window.action_tool_freeform,
+        studio_window.action_tool_pan,
+        studio_window.action_tool_measure,
+        studio_window.action_toggle_seams,
+        studio_window.action_toggle_grayscale,
+        studio_window.action_undo,
+        studio_window.action_redo,
+        studio_window.action_design_block,
+        studio_window.action_yardage,
+        studio_window.action_fit_view,
+    ):
+        assert act in toolbar_actions
+        assert not act.icon().isNull()
+
+    # 1. Hand / Pan tool switches cursor & top options bar cleanly
+    studio_window.set_tool(CanvasTool.PAN)
+    assert studio_window.canvas.active_tool == CanvasTool.PAN
+    assert studio_window.canvas.viewport().cursor().shape() == Qt.CursorShape.OpenHandCursor
+    assert studio_window.tool_options.tool_badge.text() == "Hand / Pan"
+
+    # 2. Tape Measure computes exact distance, ΔX, ΔY, angle & respects unit changes
+    studio_window.set_tool(CanvasTool.MEASURE)
+    assert studio_window.canvas.active_tool == CanvasTool.MEASURE
+    assert studio_window.tool_options.tool_badge.text() == "Tape Measure"
+    m = studio_window.canvas.measure_between((2.0, 3.0), (5.0, 7.0))
+    assert m.distance_in == pytest.approx(5.0)
+    assert m.dx_in == pytest.approx(3.0)
+    assert m.dy_in == pytest.approx(4.0)
+    assert '5.00"' in studio_window.tool_options.measure_readout_label.text()
+    assert studio_window.tool_options.measure_clear_button.isEnabled()
+
+    # 45° Shift-snap constraint
+    snapped = studio_window.canvas._constrain_measure_point(
+        (0.0, 0.0), (10.0, 1.2), Qt.KeyboardModifier.ShiftModifier
+    )
+    assert snapped[1] == pytest.approx(0.0, abs=1e-6)
+
+    # Unit change updates readout live
+    studio_window.set_display_units("cm", record_history=False)
+    assert "cm" in studio_window.tool_options.measure_readout_label.text()
+    studio_window.set_display_units("in", record_history=False)
+
+    # Clearing measurement & switching tools removes overlay cleanly
+    studio_window.canvas.clear_measurement()
+    assert studio_window.canvas.current_measurement() is None
+    assert not studio_window.tool_options.measure_clear_button.isEnabled()
+
+    # 3. Fussy Cut action stays checked in sync with Recolor Fussy Cut mode
+    studio_window.action_fussy_cut_mode.setChecked(True)
+    studio_window._on_activate_fussy_cut_mode(True)
+    assert studio_window.action_fussy_cut_mode.isChecked()
+    assert studio_window.tool_options.fussy_cut_mode_enabled()
+    studio_window.set_tool(CanvasTool.PLACE_BLOCK)
+    assert not studio_window.action_fussy_cut_mode.isChecked()
+    assert not studio_window.tool_options.fussy_cut_mode_enabled()

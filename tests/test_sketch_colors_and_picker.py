@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+from pathlib import Path
 
 from PySide6.QtWidgets import QApplication
 
@@ -281,3 +282,85 @@ def test_place_block_slot_chips_cycle_quilt_variants_and_eyedropper(tmp_path) ->
     finally:
         win._is_modified = False
         win.close()
+
+
+def test_border_creation_and_properties_support_sketch_colors(tmp_path: Path) -> None:
+    _ensure_app()
+    from gracie_blue.ui.dialogs import AddBorderDialog
+
+    repo = LibraryRepository(tmp_path / "border_colors.db")
+    win = MainWindow(library_repo=repo)
+    try:
+        sketch_edge = make_sketch_fabric("#245A73", "Sketch: Ocean Teal")
+        sketch_corner = make_sketch_fabric("#D9A441", "Sketch: Marigold")
+
+        # 1. FabricColorPickerDialog honors initial_tab="colors"
+        picker = FabricColorPickerDialog(
+            fabrics=repo.list_fabrics(),
+            initial_tab="colors",
+            parent=win,
+        )
+        assert picker.tabs.currentIndex() == 1
+        picker.close()
+
+        # 2. AddBorderDialog accepts sketch colors for edges & cornerstones
+        dlg = AddBorderDialog(
+            fabrics=win.palette.all_fabrics(),
+            blocks=repo.list_blocks(),
+            initial_primary_fabric=sketch_edge,
+            parent=win,
+        )
+        # Solid non-cornerstone disables secondary combo AND secondary Color button
+        assert not dlg.secondary_fabric_combo.isEnabled()
+        assert not dlg.secondary_color_btn.isEnabled()
+
+        # Switch to Cornerstone mode -> enables secondary combo & Color button
+        cs_idx = dlg.corner_style_combo.findData("cornerstone")
+        assert cs_idx >= 0
+        dlg.corner_style_combo.setCurrentIndex(cs_idx)
+        assert dlg.secondary_fabric_combo.isEnabled()
+        assert dlg.secondary_color_btn.isEnabled()
+
+        dlg.set_secondary_fabric(sketch_corner)
+        cfg = dlg.build_config()
+        assert cfg["primary_fabric"] == sketch_edge
+        assert cfg["secondary_fabric"] == sketch_corner
+        assert is_sketch_fabric(cfg["primary_fabric"])  # type: ignore[arg-type]
+        assert is_sketch_fabric(cfg["secondary_fabric"])  # type: ignore[arg-type]
+        dlg.close()
+
+        # 3. Adding the border stores the sketch colors in the quilt document
+        border = win.add_border_layer(
+            name=str(cfg["name"]),
+            widths_in=cfg["widths_in"],  # type: ignore[arg-type]
+            corner_style=cfg["corner_style"],  # type: ignore[arg-type]
+            fill_mode=cfg["fill_mode"],  # type: ignore[arg-type]
+            primary_fabric=cfg["primary_fabric"],  # type: ignore[arg-type]
+            secondary_fabric=cfg["secondary_fabric"],  # type: ignore[arg-type]
+            auto_expand_canvas=bool(cfg["auto_expand_canvas"]),
+        )
+        edge_fid = border.border_spec.edge_fabrics["top"]
+        corner_fid = border.border_spec.cornerstone_fabrics["top_left"]
+        assert win.document.fabrics[edge_fid].color_hex == "#245A73"
+        assert is_sketch_fabric(win.document.fabrics[edge_fid])
+        assert win.document.fabrics[corner_fid].color_hex == "#D9A441"
+        assert is_sketch_fabric(win.document.fabrics[corner_fid])
+
+        # 4. PropertiesPanel accurately displays the sketch colors & allows updating them
+        props = win.properties_panel
+        props.set_layer(border, document=win.document)
+        assert props.border_edge_fabric_combo.currentText() == "Sketch: Ocean Teal"
+        assert props.border_secondary_fabric_combo.currentText() == "Sketch: Marigold"
+        assert props.border_edge_color_btn.isEnabled()
+        assert props.border_secondary_color_btn.isEnabled()
+
+        # Applying a new sketch color updates the border live
+        sketch_plum = make_sketch_fabric("#6B3869", "Sketch: Plum")
+        win.apply_border_fabric(border.id, "edge", sketch_plum)
+        new_edge_fid = border.border_spec.edge_fabrics["top"]
+        assert win.document.fabrics[new_edge_fid].color_hex == "#6B3869"
+        assert is_sketch_fabric(win.document.fabrics[new_edge_fid])
+    finally:
+        win._is_modified = False
+        win.close()
+        repo.close()
