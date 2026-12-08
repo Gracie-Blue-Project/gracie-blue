@@ -4906,7 +4906,7 @@ class MainWindow(QMainWindow):
         if not accepted:
             return
         if dialog.request_custom_new:
-            self._on_file_new()
+            self._on_file_new(initial_grid_type=dialog.selected_grid_type)
         elif dialog.selected_document is not None:
             if self._confirm_discard_changes():
                 self.load_document(dialog.selected_document, file_path=None)
@@ -7193,10 +7193,15 @@ class MainWindow(QMainWindow):
             return True
         return False
 
-    def _on_file_new(self) -> None:
+    def _on_file_new(
+        self,
+        _checked: bool = False,
+        *,
+        initial_grid_type: str = "modular",
+    ) -> None:
         if not self._confirm_discard_changes():
             return
-        dialog = NewQuiltDialog(self)
+        dialog = NewQuiltDialog(self, initial_grid_type=initial_grid_type)
         if dialog.exec() == NewQuiltDialog.DialogCode.Accepted:
             self.load_document(dialog.build_document(), file_path=None)
 

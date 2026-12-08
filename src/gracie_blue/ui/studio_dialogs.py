@@ -172,6 +172,7 @@ class StartScreenDialog(QDialog):
         self.selected_document: QuiltDocument | None = None
         self.selected_open_path: Path | None = None
         self.request_custom_new: bool = False
+        self.selected_grid_type: str = "modular"
         self._default_seam_allowance_in = default_seam_allowance_in
         self._default_display_units = default_display_units
         self._recent_files: list[Path] = list(recent_files or [])
@@ -312,6 +313,7 @@ class StartScreenDialog(QDialog):
         return doc
 
     def _on_custom_new(self) -> None:
+        self.selected_grid_type = str(self.grid_type_combo.currentData() or "modular")
         self.request_custom_new = True
         self.accept()
 
