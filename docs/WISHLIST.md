@@ -8,32 +8,33 @@ Referenced by [DESIGN.md](DESIGN.md).
 ## Rough Edges & Bugs
 *Jot down anything that feels clunky, breaks, or doesn't behave the way you expected.*
 
+- [x] **Multi-select group move & snapping:** Fixed the snap-guide crash during Modular multi-select dragging, added a unified draggable marquee bounding box (dragging anywhere inside the selection box moves all selected blocks/objects together with all relative connections preserved), and added clean outer-bounds snapping for both Modular and Freeform groups.
 - [ ] *(Add new items here as you test!)*
+
+---
+
+## Questions
+- [x] **Is there an easy way to make the grids square within the border size, so there is a minimum of cropped blocks / patches in the grid?**
+  - Added a one-click **Fit Whole Units Inside Borders** button in **Properties → Grid Properties** (automatically picks the closest square-proportioned `Columns × Rows` for Square Grids inside the inner border opening, or snaps piece size to an even divisor of the inner body width/height for Hexagon, Triangle, Diamond, On-Point, and Wedding Ring grids to minimize cropped edge slivers).
+- [x] **Does the yardage calculator include the grid area hidden by the border?**
+  - **No** when `Fit to Quilt Canvas (Constrained)` is checked (the default): constrained borders stack inward and automatically shrink/clip every constrained grid layer to the exact inner opening, so zero grid area is hidden behind the border. (Only *unconstrained* layers placed manually underneath a border are counted independently at their full bounds.)
 
 ---
 
 ## UX & Workflow Tweaks
 *Small quality-of-life improvements, shortcuts, labels, or layout adjustments.*
 
+- [x] **Hexagon & Triangle Grid Orientation:** Added **Orientation** selector in New Quilt, Add Custom Grid Layer, and Grid Properties — **Pointy-Top / Flat-Top** for Hexagon grids and **Horizontal (Up/Down) / Vertical (Left/Right)** for Triangle grids, with full vertex-exact pieced polygon block mapping on every orientation.
+- [x] **Exact 60° Angle Constraint in Grid Properties:** Added **Exact 60° Equilateral / Diamond** lock to **Properties → Grid Properties** (and **Add Custom Grid Layer**) matching the New Quilt dialog.
+- [x] **Quick Eyedropper ↔ Recolor Painting Workflow:** In **Eyedropper (`I`)**, **Left-Click** samples fabric and **Right-Click** immediately paints (Recolor); in **Recolor (`G`)**, **Left-Click** paints and **Right-Click** immediately samples fabric (`Shift+Right-Click` or `Shift+F` opens Fussy Cut).
 - [ ] *(Add new ideas here!)*
 
 ---
 
 ## Feature Wishlist & Exploratory R&D
-*Bigger features and future capabilities to consider beyond Phase 3.*
+*Bigger features and future capabilities to consider beyond Phase 5.*
 
-- [ ] **Shaped / Non-Straight Outer Borders (Scalloped, Rounded Corners, Wavy / Swag, Sawtooth / Prairie-Point):**
-  - Outer edge shape option on the outermost border layer with automatic corner-turn / repeat fitting (target scallop width & depth that lands symmetrically at all 4 corners).
-  - Shaped quilt silhouette & canvas background clipping so curved/scalloped edges display cleanly against the studio surround.
-  - Keep rectangular strip yardage for the border fabric itself (sew straight, then trim after quilting), while computing true curved perimeter and flagging **Bias Binding** yardage in the Yardage Report.
-  - Future phase: concave clipping for *pieced* outer borders + 1:1 printable scallop/corner marking templates in the tiled PDF exporter.
-- [ ] **Laser Cutter / Digital Cutter Nested Cut-Sheet Export (SVG / DXF):**
-  - Export all quilt pieces grouped by fabric with seam allowances applied, **tightly 2D-nested** onto user-specified fabric/bed sheet dimensions (e.g., laser bed size or fat quarter / WOF sheet, auto-paginating across multiple sheets when needed).
-  - Support polygon nesting (triangles, diamonds, hexagons, curves, appliqué, FPP pieces) with configurable **piece spacing / kerf**, **grain-direction constraint** (lock to straight-of-grain `0°/180°`, `90°` steps, or free rotation for non-directional fabrics), and optional **shared-edge / dog-ear trimming**.
-  - Color-coded vector layers for laser workflows (e.g., hairline **Cut** outlines vs. optional **Score / Etch** seam-line guides and piece ID labels, plus optional `1"` calibration square).
-- [ ] **Dedicated Appliqué Motif Designer Workshop & Reusable Motifs Library:**
-  - Focused workshop dialog (matching **Block Designer** and **FPP Designer**) that saves multi-piece appliqué motifs to a **Motifs** tab in the Library palette for stamping and recoloring across quilts.
-  - Quilt-native vector drafting tools inside the workshop: Bezier curve handles, radial/mirror wreath symmetry (`4×` / `8×` Baltimore Album style), Grouping / Ungrouping, Boolean Weld (Union) & Punch Hole (Subtract), and optional underlap bulk-trimming for layered pieces.
+- [ ] *(Add new exploratory ideas here!)*
 
 ---
 
@@ -68,8 +69,16 @@ Referenced by [DESIGN.md](DESIGN.md).
   - Promote Modular Multi-Size Layout as a primary Start Screen / New Quilt option alongside Classic Grid + one-click **Convert Square Grid → Modular Layout**.
 - **Milestone 21 (Pieced Polygon Blocks — Hexagon, 60° Triangle & 60° Diamond) *(Done)*:**
   - Polygon block shapes in Block Designer with isometric snap grids & 3-/6-fold symmetry, native zero-distortion mapping onto Hex/Triangle/Diamond grid layers (and Modular/Freeform layers) with 60°/120° rotation, palette shape badges/filtering, and pieced polygon starters.
-- **Milestone 22 (Specialty Interlocking Curved & Shaped Quilt Grids) *(Planned)*:**
+- **Milestone 22 (Specialty Interlocking Curved & Shaped Quilt Grids) *(Done)*:**
   - First-class **Clamshell**, **Apple Core**, and **Tumbler** grid layer geometries with curved/trapezoidal recoloring, accurate yardage math, and 1:1 printable cutting templates with registration notches.
+
+## Promoted to Phase 5 Roadmap (in [DESIGN.md](DESIGN.md))
+- **Milestone 23 (Shaped / Non-Straight Outer Borders) *(Done)*:**
+  - **Scalloped**, **Rounded Corners**, **Wavy / Swag**, and **Sawtooth / Prairie-Point** outer border edge shapes with automatic symmetrical corner-turn fitting, shaped canvas/export silhouette clipping, **Bias Binding** yardage math, and 1:1 printable scallop/corner marking templates (PDF).
+- **Milestone 24 (Laser Cutter / Digital Cutter Nested Cut-Sheet Export — SVG / DXF) *(Planned)*:**
+  - Tight 2D polygon nesting per fabric onto custom bed/WOF sheets with seam allowances, kerf spacing, grain-direction constraints, dog-ear trimming, and color-coded hairline Cut / Score SVG & DXF export.
+- **Milestone 25 (Dedicated Appliqué Motif Designer Workshop & Reusable Motifs Library) *(Planned)*:**
+  - Reusable multi-piece `AppliqueMotif` assets in SQLite + **Motifs** palette tab, plus a focused workshop dialog with Bezier curve handles, `4×`/`8×` radial wreath symmetry, grouping, Boolean Weld/Punch, and underlap bulk-trimming.
 
 ---
 
@@ -77,3 +86,4 @@ Referenced by [DESIGN.md](DESIGN.md).
 *Freeform notes while designing quilts.*
 
 - 
++

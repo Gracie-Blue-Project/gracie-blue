@@ -35,7 +35,10 @@ from PySide6.QtWidgets import (
 
 from gracie_blue.geometry import grid_bounds_in
 from gracie_blue.models import (
+    BORDER_EDGE_SHAPE_LABELS,
+    BORDER_EDGE_SHAPES,
     Block,
+    BorderEdgeShape,
     BorderFillMode,
     BorderWidths,
     CornerStyle,
@@ -83,6 +86,9 @@ GRID_TYPE_LABELS: tuple[tuple[str, str], ...] = (
     ("Diamond", "diamond"),
     ("Triangle (Pyramids)", "triangle"),
     ("Double Wedding Ring", "wedding_ring"),
+    ("Clamshell (Curved)", "clamshell"),
+    ("Apple Core (Curved)", "apple_core"),
+    ("Tumbler (Trapezoid)", "tumbler"),
 )
 
 
@@ -110,6 +116,7 @@ def create_new_quilt_document(
     quilt_height_in: float | None = None,
     snap_blocks_together: bool = True,
     snap_increment_in: float = 1.0,
+    orientation: str = "default",
 ) -> QuiltDocument:
     """Create a fresh QuiltDocument with a single GridLayer of the chosen GridGeometry."""
     width_in = max(
@@ -138,6 +145,7 @@ def create_new_quilt_document(
         clip_height_in=height_in if is_non_square else None,
         snap_blocks_together=snap_blocks_together,
         snap_increment_in=max(0.25, float(snap_increment_in)),
+        orientation=orientation,
     )
     bounds = grid_bounds_in(spec)
     grid_layer = GridLayer(
@@ -320,6 +328,14 @@ class NewQuiltDialog(QDialog):
         self._cell_size_label = QLabel("Block Size:")
         grid_form.addRow(self._cell_size_label, cell_row)
 
+        self.orientation_combo = QComboBox()
+        self.orientation_combo.setToolTip(
+            "Choose tessellation orientation (Pointy-Top / Flat-Top for Hexagons; "
+            "Horizontal / Vertical rows for Triangles)"
+        )
+        self._orientation_label = QLabel("Orientation:")
+        grid_form.addRow(self._orientation_label, self.orientation_combo)
+
         self.lock_quilt_size_check = QCheckBox(
             "Keep quilt dimensions fixed when changing columns or rows"
         )
@@ -365,6 +381,7 @@ class NewQuiltDialog(QDialog):
         self.cell_height_spin.valueChanged.connect(self._on_cell_height_changed)
         self.square_cells_check.toggled.connect(self._on_square_cells_toggled)
         self.exact_60_check.toggled.connect(self._on_exact_60_toggled)
+        self.orientation_combo.currentIndexChanged.connect(self._update_size_preview)
         self.snap_together_check.toggled.connect(self._update_size_preview)
         self.snap_increment_combo.currentIndexChanged.connect(self._update_size_preview)
 
@@ -551,7 +568,7 @@ class NewQuiltDialog(QDialog):
         is_modular = gtype == "modular"
         is_square = gtype == "square"
         is_tri_or_dia = gtype in ("triangle", "diamond")
-        uses_height = is_square or is_tri_or_dia
+        uses_height = is_square or is_tri_or_dia or gtype == "tumbler"
 
         self._modular_container.setVisible(is_modular)
         self._grid_container.setVisible(not is_modular)
@@ -566,6 +583,23 @@ class NewQuiltDialog(QDialog):
         self.cell_height_spin.setEnabled(uses_height)
         self.exact_60_check.setVisible(is_tri_or_dia)
         self._tess_hint_label.setVisible(not is_modular and not is_square)
+
+        has_orient = gtype in ("hex", "triangle")
+        self._orientation_label.setVisible(has_orient)
+        self.orientation_combo.setVisible(has_orient)
+        if has_orient:
+            prev_orient = str(self.orientation_combo.currentData() or "default")
+            self.orientation_combo.blockSignals(True)
+            self.orientation_combo.clear()
+            if gtype == "hex":
+                self.orientation_combo.addItem("Pointy-Top (Vertical Columns)", "pointy")
+                self.orientation_combo.addItem("Flat-Top (Horizontal Rows)", "flat")
+            else:
+                self.orientation_combo.addItem("Horizontal Rows (Up / Down)", "horizontal")
+                self.orientation_combo.addItem("Vertical Columns (Left / Right)", "vertical")
+            o_idx = self.orientation_combo.findData(prev_orient)
+            self.orientation_combo.setCurrentIndex(o_idx if o_idx >= 0 else 0)
+            self.orientation_combo.blockSignals(False)
 
         if is_square:
             self._cell_size_label.setText("Block Size:")
@@ -591,6 +625,24 @@ class NewQuiltDialog(QDialog):
             self._tess_hint_label.setText(
                 "Center-to-center ring repeat size. Interlocking arcs, melons, and centers "
                 "tile across your full quilt dimensions."
+            )
+        elif gtype == "clamshell":
+            self._cell_size_label.setText("Shell Width:")
+            self._tess_hint_label.setText(
+                "Curved clamshell diameter (2R). Interlocking scalloped shells tile seamlessly "
+                "across your full quilt dimensions."
+            )
+        elif gtype == "apple_core":
+            self._cell_size_label.setText("Core Size:")
+            self._tess_hint_label.setText(
+                "Periodic repeat of each interlocking Apple Core unit (same template rotated "
+                "90° on alternating cells)."
+            )
+        elif gtype == "tumbler":
+            self._cell_size_label.setText("Tumbler Size:")
+            self._tess_hint_label.setText(
+                "Average width × height of each trapezoid tumbler (alternating upright and "
+                "inverted across every row)."
             )
         elif gtype == "triangle":
             self._cell_size_label.setText("Triangle Size:")
@@ -650,8 +702,12 @@ class NewQuiltDialog(QDialog):
                 f'Finished Quilt: {actual_w:g}" × {actual_h:g}"  •  '
                 f'{cols} × {rows} blocks @ {cw:g}" × {ch:g}"'
             )
-        elif gtype in ("triangle", "diamond"):
-            label = "60° Triangle" if gtype == "triangle" else "Diamond"
+        elif gtype in ("triangle", "diamond", "tumbler"):
+            label = {
+                "triangle": "60° Triangle",
+                "diamond": "Diamond",
+                "tumbler": "Tumbler",
+            }[gtype]
             self.size_preview.setText(
                 f'Finished Quilt: {qw:g}" × {qh:g}"  •  {label} cells @ {cw:g}" × {ch:g}"'
             )
@@ -660,6 +716,8 @@ class NewQuiltDialog(QDialog):
                 "hex": f'{cw:g}" hexagons',
                 "on_point": f'{cw:g}" on-point blocks',
                 "wedding_ring": f'{cw:g}" wedding rings',
+                "clamshell": f'{cw:g}" clamshells',
+                "apple_core": f'{cw:g}" apple cores',
             }.get(gtype, f'{cw:g}" cells')
             self.size_preview.setText(f'Finished Quilt: {qw:g}" × {qh:g}"  •  {unit_lbl}')
 
@@ -679,17 +737,23 @@ class NewQuiltDialog(QDialog):
                 grid_type="square",
             )
         snap_inc = float(self.snap_increment_combo.currentData() or 1.0)
+        orient = (
+            str(self.orientation_combo.currentData() or "default")
+            if gtype in ("hex", "triangle")
+            else "default"
+        )
         return create_new_quilt_document(
             name=self.name_edit.text(),
             cols=max(1, int(round(qw / max(0.5, cw)))),
             rows=max(1, int(round(qh / max(0.5, ch)))),
             cell_width_in=cw,
-            cell_height_in=ch if gtype in ("triangle", "diamond") else cw,
+            cell_height_in=ch if gtype in ("triangle", "diamond", "tumbler") else cw,
             grid_type=gtype,
             quilt_width_in=qw,
             quilt_height_in=qh,
             snap_blocks_together=self.snap_together_check.isChecked(),
             snap_increment_in=snap_inc,
+            orientation=orient,
         )
 
 
@@ -832,6 +896,12 @@ class AddGridLayerDialog(QDialog):
         for label, gtype in GRID_TYPE_LABELS:
             self.grid_type_combo.addItem(label, gtype)
 
+        self.orientation_combo = QComboBox()
+        self.orientation_combo.setToolTip(
+            "Choose orientation for Hexagon (Pointy-Top / Flat-Top) or Triangle "
+            "(Horizontal / Vertical)"
+        )
+
         self.cols_spin = QSpinBox()
         self.cols_spin.setRange(1, 50)
         self.cols_spin.setValue(4)
@@ -852,15 +922,21 @@ class AddGridLayerDialog(QDialog):
         self.cell_height_spin.setSuffix(" in")
         self.cell_height_spin.setValue(6.0)
 
+        self.exact_60_check = QCheckBox("Exact 60° Proportion")
+        self.exact_60_check.setChecked(True)
+        self._syncing_60: bool = False
+
         form = QFormLayout()
         self._grid_form = form
         form.addRow("Layer Name:", self.name_edit)
         self._form = form
         form.addRow("Grid Geometry:", self.grid_type_combo)
+        form.addRow("Orientation:", self.orientation_combo)
         form.addRow("Columns:", self.cols_spin)
         form.addRow("Rows:", self.rows_spin)
         form.addRow("Cell Width:", self.cell_width_spin)
         form.addRow("Cell Height:", self.cell_height_spin)
+        form.addRow("", self.exact_60_check)
 
         buttons = QDialogButtonBox(
             QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
@@ -873,17 +949,74 @@ class AddGridLayerDialog(QDialog):
         layout.addWidget(buttons)
 
         self.grid_type_combo.currentIndexChanged.connect(self._sync_height_enabled)
+        self.cell_width_spin.valueChanged.connect(self._on_width_changed)
+        self.cell_height_spin.valueChanged.connect(self._on_height_changed)
+        self.exact_60_check.toggled.connect(self._on_exact_60_toggled)
         self._sync_height_enabled()
+
+    @staticmethod
+    def _exact_60_height(gtype: str, width_in: float) -> float:
+        if gtype == "triangle":
+            return max(1.0, min(48.0, round(width_in * math.sqrt(3.0) / 2.0, 2)))
+        if gtype == "diamond":
+            return max(1.0, min(48.0, round(width_in * math.sqrt(3.0), 2)))
+        return width_in
+
+    def _on_width_changed(self) -> None:
+        if self._syncing_60:
+            return
+        gtype = str(self.grid_type_combo.currentData())
+        if gtype in ("triangle", "diamond") and self.exact_60_check.isChecked():
+            self._syncing_60 = True
+            try:
+                self.cell_height_spin.setValue(
+                    self._exact_60_height(gtype, self.cell_width_spin.value())
+                )
+            finally:
+                self._syncing_60 = False
+
+    def _on_height_changed(self) -> None:
+        if self._syncing_60:
+            return
+        gtype = str(self.grid_type_combo.currentData())
+        if gtype in ("triangle", "diamond"):
+            expected = self._exact_60_height(gtype, self.cell_width_spin.value())
+            if abs(self.cell_height_spin.value() - expected) > 0.05:
+                self.exact_60_check.setChecked(False)
+
+    def _on_exact_60_toggled(self, checked: bool) -> None:
+        if checked:
+            self._on_width_changed()
 
     def _sync_height_enabled(self) -> None:
         gtype = str(self.grid_type_combo.currentData())
         is_modular = gtype == "modular"
-        uses_height = gtype in ("square", "diamond", "triangle")
+        uses_height = gtype in ("square", "diamond", "triangle", "tumbler")
+        has_orient = gtype in ("hex", "triangle")
+        is_tri_or_dia = gtype in ("triangle", "diamond")
+
+        self.orientation_combo.blockSignals(True)
+        self.orientation_combo.clear()
+        if gtype == "hex":
+            self.orientation_combo.addItem("Pointy-Top (Vertical)", "pointy")
+            self.orientation_combo.addItem("Flat-Top (Horizontal)", "flat")
+        elif gtype == "triangle":
+            self.orientation_combo.addItem("Horizontal (Up / Down)", "horizontal")
+            self.orientation_combo.addItem("Vertical (Left / Right)", "vertical")
+        else:
+            self.orientation_combo.addItem("Standard", "default")
+        self.orientation_combo.blockSignals(False)
+
+        if is_tri_or_dia and self.exact_60_check.isChecked():
+            self._on_width_changed()
+
         for field, enabled in (
+            (self.orientation_combo, has_orient),
             (self.cols_spin, not is_modular),
             (self.rows_spin, not is_modular),
             (self.cell_width_spin, not is_modular),
             (self.cell_height_spin, uses_height and not is_modular),
+            (self.exact_60_check, is_tri_or_dia),
         ):
             field.setEnabled(enabled)
             lbl = self._grid_form.labelForField(field)
@@ -891,14 +1024,21 @@ class AddGridLayerDialog(QDialog):
                 lbl.setEnabled(enabled)
 
     def build_name_and_spec(self) -> tuple[str, GridSpec]:
+        gtype = str(self.grid_type_combo.currentData())
+        orient = (
+            str(self.orientation_combo.currentData() or "default")
+            if gtype in ("hex", "triangle")
+            else "default"
+        )
         return (
             self.name_edit.text().strip() or "Custom Grid",
             GridSpec(
-                grid_type=str(self.grid_type_combo.currentData()),
+                grid_type=gtype,
                 cols=self.cols_spin.value(),
                 rows=self.rows_spin.value(),
                 cell_width_in=self.cell_width_spin.value(),
                 cell_height_in=self.cell_height_spin.value(),
+                orientation=orient,
             ),
         )
 
@@ -957,6 +1097,22 @@ class AddBorderDialog(QDialog):
         self.corner_style_combo.addItem("Butt (Straight Strips)", "butt")
         self.corner_style_combo.addItem("Mitered (45° Corners)", "mitered")
         self.corner_style_combo.addItem("Cornerstone (Corner Squares)", "cornerstone")
+
+        self.edge_shape_combo = QComboBox()
+        for es in BORDER_EDGE_SHAPES:
+            self.edge_shape_combo.addItem(BORDER_EDGE_SHAPE_LABELS[es], es)
+        self.edge_repeat_spin = QDoubleSpinBox()
+        self.edge_repeat_spin.setRange(1.0, 24.0)
+        self.edge_repeat_spin.setDecimals(2)
+        self.edge_repeat_spin.setSingleStep(0.5)
+        self.edge_repeat_spin.setSuffix(" in")
+        self.edge_repeat_spin.setValue(6.0)
+        self.edge_depth_spin = QDoubleSpinBox()
+        self.edge_depth_spin.setRange(0.25, 12.0)
+        self.edge_depth_spin.setDecimals(2)
+        self.edge_depth_spin.setSingleStep(0.25)
+        self.edge_depth_spin.setSuffix(" in")
+        self.edge_depth_spin.setValue(1.5)
 
         self.fill_mode_combo = QComboBox()
         self.fill_mode_combo.addItem("Solid Strips", "solid")
@@ -1023,6 +1179,9 @@ class AddBorderDialog(QDialog):
         form.addRow("", self.link_widths_check)
         form.addRow("Edge Widths:", widths_row)
         form.addRow("Corner Style:", self.corner_style_combo)
+        form.addRow("Outer Edge Shape:", self.edge_shape_combo)
+        form.addRow("Edge Repeat:", self.edge_repeat_spin)
+        form.addRow("Edge Depth / Radius:", self.edge_depth_spin)
         form.addRow("Fill Mode:", self.fill_mode_combo)
         form.addRow("Pieced Unit:", self.pieced_block_combo)
         form.addRow("Unit Length:", self.pieced_unit_spin)
@@ -1043,6 +1202,7 @@ class AddBorderDialog(QDialog):
             spin.valueChanged.connect(self._on_width_changed)
         self.fill_mode_combo.currentIndexChanged.connect(self._sync_mode_fields)
         self.corner_style_combo.currentIndexChanged.connect(self._sync_mode_fields)
+        self.edge_shape_combo.currentIndexChanged.connect(self._sync_mode_fields)
         self._sync_mode_fields()
 
     @staticmethod
@@ -1118,7 +1278,12 @@ class AddBorderDialog(QDialog):
     def _sync_mode_fields(self) -> None:
         is_pieced = self.fill_mode_combo.currentData() == "pieced"
         is_cornerstone = self.corner_style_combo.currentData() == "cornerstone"
+        edge_shape = str(self.edge_shape_combo.currentData() or "straight")
+        is_shaped = edge_shape != "straight"
+        uses_repeat = edge_shape in ("scalloped", "wavy", "sawtooth")
         for field, enabled in (
+            (self.edge_repeat_spin, uses_repeat),
+            (self.edge_depth_spin, is_shaped),
             (self.pieced_block_combo, is_pieced),
             (self.pieced_unit_spin, is_pieced),
             (self._secondary_fabric_row, is_pieced or is_cornerstone),
@@ -1131,6 +1296,7 @@ class AddBorderDialog(QDialog):
     def build_config(self) -> dict[str, object]:
         corner_style: CornerStyle = self.corner_style_combo.currentData()
         fill_mode: BorderFillMode = self.fill_mode_combo.currentData()
+        edge_shape: BorderEdgeShape = self.edge_shape_combo.currentData()
         return {
             "name": self.name_edit.text().strip() or "Border",
             "widths_in": BorderWidths(
@@ -1141,6 +1307,9 @@ class AddBorderDialog(QDialog):
             ),
             "corner_style": corner_style,
             "fill_mode": fill_mode,
+            "edge_shape": edge_shape,
+            "edge_repeat_in": self.edge_repeat_spin.value(),
+            "edge_depth_in": self.edge_depth_spin.value(),
             "primary_fabric": self.primary_fabric_combo.currentData(),
             "secondary_fabric": self.secondary_fabric_combo.currentData(),
             "pieced_block": self.pieced_block_combo.currentData(),

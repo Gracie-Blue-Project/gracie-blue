@@ -21,6 +21,7 @@ BorderEdge = Literal["top", "right", "bottom", "left"]
 BorderCorner = Literal["top_left", "top_right", "bottom_right", "bottom_left"]
 CornerStyle = Literal["butt", "mitered", "cornerstone"]
 BorderFillMode = Literal["solid", "pieced"]
+BorderEdgeShape = Literal["straight", "scalloped", "rounded", "wavy", "sawtooth"]
 
 BORDER_EDGES: tuple[BorderEdge, ...] = ("top", "right", "bottom", "left")
 BORDER_CORNERS: tuple[BorderCorner, ...] = (
@@ -31,6 +32,20 @@ BORDER_CORNERS: tuple[BorderCorner, ...] = (
 )
 CORNER_STYLES: tuple[CornerStyle, ...] = ("butt", "mitered", "cornerstone")
 BORDER_FILL_MODES: tuple[BorderFillMode, ...] = ("solid", "pieced")
+BORDER_EDGE_SHAPES: tuple[BorderEdgeShape, ...] = (
+    "straight",
+    "scalloped",
+    "rounded",
+    "wavy",
+    "sawtooth",
+)
+BORDER_EDGE_SHAPE_LABELS: dict[BorderEdgeShape, str] = {
+    "straight": "Straight (Classic)",
+    "scalloped": "Scalloped",
+    "rounded": "Rounded Corners",
+    "wavy": "Wavy / Swag",
+    "sawtooth": "Sawtooth / Prairie-Point",
+}
 
 
 @dataclass
@@ -71,6 +86,7 @@ class GridSpec:
     snap_blocks_together: bool = True
     snap_increment_in: float = 1.0
     grid_line_color: str | None = None
+    orientation: str = "default"
 
     def __post_init__(self) -> None:
         if self.cols < 1 or self.rows < 1:
@@ -85,6 +101,8 @@ class GridSpec:
             raise ValueError("Grid sashing_width_in must be non-negative.")
         if self.snap_increment_in <= 0:
             raise ValueError("Grid snap_increment_in must be positive.")
+        if self.orientation not in ("default", "pointy", "flat", "horizontal", "vertical"):
+            raise ValueError(f"Unsupported grid orientation: {self.orientation!r}.")
         if self.grid_line_color is not None:
             cleaned = str(self.grid_line_color).strip()
             if not cleaned:
@@ -211,12 +229,21 @@ class BorderSpec:
     pieced_slot_fabrics: dict[int, str] = field(default_factory=dict)
     cornerstone_block_key: str | None = None
     fit_to_canvas: bool = True
+    edge_shape: BorderEdgeShape = "straight"
+    edge_repeat_in: float = 6.0
+    edge_depth_in: float = 1.5
 
     def __post_init__(self) -> None:
         if self.corner_style not in CORNER_STYLES:
             raise ValueError(f"Unsupported corner_style: {self.corner_style!r}.")
         if self.fill_mode not in BORDER_FILL_MODES:
             raise ValueError(f"Unsupported fill_mode: {self.fill_mode!r}.")
+        if self.edge_shape not in BORDER_EDGE_SHAPES:
+            raise ValueError(f"Unsupported edge_shape: {self.edge_shape!r}.")
+        if self.edge_repeat_in <= 0:
+            raise ValueError("edge_repeat_in must be positive.")
+        if self.edge_depth_in <= 0:
+            raise ValueError("edge_depth_in must be positive.")
         if self.pieced_unit_length_in <= 0:
             raise ValueError("pieced_unit_length_in must be positive.")
         for edge in self.edge_fabrics:

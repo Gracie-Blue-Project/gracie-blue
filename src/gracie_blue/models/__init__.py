@@ -26,6 +26,8 @@ from gracie_blue.models.document import (
 )
 from gracie_blue.models.layers import (
     BORDER_CORNERS,
+    BORDER_EDGE_SHAPE_LABELS,
+    BORDER_EDGE_SHAPES,
     BORDER_EDGES,
     BORDER_FILL_MODES,
     CORNER_STYLES,
@@ -33,6 +35,7 @@ from gracie_blue.models.layers import (
     LAYER_GRID_LINE_PALETTE,
     BorderCorner,
     BorderEdge,
+    BorderEdgeShape,
     BorderFillMode,
     BorderLayer,
     BorderSpec,
@@ -71,6 +74,8 @@ __all__ = [
     "BLOCK_GEOMETRY_FAMILIES",
     "BLOCK_GEOMETRY_LABELS",
     "BORDER_CORNERS",
+    "BORDER_EDGE_SHAPES",
+    "BORDER_EDGE_SHAPE_LABELS",
     "BORDER_EDGES",
     "BORDER_FILL_MODES",
     "CORNER_STYLES",
@@ -85,6 +90,7 @@ __all__ = [
     "Block",
     "BorderCorner",
     "BorderEdge",
+    "BorderEdgeShape",
     "BorderFillMode",
     "BorderLayer",
     "BorderSpec",

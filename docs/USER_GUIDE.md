@@ -65,16 +65,18 @@ adapts to show controls for whichever tool is active.
   Double Wedding Ring*), click or drag to paint fabric cells directly.
 - **Rotate / Flip (`R`):** Left-click any placed block to rotate 90° (or choose Rotate CCW /
   Flip H / Flip V in the top options bar). **Right-Click** flips the block.
-- **Recolor / Paint Bucket (`G`):** Click any patch, border piece, sashing strip, appliqué
-  shape, or FPP piece to paint it with the active fabric. Choose one of 4 scopes using the
-  options bar or number keys **`1`–`4`**:
+- **Recolor / Paint Bucket (`G`):** Left-click any patch, border piece, sashing strip, appliqué
+  shape, or FPP piece to paint it with the active fabric, or **Right-Click** any patch to
+  instantly sample its fabric (Eyedropper) without switching tools (`Shift+Right-Click` or
+  `Shift+F` opens Fussy Cut). Choose one of 4 scopes using the options bar or number keys
+  **`1`–`4`**:
   - **`1` Patch:** Paints only the single clicked patch.
   - **`2` Block / Region:** Paints all patches sharing that color slot inside the clicked block
     (or matching Double Wedding Ring regions).
   - **`3` Layer:** Swaps every occurrence of the clicked fabric across the active layer.
   - **`4` All Layers:** Swaps the clicked fabric globally across all unlocked layers.
-- **Eyedropper (`I` or `Alt+Click` from any tool):** Samples the clicked patch's fabric (and
-  block, if applicable) directly into your active palette selection.
+- **Eyedropper (`I` or `Alt+Click` from any tool):** **Left-Click** to sample a patch's fabric
+  (and block, if applicable), and **Right-Click** to paint immediately with the sampled fabric.
 - **Clear Cell (`E`):** Click cells to remove placed blocks or painted fabric fills.
 - **Select / Move (`V`):** Drag across grid cells to marquee-select (`Ctrl+C` / `Ctrl+V` copies
   and pastes selections, or save a selection as a reusable block). On Modular, Freeform, and
@@ -136,9 +138,16 @@ Add new grid layers via **Layer → Add Square Grid Layer** or **Layer → Add C
   Block** (*Hexagon Star (Hex)*, *Kaleidoscope Wedge (60° Tri)*, *Tumbling Star (60° Dia)*, or
   your own custom polygon block) to stamp multi-patch pieced units directly into every cell with
   exact vertex alignment and native `60°` / `120°` / `180°` rotation (plus one-click **Fill
-  Empty Cells**).
+  Empty Cells**). Switch **Orientation** (*Pointy-Top / Flat-Top* hexagons or *Horizontal /
+  Vertical* triangles), toggle **Exact 60° Proportion**, or click **Fit Whole Units Inside
+  Borders** anytime in **Properties → Grid Properties**.
 - **Double Wedding Ring:** Interactive interlocking arcs, melons, centers, and cornerstones
   with **Auto-Color Rings** and region-level recoloring.
+- **Clamshell, Apple Core & Tumbler:** First-class interlocking curved and trapezoidal quilt
+  grids with drag-to-paint fabric coloring, one-click **Fill Alternate Rows / Fill Alternating**,
+  accurate curved-piece yardage, and **File → Export → Export 1:1 Curved & Shaped Grid
+  Templates (PDF)…** (with solid seam line, dashed `1/4"` cut line, registration notches,
+  grainline arrow, and `1"` calibration square).
 
 ### Per-Layer Grid Line Colors
 - Single-grid quilts keep a clean neutral slate-gray grid line by default.
@@ -162,6 +171,12 @@ Add new grid layers via **Layer → Add Square Grid Layer** or **Layer → Add C
 - Customize **Top / Right / Bottom / Left** widths independently, choose **Butt**, **Mitered**,
   or **Cornerstone** corners, and switch to **Pieced Border** mode for Piano Keys or repeating
   border blocks.
+- **Shaped Outer Borders:** Set **Outer Edge** on the outermost border to **Scalloped**,
+  **Rounded Corners**, **Wavy / Swag**, or **Sawtooth / Prairie-Point** with automatic
+  symmetrical corner-turn fitting. Gracie Blue clips the quilt silhouette (both solid and pieced
+  outer borders!) cleanly on canvas and in PNG/SVG/PDF exports, flags **Bias Binding** yardage
+  using the true curved perimeter, and prints 1:1 corner-turn & edge-repeat guides via **File →
+  Export → Export 1:1 Shaped Border Marking Templates (PDF)…**.
 
 ## Freeform & Appliqué Layers
 - Add a **Freeform / Appliqué** layer (**Layer → Add Freeform / Appliqué Layer**) to place any of

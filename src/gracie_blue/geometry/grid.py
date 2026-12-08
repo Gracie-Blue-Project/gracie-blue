@@ -17,11 +17,17 @@ GRID_TYPES: tuple[str, ...] = (
     "diamond",
     "triangle",
     "wedding_ring",
+    "clamshell",
+    "apple_core",
+    "tumbler",
 )
 
 BLOCK_GRID_TYPES: frozenset[str] = frozenset({"square", "on_point", "modular"})
 FABRIC_ONLY_GRID_TYPES: frozenset[str] = frozenset(
-    {"hex", "diamond", "triangle", "wedding_ring"}
+    {"hex", "diamond", "triangle", "wedding_ring", "clamshell", "apple_core", "tumbler"}
+)
+TEMPLATE_GRID_TYPES: frozenset[str] = frozenset(
+    {"clamshell", "apple_core", "tumbler", "wedding_ring", "hex", "triangle", "diamond"}
 )
 
 
@@ -565,7 +571,7 @@ class DiamondGrid:
 
 @dataclass(frozen=True)
 class HexGrid:
-    """Pointy-top hexagon tessellation where cell_width_in is the flat-to-flat width."""
+    """Pointy-top or flat-top hexagon tessellation (cell_width_in = flat-to-flat span)."""
 
     cols: int
     rows: int
@@ -573,9 +579,14 @@ class HexGrid:
     origin_x_in: float = 0.0
     origin_y_in: float = 0.0
     clip_bounds: RectBounds | None = None
+    orientation: str = "pointy"
     _clipped_cells: dict[str, list[Point]] = field(
         default_factory=dict, init=False, repr=False, compare=False
     )
+
+    @property
+    def is_flat_top(self) -> bool:
+        return self.orientation == "flat"
 
     def __post_init__(self) -> None:
         if self.cols < 1 or self.rows < 1:
@@ -586,13 +597,20 @@ class HexGrid:
             clip_poly = _rect_to_polygon(self.clip_bounds)
             w = self.cell_width_in
             r = self.radius_in
-            row_step = 1.5 * r
             rx0, ry0 = self.clip_bounds.x, self.clip_bounds.y
             rx1, ry1 = rx0 + self.clip_bounds.width, ry0 + self.clip_bounds.height
-            row_min = math.floor((ry0 - self.origin_y_in - r) / row_step) - 2
-            row_max = math.ceil((ry1 - self.origin_y_in) / row_step) + 2
-            col_min = math.floor((rx0 - self.origin_x_in) / w) - 2
-            col_max = math.ceil((rx1 - self.origin_x_in) / w) + 2
+            if self.is_flat_top:
+                col_step = 1.5 * r
+                col_min = math.floor((rx0 - self.origin_x_in - r) / col_step) - 2
+                col_max = math.ceil((rx1 - self.origin_x_in) / col_step) + 2
+                row_min = math.floor((ry0 - self.origin_y_in) / w) - 2
+                row_max = math.ceil((ry1 - self.origin_y_in) / w) + 2
+            else:
+                row_step = 1.5 * r
+                row_min = math.floor((ry0 - self.origin_y_in - r) / row_step) - 2
+                row_max = math.ceil((ry1 - self.origin_y_in) / row_step) + 2
+                col_min = math.floor((rx0 - self.origin_x_in) / w) - 2
+                col_max = math.ceil((rx1 - self.origin_x_in) / w) + 2
             cells: dict[str, list[Point]] = {}
             for row in range(row_min, row_max + 1):
                 for col in range(col_min, col_max + 1):
@@ -610,6 +628,7 @@ class HexGrid:
     ) -> HexGrid:
         if spec.grid_type != "hex":
             raise ValueError(f"Expected grid_type='hex', got {spec.grid_type!r}.")
+        orient = "flat" if spec.orientation == "flat" else "pointy"
         return cls(
             cols=spec.cols,
             rows=spec.rows,
@@ -617,6 +636,7 @@ class HexGrid:
             origin_x_in=spec.origin_x_in,
             origin_y_in=spec.origin_y_in,
             clip_bounds=_resolve_clip_bounds(spec, canvas_bounds),
+            orientation=orient,
         )
 
     @property
@@ -629,6 +649,16 @@ class HexGrid:
     def _raw_polygon(self, col: int, row: int) -> list[Point]:
         w = self.cell_width_in
         r = self.radius_in
+        if self.is_flat_top:
+            cx = self.origin_x_in + r + col * (1.5 * r)
+            cy = self.origin_y_in + w / 2.0 + row * w + (w / 2.0 if col % 2 != 0 else 0.0)
+            return [
+                (
+                    cx + r * math.cos(math.radians(deg)),
+                    cy + r * math.sin(math.radians(deg)),
+                )
+                for deg in (0, 60, 120, 180, 240, 300)
+            ]
         cx = self.origin_x_in + w / 2.0 + col * w + (w / 2.0 if row % 2 != 0 else 0.0)
         cy = self.origin_y_in + r + row * (1.5 * r)
         return [
@@ -686,7 +716,7 @@ class HexGrid:
 
 @dataclass(frozen=True)
 class TriangleGrid:
-    """Alternating upright/inverted triangle tessellation (Thousand Pyramids style)."""
+    """Alternating triangle tessellation (horizontal Up/Down or vertical Left/Right)."""
 
     cols: int
     rows: int
@@ -695,9 +725,14 @@ class TriangleGrid:
     origin_x_in: float = 0.0
     origin_y_in: float = 0.0
     clip_bounds: RectBounds | None = None
+    orientation: str = "horizontal"
     _clipped_cells: dict[str, list[Point]] = field(
         default_factory=dict, init=False, repr=False, compare=False
     )
+
+    @property
+    def is_vertical(self) -> bool:
+        return self.orientation == "vertical"
 
     def __post_init__(self) -> None:
         if self.cols < 1 or self.rows < 1:
@@ -706,13 +741,21 @@ class TriangleGrid:
             raise ValueError("TriangleGrid cell dimensions must be positive.")
         if self.clip_bounds is not None:
             clip_poly = _rect_to_polygon(self.clip_bounds)
-            half_w = self.cell_width_in / 2.0
             rx0, ry0 = self.clip_bounds.x, self.clip_bounds.y
             rx1, ry1 = rx0 + self.clip_bounds.width, ry0 + self.clip_bounds.height
-            row_min = math.floor((ry0 - self.origin_y_in) / self.cell_height_in) - 1
-            row_max = math.ceil((ry1 - self.origin_y_in) / self.cell_height_in) + 1
-            col_min = math.floor((rx0 - self.origin_x_in) / half_w) - 2
-            col_max = math.ceil((rx1 - self.origin_x_in) / half_w) + 1
+            if self.is_vertical:
+                half_base = self.cell_width_in / 2.0
+                strip_w = self.cell_height_in
+                col_min = math.floor((rx0 - self.origin_x_in) / strip_w) - 1
+                col_max = math.ceil((rx1 - self.origin_x_in) / strip_w) + 1
+                row_min = math.floor((ry0 - self.origin_y_in) / half_base) - 2
+                row_max = math.ceil((ry1 - self.origin_y_in) / half_base) + 1
+            else:
+                half_w = self.cell_width_in / 2.0
+                row_min = math.floor((ry0 - self.origin_y_in) / self.cell_height_in) - 1
+                row_max = math.ceil((ry1 - self.origin_y_in) / self.cell_height_in) + 1
+                col_min = math.floor((rx0 - self.origin_x_in) / half_w) - 2
+                col_max = math.ceil((rx1 - self.origin_x_in) / half_w) + 1
             cells: dict[str, list[Point]] = {}
             for row in range(row_min, row_max + 1):
                 for col in range(col_min, col_max + 1):
@@ -730,6 +773,7 @@ class TriangleGrid:
     ) -> TriangleGrid:
         if spec.grid_type != "triangle":
             raise ValueError(f"Expected grid_type='triangle', got {spec.grid_type!r}.")
+        orient = "vertical" if spec.orientation == "vertical" else "horizontal"
         return cls(
             cols=spec.cols,
             rows=spec.rows,
@@ -738,12 +782,23 @@ class TriangleGrid:
             origin_x_in=spec.origin_x_in,
             origin_y_in=spec.origin_y_in,
             clip_bounds=_resolve_clip_bounds(spec, canvas_bounds),
+            orientation=orient,
         )
 
     def clip_polygon(self) -> list[Point] | None:
         return _rect_to_polygon(self.clip_bounds) if self.clip_bounds is not None else None
 
     def _raw_polygon(self, col: int, row: int) -> list[Point]:
+        if self.is_vertical:
+            half_base = self.cell_width_in / 2.0
+            x_left = self.origin_x_in + col * self.cell_height_in
+            x_right = x_left + self.cell_height_in
+            y_top = self.origin_y_in + row * half_base
+            y_mid = y_top + half_base
+            y_bot = y_top + self.cell_width_in
+            if (col + row) % 2 == 0:
+                return [(x_right, y_mid), (x_left, y_bot), (x_left, y_top)]
+            return [(x_left, y_mid), (x_right, y_top), (x_right, y_bot)]
         half_w = self.cell_width_in / 2.0
         x_left = self.origin_x_in + col * half_w
         x_mid = x_left + half_w
@@ -1050,6 +1105,741 @@ class WeddingRingGrid:
         )
 
 
+def _arc_points(
+    cx: float,
+    cy: float,
+    radius: float,
+    start_deg: float,
+    end_deg: float,
+    steps: int,
+) -> list[Point]:
+    """Sample a circular arc from start_deg to end_deg inclusive (Y-down screen coords)."""
+    pts: list[Point] = []
+    for i in range(steps + 1):
+        t = i / float(steps)
+        rad = math.radians(start_deg + (end_deg - start_deg) * t)
+        pts.append((cx + radius * math.cos(rad), cy + radius * math.sin(rad)))
+    return pts
+
+
+@dataclass(frozen=True)
+class ClamshellGrid:
+    """Traditional interlocking curved Clamshell quilt tessellation (zero-gap, zero-overlap).
+
+    Each clamshell has diameter ``cell_width_in = 2R`` and row repeat ``R = cell_width_in / 2``,
+    with a semicircular convex top crest and two quarter-circle concave bottom cutouts so each
+    tile has exact area ``2 R^2 = cell_width_in * (cell_width_in / 2)``.
+    """
+
+    cols: int
+    rows: int
+    cell_width_in: float
+    origin_x_in: float = 0.0
+    origin_y_in: float = 0.0
+    clip_bounds: RectBounds | None = None
+    _clipped_cells: dict[str, list[Point]] = field(
+        default_factory=dict, init=False, repr=False, compare=False
+    )
+
+    def __post_init__(self) -> None:
+        if self.cols < 1 or self.rows < 1:
+            raise ValueError("ClamshellGrid cols and rows must be >= 1.")
+        if self.cell_width_in <= 0:
+            raise ValueError("ClamshellGrid cell_width_in must be positive.")
+        if self.clip_bounds is not None:
+            clip_poly = _rect_to_polygon(self.clip_bounds)
+            w = self.cell_width_in
+            r = self.radius_in
+            rx0, ry0 = self.clip_bounds.x, self.clip_bounds.y
+            rx1, ry1 = rx0 + self.clip_bounds.width, ry0 + self.clip_bounds.height
+            row_min = math.floor((ry0 - self.origin_y_in - r) / r) - 2
+            row_max = math.ceil((ry1 - self.origin_y_in) / r) + 2
+            col_min = math.floor((rx0 - self.origin_x_in - w) / w) - 2
+            col_max = math.ceil((rx1 - self.origin_x_in) / w) + 2
+            cells: dict[str, list[Point]] = {}
+            for row in range(row_min, row_max + 1):
+                for col in range(col_min, col_max + 1):
+                    clipped = clip_polygon_to_convex(self._raw_polygon(col, row), clip_poly)
+                    if len(clipped) >= 3 and abs(polygon_signed_area(clipped)) > 1e-3:
+                        cells[f"{col},{row}"] = clipped
+            object.__setattr__(self, "_clipped_cells", cells)
+
+    @classmethod
+    def from_spec(
+        cls,
+        spec: GridSpec,
+        *,
+        canvas_bounds: RectBounds | None = None,
+    ) -> ClamshellGrid:
+        if spec.grid_type != "clamshell":
+            raise ValueError(f"Expected grid_type='clamshell', got {spec.grid_type!r}.")
+        return cls(
+            cols=spec.cols,
+            rows=spec.rows,
+            cell_width_in=spec.cell_width_in,
+            origin_x_in=spec.origin_x_in,
+            origin_y_in=spec.origin_y_in,
+            clip_bounds=_resolve_clip_bounds(spec, canvas_bounds),
+        )
+
+    @property
+    def radius_in(self) -> float:
+        return self.cell_width_in * 0.5
+
+    def clip_polygon(self) -> list[Point] | None:
+        return _rect_to_polygon(self.clip_bounds) if self.clip_bounds is not None else None
+
+    def _raw_polygon(self, col: int, row: int) -> list[Point]:
+        w = self.cell_width_in
+        r = self.radius_in
+        cx = self.origin_x_in + r + col * w + (r if row % 2 != 0 else 0.0)
+        cy = self.origin_y_in + r + row * r
+        # Top convex semicircle: 180° (left tip) -> 270° (crest) -> 360° (right tip)
+        top_arc = _arc_points(cx, cy, r, 180.0, 360.0, steps=20)
+        # Bottom-right concave arc centered at (cx + r, cy + r): 270° -> 180°
+        br_arc = _arc_points(cx + r, cy + r, r, 270.0, 180.0, steps=10)
+        # Bottom-left concave arc centered at (cx - r, cy + r): 360° -> 270°
+        bl_arc = _arc_points(cx - r, cy + r, r, 360.0, 270.0, steps=10)
+        return top_arc + br_arc[1:] + bl_arc[1:-1]
+
+    def unclipped_cell_polygon(self, cell_key: str) -> list[Point]:
+        if self.clip_bounds is not None:
+            if cell_key not in self._clipped_cells:
+                raise KeyError(f"Cell key {cell_key!r} is outside clipped clamshell grid.")
+            col, row = _parse_int_pair(cell_key, "clamshell")
+            return self._raw_polygon(col, row)
+        col, row = _parse_col_row_key(cell_key, self.cols, self.rows, "clamshell")
+        return self._raw_polygon(col, row)
+
+    def cell_polygon(self, cell_key: str) -> list[Point]:
+        if self.clip_bounds is not None:
+            if cell_key not in self._clipped_cells:
+                raise KeyError(f"Cell key {cell_key!r} is outside clipped clamshell grid.")
+            return list(self._clipped_cells[cell_key])
+        col, row = _parse_col_row_key(cell_key, self.cols, self.rows, "clamshell")
+        return self._raw_polygon(col, row)
+
+    def cell_at_point(self, x: float, y: float) -> str | None:
+        if self.clip_bounds is not None:
+            if not _point_in_bounds(x, y, self.clip_bounds):
+                return None
+            for key, poly in self._clipped_cells.items():
+                if point_in_polygon((x, y), poly):
+                    return key
+            return None
+        for key in self.all_cell_keys():
+            if point_in_polygon((x, y), self.cell_polygon(key)):
+                return key
+        return None
+
+    def all_cell_keys(self) -> list[str]:
+        if self.clip_bounds is not None:
+            return list(self._clipped_cells.keys())
+        return [f"{col},{row}" for row in range(self.rows) for col in range(self.cols)]
+
+    def bounds_in(self) -> RectBounds:
+        if self.clip_bounds is not None:
+            return self.clip_bounds
+        return _bounds_from_polygons(
+            [self.cell_polygon(k) for k in self.all_cell_keys()],
+            self.origin_x_in,
+            self.origin_y_in,
+        )
+
+
+@dataclass(frozen=True)
+class AppleCoreGrid:
+    """Traditional interlocking curved Apple Core tessellation (congruent 90°-alternating tiles).
+
+    Every tile is the exact same Apple Core template (alternating upright and rotated 90°),
+    with symmetric outward/inward curved seams and exact finished area ``cell_width_in^2``.
+    """
+
+    cols: int
+    rows: int
+    cell_width_in: float
+    origin_x_in: float = 0.0
+    origin_y_in: float = 0.0
+    clip_bounds: RectBounds | None = None
+    _clipped_cells: dict[str, list[Point]] = field(
+        default_factory=dict, init=False, repr=False, compare=False
+    )
+
+    def __post_init__(self) -> None:
+        if self.cols < 1 or self.rows < 1:
+            raise ValueError("AppleCoreGrid cols and rows must be >= 1.")
+        if self.cell_width_in <= 0:
+            raise ValueError("AppleCoreGrid cell_width_in must be positive.")
+        if self.clip_bounds is not None:
+            clip_poly = _rect_to_polygon(self.clip_bounds)
+            s = self.cell_width_in
+            rx0, ry0 = self.clip_bounds.x, self.clip_bounds.y
+            rx1, ry1 = rx0 + self.clip_bounds.width, ry0 + self.clip_bounds.height
+            col_min = math.floor((rx0 - self.origin_x_in) / s) - 1
+            col_max = math.ceil((rx1 - self.origin_x_in) / s) + 1
+            row_min = math.floor((ry0 - self.origin_y_in) / s) - 1
+            row_max = math.ceil((ry1 - self.origin_y_in) / s) + 1
+            cells: dict[str, list[Point]] = {}
+            for row in range(row_min, row_max + 1):
+                for col in range(col_min, col_max + 1):
+                    clipped = clip_polygon_to_convex(self._raw_polygon(col, row), clip_poly)
+                    if len(clipped) >= 3 and abs(polygon_signed_area(clipped)) > 1e-3:
+                        cells[f"{col},{row}"] = clipped
+            object.__setattr__(self, "_clipped_cells", cells)
+
+    @classmethod
+    def from_spec(
+        cls,
+        spec: GridSpec,
+        *,
+        canvas_bounds: RectBounds | None = None,
+    ) -> AppleCoreGrid:
+        if spec.grid_type != "apple_core":
+            raise ValueError(f"Expected grid_type='apple_core', got {spec.grid_type!r}.")
+        return cls(
+            cols=spec.cols,
+            rows=spec.rows,
+            cell_width_in=spec.cell_width_in,
+            origin_x_in=spec.origin_x_in,
+            origin_y_in=spec.origin_y_in,
+            clip_bounds=_resolve_clip_bounds(spec, canvas_bounds),
+        )
+
+    @property
+    def bulge_in(self) -> float:
+        return self.cell_width_in * 0.16
+
+    def clip_polygon(self) -> list[Point] | None:
+        return _rect_to_polygon(self.clip_bounds) if self.clip_bounds is not None else None
+
+    def _raw_polygon(self, col: int, row: int) -> list[Point]:
+        s = self.cell_width_in
+        ctrl_off = 2.0 * self.bulge_in  # midpoint deflection = bulge_in
+        x0 = self.origin_x_in + col * s
+        x1 = x0 + s
+        xm = x0 + s * 0.5
+        y0 = self.origin_y_in + row * s
+        y1 = y0 + s
+        ym = y0 + s * 0.5
+        steps = 10
+        if (col + row) % 2 == 0:
+            # Upright Apple Core: convex top/bottom, concave left/right
+            top = _quad_bezier_pts((x0, y0), (xm, y0 - ctrl_off), (x1, y0), steps=steps)
+            right = _quad_bezier_pts((x1, y0), (x1 - ctrl_off, ym), (x1, y1), steps=steps)
+            bottom = _quad_bezier_pts((x1, y1), (xm, y1 + ctrl_off), (x0, y1), steps=steps)
+            left = _quad_bezier_pts((x0, y1), (x0 + ctrl_off, ym), (x0, y0), steps=steps)
+        else:
+            # Sideways Apple Core (90° rotated): concave top/bottom, convex left/right
+            top = _quad_bezier_pts((x0, y0), (xm, y0 + ctrl_off), (x1, y0), steps=steps)
+            right = _quad_bezier_pts((x1, y0), (x1 + ctrl_off, ym), (x1, y1), steps=steps)
+            bottom = _quad_bezier_pts((x1, y1), (xm, y1 - ctrl_off), (x0, y1), steps=steps)
+            left = _quad_bezier_pts((x0, y1), (x0 - ctrl_off, ym), (x0, y0), steps=steps)
+        return top + right[1:] + bottom[1:] + left[1:-1]
+
+    def unclipped_cell_polygon(self, cell_key: str) -> list[Point]:
+        if self.clip_bounds is not None:
+            if cell_key not in self._clipped_cells:
+                raise KeyError(f"Cell key {cell_key!r} is outside clipped apple_core grid.")
+            col, row = _parse_int_pair(cell_key, "apple_core")
+            return self._raw_polygon(col, row)
+        col, row = _parse_col_row_key(cell_key, self.cols, self.rows, "apple_core")
+        return self._raw_polygon(col, row)
+
+    def cell_polygon(self, cell_key: str) -> list[Point]:
+        if self.clip_bounds is not None:
+            if cell_key not in self._clipped_cells:
+                raise KeyError(f"Cell key {cell_key!r} is outside clipped apple_core grid.")
+            return list(self._clipped_cells[cell_key])
+        col, row = _parse_col_row_key(cell_key, self.cols, self.rows, "apple_core")
+        return self._raw_polygon(col, row)
+
+    def cell_at_point(self, x: float, y: float) -> str | None:
+        if self.clip_bounds is not None:
+            if not _point_in_bounds(x, y, self.clip_bounds):
+                return None
+            for key, poly in self._clipped_cells.items():
+                if point_in_polygon((x, y), poly):
+                    return key
+            return None
+        for key in self.all_cell_keys():
+            if point_in_polygon((x, y), self.cell_polygon(key)):
+                return key
+        return None
+
+    def all_cell_keys(self) -> list[str]:
+        if self.clip_bounds is not None:
+            return list(self._clipped_cells.keys())
+        return [f"{col},{row}" for row in range(self.rows) for col in range(self.cols)]
+
+    def bounds_in(self) -> RectBounds:
+        if self.clip_bounds is not None:
+            return self.clip_bounds
+        return _bounds_from_polygons(
+            [self.cell_polygon(k) for k in self.all_cell_keys()],
+            self.origin_x_in,
+            self.origin_y_in,
+        )
+
+
+@dataclass(frozen=True)
+class TumblerGrid:
+    """Traditional alternating upright/inverted trapezoid Tumbler quilt tessellation.
+
+    Each tumbler has average width ``cell_width_in`` (narrow base ``0.65 * W``, wide base
+    ``1.35 * W``) and height ``cell_height_in``, giving exact area ``W * H``
+    with zero gaps and one single congruent cutting template.
+    """
+
+    cols: int
+    rows: int
+    cell_width_in: float
+    cell_height_in: float
+    origin_x_in: float = 0.0
+    origin_y_in: float = 0.0
+    clip_bounds: RectBounds | None = None
+    _clipped_cells: dict[str, list[Point]] = field(
+        default_factory=dict, init=False, repr=False, compare=False
+    )
+
+    def __post_init__(self) -> None:
+        if self.cols < 1 or self.rows < 1:
+            raise ValueError("TumblerGrid cols and rows must be >= 1.")
+        if self.cell_width_in <= 0 or self.cell_height_in <= 0:
+            raise ValueError("TumblerGrid cell dimensions must be positive.")
+        if self.clip_bounds is not None:
+            clip_poly = _rect_to_polygon(self.clip_bounds)
+            w = self.cell_width_in
+            h = self.cell_height_in
+            rx0, ry0 = self.clip_bounds.x, self.clip_bounds.y
+            rx1, ry1 = rx0 + self.clip_bounds.width, ry0 + self.clip_bounds.height
+            col_min = math.floor((rx0 - self.origin_x_in) / w) - 1
+            col_max = math.ceil((rx1 - self.origin_x_in) / w) + 1
+            row_min = math.floor((ry0 - self.origin_y_in) / h) - 1
+            row_max = math.ceil((ry1 - self.origin_y_in) / h) + 1
+            cells: dict[str, list[Point]] = {}
+            for row in range(row_min, row_max + 1):
+                for col in range(col_min, col_max + 1):
+                    clipped = clip_polygon_to_convex(self._raw_polygon(col, row), clip_poly)
+                    if len(clipped) >= 3 and abs(polygon_signed_area(clipped)) > 1e-3:
+                        cells[f"{col},{row}"] = clipped
+            object.__setattr__(self, "_clipped_cells", cells)
+
+    @classmethod
+    def from_spec(
+        cls,
+        spec: GridSpec,
+        *,
+        canvas_bounds: RectBounds | None = None,
+    ) -> TumblerGrid:
+        if spec.grid_type != "tumbler":
+            raise ValueError(f"Expected grid_type='tumbler', got {spec.grid_type!r}.")
+        return cls(
+            cols=spec.cols,
+            rows=spec.rows,
+            cell_width_in=spec.cell_width_in,
+            cell_height_in=spec.cell_height_in,
+            origin_x_in=spec.origin_x_in,
+            origin_y_in=spec.origin_y_in,
+            clip_bounds=_resolve_clip_bounds(spec, canvas_bounds),
+        )
+
+    def clip_polygon(self) -> list[Point] | None:
+        return _rect_to_polygon(self.clip_bounds) if self.clip_bounds is not None else None
+
+    def _raw_polygon(self, col: int, row: int) -> list[Point]:
+        w = self.cell_width_in
+        h = self.cell_height_in
+        half_w = w * 0.5
+        delta = w * 0.175  # narrow base = 0.65*w, wide base = 1.35*w
+        xc = self.origin_x_in + (col + 0.5) * w
+        y_top = self.origin_y_in + row * h
+        y_bot = y_top + h
+        if (col + row) % 2 == 0:
+            # Upright tumbler (narrow top, wide bottom)
+            return [
+                (xc - half_w + delta, y_top),
+                (xc + half_w - delta, y_top),
+                (xc + half_w + delta, y_bot),
+                (xc - half_w - delta, y_bot),
+            ]
+        # Inverted tumbler (wide top, narrow bottom)
+        return [
+            (xc - half_w - delta, y_top),
+            (xc + half_w + delta, y_top),
+            (xc + half_w - delta, y_bot),
+            (xc - half_w + delta, y_bot),
+        ]
+
+    def unclipped_cell_polygon(self, cell_key: str) -> list[Point]:
+        if self.clip_bounds is not None:
+            if cell_key not in self._clipped_cells:
+                raise KeyError(f"Cell key {cell_key!r} is outside clipped tumbler grid.")
+            col, row = _parse_int_pair(cell_key, "tumbler")
+            return self._raw_polygon(col, row)
+        col, row = _parse_col_row_key(cell_key, self.cols, self.rows, "tumbler")
+        return self._raw_polygon(col, row)
+
+    def cell_polygon(self, cell_key: str) -> list[Point]:
+        if self.clip_bounds is not None:
+            if cell_key not in self._clipped_cells:
+                raise KeyError(f"Cell key {cell_key!r} is outside clipped tumbler grid.")
+            return list(self._clipped_cells[cell_key])
+        col, row = _parse_col_row_key(cell_key, self.cols, self.rows, "tumbler")
+        return self._raw_polygon(col, row)
+
+    def cell_at_point(self, x: float, y: float) -> str | None:
+        if self.clip_bounds is not None:
+            if not _point_in_bounds(x, y, self.clip_bounds):
+                return None
+            for key, poly in self._clipped_cells.items():
+                if point_in_polygon((x, y), poly):
+                    return key
+            return None
+        for key in self.all_cell_keys():
+            if point_in_polygon((x, y), self.cell_polygon(key)):
+                return key
+        return None
+
+    def all_cell_keys(self) -> list[str]:
+        if self.clip_bounds is not None:
+            return list(self._clipped_cells.keys())
+        return [f"{col},{row}" for row in range(self.rows) for col in range(self.cols)]
+
+    def bounds_in(self) -> RectBounds:
+        if self.clip_bounds is not None:
+            return self.clip_bounds
+        return _bounds_from_polygons(
+            [self.cell_polygon(k) for k in self.all_cell_keys()],
+            self.origin_x_in,
+            self.origin_y_in,
+        )
+
+
+@dataclass(frozen=True)
+class SpecialtyGridTemplate:
+    """1:1 physical-scale cutting template for a specialty curved or shaped quilt piece."""
+
+    label: str
+    subtitle: str
+    finished_points: list[Point]
+    cut_points: list[Point]
+    notches: list[tuple[Point, Point]]
+    grainline: tuple[Point, Point]
+    finished_width_in: float
+    finished_height_in: float
+    cut_width_in: float
+    cut_height_in: float
+    finished_area_sq_in: float
+
+
+def _offset_simple_polygon(polygon: list[Point], offset_in: float) -> list[Point]:
+    """Expand a simple (convex or concave) polygon outward by offset_in inches."""
+    if len(polygon) < 3 or offset_in <= 0.0:
+        return list(polygon)
+    pts = list(polygon)
+    if polygon_signed_area(pts) < 0.0:
+        pts.reverse()
+    n = len(pts)
+    lines: list[tuple[Point, Point]] = []
+    for i in range(n):
+        a = pts[i]
+        b = pts[(i + 1) % n]
+        dx = b[0] - a[0]
+        dy = b[1] - a[1]
+        length = math.hypot(dx, dy)
+        if length <= 1e-9:
+            continue
+        nx, ny = dy / length, -dx / length
+        lines.append(
+            (
+                (a[0] + nx * offset_in, a[1] + ny * offset_in),
+                (b[0] + nx * offset_in, b[1] + ny * offset_in),
+            )
+        )
+    m = len(lines)
+    if m < 3:
+        return list(polygon)
+    result: list[Point] = []
+    miter_limit = offset_in * 3.0
+    for i in range(m):
+        p1, p2 = lines[(i - 1) % m]
+        p3, p4 = lines[i]
+        ax, ay = p2[0] - p1[0], p2[1] - p1[1]
+        bx, by = p4[0] - p3[0], p4[1] - p3[1]
+        denom = ax * by - ay * bx
+        if abs(denom) <= 1e-9:
+            result.append(p3)
+            continue
+        t = ((p3[0] - p1[0]) * by - (p3[1] - p1[1]) * bx) / denom
+        ix = p1[0] + t * ax
+        iy = p1[1] + t * ay
+        orig = pts[i % len(pts)]
+        if math.hypot(ix - orig[0], iy - orig[1]) > miter_limit:
+            result.append(p2)
+            result.append(p3)
+        else:
+            result.append((ix, iy))
+    return result
+
+
+def _make_template_record(
+    label: str,
+    subtitle: str,
+    raw_finished: list[Point],
+    notch_specs: list[tuple[Point, Point]],
+    *,
+    seam_allowance_in: float = 0.25,
+) -> SpecialtyGridTemplate:
+    """Normalize finished & offset-cut template geometry into local [0..cut_w] x [0..cut_h] in."""
+    sa = max(0.0, float(seam_allowance_in))
+    raw_cut = _offset_simple_polygon(raw_finished, sa) if sa > 1e-6 else list(raw_finished)
+
+    f_xs = [p[0] for p in raw_finished]
+    f_ys = [p[1] for p in raw_finished]
+    fin_w = max(f_xs) - min(f_xs)
+    fin_h = max(f_ys) - min(f_ys)
+
+    c_xs = [p[0] for p in raw_cut]
+    c_ys = [p[1] for p in raw_cut]
+    min_x, min_y = min(c_xs), min(c_ys)
+    cut_w = max(c_xs) - min_x
+    cut_h = max(c_ys) - min_y
+
+    def _shift(pt: Point) -> Point:
+        return (pt[0] - min_x, pt[1] - min_y)
+
+    fin_shifted = [_shift(p) for p in raw_finished]
+    cut_shifted = [_shift(p) for p in raw_cut]
+
+    notch_len = max(0.14, min(0.28, sa * 0.9 if sa > 0.05 else 0.16))
+    notches: list[tuple[Point, Point]] = []
+    for pt, normal in notch_specs:
+        nx, ny = normal
+        nlen = math.hypot(nx, ny)
+        if nlen <= 1e-9:
+            continue
+        ux, uy = nx / nlen, ny / nlen
+        sx, sy = _shift(pt)
+        # Tick extends slightly inside seam line and into seam allowance
+        notches.append(
+            (
+                (sx - ux * 0.08, sy - uy * 0.08),
+                (sx + ux * notch_len, sy + uy * notch_len),
+            )
+        )
+
+    # Vertical straight-of-grain arrow centered inside the template
+    cx = (min(f_xs) + max(f_xs)) * 0.5 - min_x
+    cy = (min(f_ys) + max(f_ys)) * 0.5 - min_y
+    g_half = max(0.35, min(fin_h * 0.28, 1.4))
+    grainline = ((cx, cy - g_half), (cx, cy + g_half))
+
+    return SpecialtyGridTemplate(
+        label=label,
+        subtitle=subtitle,
+        finished_points=fin_shifted,
+        cut_points=cut_shifted,
+        notches=notches,
+        grainline=grainline,
+        finished_width_in=round(fin_w, 3),
+        finished_height_in=round(fin_h, 3),
+        cut_width_in=round(cut_w, 3),
+        cut_height_in=round(cut_h, 3),
+        finished_area_sq_in=round(abs(polygon_signed_area(raw_finished)), 3),
+    )
+
+
+def build_specialty_grid_templates(
+    spec: GridSpec,
+    *,
+    seam_allowance_in: float = 0.25,
+) -> list[SpecialtyGridTemplate]:
+    """Generate 1:1 physical-scale cutting templates with seam allowances & registration notches."""
+    gtype = spec.grid_type
+    sa = max(0.0, float(seam_allowance_in))
+
+    if gtype == "clamshell":
+        grid = ClamshellGrid(cols=1, rows=1, cell_width_in=spec.cell_width_in)
+        raw = grid._raw_polygon(0, 0)
+        r = grid.radius_in
+        cx, cy = r, r
+        s45 = math.sqrt(0.5)
+        notches = [
+            ((cx, cy - r), (0.0, -1.0)),  # top crest center
+            ((cx - r * s45, cy - r * s45), (-s45, -s45)),  # upper-left 45° registration
+            ((cx + r * s45, cy - r * s45), (s45, -s45)),  # upper-right 45° registration
+            ((cx - r, cy), (-1.0, 0.0)),  # left tip
+            ((cx + r, cy), (1.0, 0.0)),  # right tip
+            ((cx, cy + r), (0.0, 1.0)),  # bottom valley tip
+        ]
+        return [
+            _make_template_record(
+                f'Clamshell ({spec.cell_width_in:g}" Wide)',
+                "Curved piecing template • Match crest & 45° shoulder notches when pinning arcs",
+                raw,
+                notches,
+                seam_allowance_in=sa,
+            )
+        ]
+
+    if gtype == "apple_core":
+        grid = AppleCoreGrid(cols=1, rows=1, cell_width_in=spec.cell_width_in)
+        raw = grid._raw_polygon(0, 0)
+        s = spec.cell_width_in
+        b = grid.bulge_in
+        notches = [
+            ((s * 0.5, -b), (0.0, -1.0)),  # top convex peak
+            ((s * 0.5, s + b), (0.0, 1.0)),  # bottom convex peak
+            ((b, s * 0.5), (-1.0, 0.0)),  # left concave waist
+            ((s - b, s * 0.5), (1.0, 0.0)),  # right concave waist
+        ]
+        return [
+            _make_template_record(
+                f'Apple Core ({s:g}" Unit)',
+                "Single universal template (rotate 90° for alternating rows) • Match waist & peak",
+                raw,
+                notches,
+                seam_allowance_in=sa,
+            )
+        ]
+
+    if gtype == "tumbler":
+        grid = TumblerGrid(
+            cols=1,
+            rows=1,
+            cell_width_in=spec.cell_width_in,
+            cell_height_in=spec.cell_height_in,
+        )
+        raw = grid._raw_polygon(0, 0)
+        p0, p1, p2, p3 = raw
+        notches = [
+            (((p0[0] + p1[0]) * 0.5, p0[1]), (0.0, -1.0)),  # narrow top midpoint
+            (((p2[0] + p3[0]) * 0.5, p2[1]), (0.0, 1.0)),  # wide bottom midpoint
+            (((p1[0] + p2[0]) * 0.5, (p1[1] + p2[1]) * 0.5), (1.0, 0.0)),  # right angled edge
+            (((p3[0] + p0[0]) * 0.5, (p3[1] + p0[1]) * 0.5), (-1.0, 0.0)),  # left angled edge
+        ]
+        return [
+            _make_template_record(
+                f'Tumbler ({spec.cell_width_in:g}" × {spec.cell_height_in:g}")',
+                "Single universal trapezoid template (flip 180° for alternating pieces)",
+                raw,
+                notches,
+                seam_allowance_in=sa,
+            )
+        ]
+
+    if gtype == "hex":
+        orient = "flat" if spec.orientation == "flat" else "pointy"
+        grid = HexGrid(cols=1, rows=1, cell_width_in=spec.cell_width_in, orientation=orient)
+        raw = grid._raw_polygon(0, 0)
+        notches = []
+        for i in range(6):
+            a, b_pt = raw[i], raw[(i + 1) % 6]
+            mx, my = (a[0] + b_pt[0]) * 0.5, (a[1] + b_pt[1]) * 0.5
+            dx, dy = b_pt[0] - a[0], b_pt[1] - a[1]
+            notches.append(((mx, my), (dy, -dx)))
+        return [
+            _make_template_record(
+                f'Hexagon ({spec.cell_width_in:g}" Flat-to-Flat)',
+                "English Paper Piecing / Y-seam cutting template • Center ticks on all 6 edges",
+                raw,
+                notches,
+                seam_allowance_in=sa,
+            )
+        ]
+
+    if gtype == "triangle":
+        orient = "vertical" if spec.orientation == "vertical" else "horizontal"
+        grid = TriangleGrid(
+            cols=1,
+            rows=1,
+            cell_width_in=spec.cell_width_in,
+            cell_height_in=spec.cell_height_in,
+            orientation=orient,
+        )
+        raw = grid._raw_polygon(0, 0)
+        notches = []
+        for i in range(3):
+            a, b_pt = raw[i], raw[(i + 1) % 3]
+            mx, my = (a[0] + b_pt[0]) * 0.5, (a[1] + b_pt[1]) * 0.5
+            dx, dy = b_pt[0] - a[0], b_pt[1] - a[1]
+            notches.append(((mx, my), (dy, -dx)))
+        return [
+            _make_template_record(
+                f'Triangle ({spec.cell_width_in:g}" × {spec.cell_height_in:g}")',
+                "Pyramid / 60° triangle cutting template • Center ticks on all 3 sides",
+                raw,
+                notches,
+                seam_allowance_in=sa,
+            )
+        ]
+
+    if gtype == "diamond":
+        grid = DiamondGrid(
+            cols=1,
+            rows=1,
+            cell_width_in=spec.cell_width_in,
+            cell_height_in=spec.cell_height_in,
+        )
+        raw = grid._raw_polygon(0, 0)
+        notches = []
+        for i in range(4):
+            a, b_pt = raw[i], raw[(i + 1) % 4]
+            mx, my = (a[0] + b_pt[0]) * 0.5, (a[1] + b_pt[1]) * 0.5
+            dx, dy = b_pt[0] - a[0], b_pt[1] - a[1]
+            notches.append(((mx, my), (dy, -dx)))
+        return [
+            _make_template_record(
+                f'Diamond ({spec.cell_width_in:g}" × {spec.cell_height_in:g}")',
+                "60° / custom diamond cutting template • Center ticks on all 4 sides",
+                raw,
+                notches,
+                seam_allowance_in=sa,
+            )
+        ]
+
+    if gtype == "wedding_ring":
+        grid = WeddingRingGrid(cols=2, rows=2, cell_width_in=spec.cell_width_in)
+        templates: list[SpecialtyGridTemplate] = []
+        for prefix, title, desc in (
+            (
+                "c:",
+                "Double Wedding Ring — Center",
+                "Curved pillow center piece • Match 4 edge midpoints",
+            ),
+            ("mh:", "Double Wedding Ring — Melon", "Football / melon connector between rings"),
+            ("aht:", "Double Wedding Ring — Arc Wedge", "Curved ring arc wedge (sew 3 per arc)"),
+            ("x:", "Double Wedding Ring — Cornerstone", "Corner square joining 4 arcs"),
+        ):
+            key = next((k for k in grid.all_cell_keys() if k.startswith(prefix)), None)
+            if key is None:
+                continue
+            raw = grid.cell_polygon(key)
+            xs = [p[0] for p in raw]
+            ys = [p[1] for p in raw]
+            cx = (min(xs) + max(xs)) * 0.5
+            cy = (min(ys) + max(ys)) * 0.5
+            # Place 4 cardinal registration ticks on closest boundary points
+            notches = []
+            for nx, ny in ((0.0, -1.0), (1.0, 0.0), (0.0, 1.0), (-1.0, 0.0)):
+                best_pt = max(
+                    raw, key=lambda pt, dx=nx, dy=ny: (pt[0] - cx) * dx + (pt[1] - cy) * dy
+                )
+                notches.append((best_pt, (nx, ny)))
+            templates.append(
+                _make_template_record(
+                    f'{title} ({spec.cell_width_in:g}" Ring)',
+                    desc,
+                    raw,
+                    notches,
+                    seam_allowance_in=sa,
+                )
+            )
+        return templates
+
+    return []
+
+
 @dataclass(frozen=True)
 class ModularSnapGuide:
     """Visual magnetic snap guide line (vertical or horizontal) in quilt inches."""
@@ -1242,6 +2032,12 @@ def create_grid_geometry(
         return TriangleGrid.from_spec(spec, canvas_bounds=canvas_bounds)
     if spec.grid_type == "wedding_ring":
         return WeddingRingGrid.from_spec(spec, canvas_bounds=canvas_bounds)
+    if spec.grid_type == "clamshell":
+        return ClamshellGrid.from_spec(spec, canvas_bounds=canvas_bounds)
+    if spec.grid_type == "apple_core":
+        return AppleCoreGrid.from_spec(spec, canvas_bounds=canvas_bounds)
+    if spec.grid_type == "tumbler":
+        return TumblerGrid.from_spec(spec, canvas_bounds=canvas_bounds)
     raise ValueError(f"Unsupported grid_type: {spec.grid_type!r}.")
 
 
@@ -1522,23 +2318,56 @@ def map_patch_to_cell(
         height = max_y - min_y
 
         if geometry_family == "hex" and len(cell_polygon) == 6:
-            result = [(min_x + u * width, min_y + v * height) for u, v in transformed]
+            if width > height + 1e-4:
+                # Flat-top hexagon: rotate canonical pointy-top hex coordinates +90°
+                cx = (min_x + max_x) * 0.5
+                cy = (min_y + max_y) * 0.5
+                sqrt3 = math.sqrt(3.0)
+                result = []
+                for u, v in transformed:
+                    xc = (u - 0.5) * sqrt3
+                    yc = (v - 0.5) * 2.0
+                    xf, yf = -yc, xc
+                    result.append((cx + xf * (width * 0.5), cy + yf * (height / sqrt3)))
+            else:
+                result = [(min_x + u * width, min_y + v * height) for u, v in transformed]
         elif geometry_family == "triangle" and len(cell_polygon) == 3:
-            # Identify upright vs inverted triangle apex for exact barycentric mapping
+            # Identify apex and base for horizontal (Up/Down) OR vertical (Left/Right) triangles
             v0, v1, v2 = cell_polygon
-            ys_v = [v0[1], v1[1], v2[1]]
-            if min(ys_v) == v0[1] and abs(v1[1] - v2[1]) < 1e-3:
-                # Upright: apex=v0, right=v1, left=v2
+            if abs(v1[1] - v2[1]) < 1e-3 and min(v0[1], v1[1], v2[1]) == v0[1]:
+                # Horizontal upright: apex=top
                 apex = v0
                 v_right, v_left = (v1, v2) if v1[0] >= v2[0] else (v2, v1)
+            elif (
+                abs(v0[1] - v1[1]) < 1e-3
+                or abs(v0[1] - v2[1]) < 1e-3
+                or abs(v1[1] - v2[1]) < 1e-3
+            ):
+                # Horizontal upright or inverted: find unique-Y apex
+                if abs(v0[1] - v1[1]) < 1e-3:
+                    apex, others = v2, (v0, v1)
+                elif abs(v0[1] - v2[1]) < 1e-3:
+                    apex, others = v1, (v0, v2)
+                else:
+                    apex, others = v0, (v1, v2)
+                a_pt, b_pt = others
+                if polygon_signed_area([apex, a_pt, b_pt]) >= 0:
+                    v_right, v_left = a_pt, b_pt
+                else:
+                    v_right, v_left = b_pt, a_pt
             else:
-                # Inverted: apex=lowest vertex, right/left ordered as 180° rotated upright
-                apex_idx = max(range(3), key=lambda i: cell_polygon[i][1])
-                apex = cell_polygon[apex_idx]
-                others = [cell_polygon[i] for i in range(3) if i != apex_idx]
-                # Rotated 180°: right-of-apex is the smaller x on the top edge
-                a_pt, b_pt = others[0], others[1]
-                v_right, v_left = (a_pt, b_pt) if a_pt[0] <= b_pt[0] else (b_pt, a_pt)
+                # Vertical Left/Right triangle: find unique-X apex and preserve CW winding
+                if abs(v0[0] - v1[0]) < 1e-3:
+                    apex, others = v2, (v0, v1)
+                elif abs(v0[0] - v2[0]) < 1e-3:
+                    apex, others = v1, (v0, v2)
+                else:
+                    apex, others = v0, (v1, v2)
+                a_pt, b_pt = others
+                if polygon_signed_area([apex, a_pt, b_pt]) >= 0:
+                    v_right, v_left = a_pt, b_pt
+                else:
+                    v_right, v_left = b_pt, a_pt
             result = []
             for u, v in transformed:
                 a = 1.0 - v

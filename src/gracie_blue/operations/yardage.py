@@ -5,7 +5,11 @@ from collections import defaultdict
 from dataclasses import dataclass, field
 
 from gracie_blue.geometry.block_builder import polygon_signed_area
-from gracie_blue.geometry.borders import build_border_pieces
+from gracie_blue.geometry.borders import (
+    analyze_shaped_border,
+    build_border_pieces,
+    outermost_shaped_border_layer,
+)
 from gracie_blue.geometry.fpp import world_fpp_piece_polygons
 from gracie_blue.geometry.grid import (
     build_sashing_pieces,
@@ -13,6 +17,7 @@ from gracie_blue.geometry.grid import (
     map_patch_to_cell,
 )
 from gracie_blue.models import (
+    BORDER_EDGE_SHAPE_LABELS,
     BorderLayer,
     FPPLayer,
     FreeformLayer,
@@ -231,6 +236,9 @@ class QuiltYardageReport:
     binding_strips: int
     binding_strip_width_in: float
     binding_yards: float
+    binding_is_bias: bool = False
+    binding_perimeter_in: float = 0.0
+    binding_edge_shape: str = "straight"
     setting_triangle_specs: list[OnPointSettingTriangleSpec] = field(default_factory=list)
     size_warnings: list[str] = field(default_factory=list)
 
@@ -276,10 +284,22 @@ class QuiltYardageReport:
             f'Backing ({self.backing_width_in:.1f}" × {self.backing_height_in:.1f}", 42" WOF): '
             f"{format_yardage_fraction(self.backing_yards)}"
         )
-        lines.append(
-            f'Binding ({self.binding_strips} strips × {self.binding_strip_width_in:.1f}" WOF): '
-            f"{format_yardage_fraction(self.binding_yards)}"
-        )
+        if self.binding_is_bias:
+            shape_lbl = BORDER_EDGE_SHAPE_LABELS.get(
+                self.binding_edge_shape,  # type: ignore[arg-type]
+                self.binding_edge_shape,
+            )
+            lines.append(
+                f"Bias Binding Required ({shape_lbl}, curved perimeter "
+                f'{self.binding_perimeter_in:.1f}", {self.binding_strips} bias strips × '
+                f'{self.binding_strip_width_in:.1f}"): '
+                f"{format_yardage_fraction(self.binding_yards)}"
+            )
+        else:
+            lines.append(
+                f'Binding ({self.binding_strips} strips × {self.binding_strip_width_in:.1f}" WOF): '
+                f"{format_yardage_fraction(self.binding_yards)}"
+            )
         if self.setting_triangle_specs:
             lines.append("-" * 72)
             lines.append("On-Point Setting & Corner Triangles (Straight-of-Grain Oversized):")
@@ -780,11 +800,34 @@ def estimate_yardage(
         doc.height_in,
         trim_in=usable_wof_trim_in,
     )
-    binding_strips, binding_yards = _estimate_binding(
-        doc.width_in,
-        doc.height_in,
-        trim_in=usable_wof_trim_in,
-    )
+    shaped_border = outermost_shaped_border_layer(doc)
+    binding_is_bias = False
+    binding_perimeter_in = 2.0 * (doc.width_in + doc.height_in)
+    binding_edge_shape = "straight"
+    if shaped_border is not None:
+        sinfo = analyze_shaped_border(shaped_border.border_spec)
+        binding_is_bias = sinfo.needs_bias_binding
+        binding_perimeter_in = sinfo.perimeter_in
+        binding_edge_shape = sinfo.edge_shape
+        usable_wof = max(18.0, 42.0 - usable_wof_trim_in)
+        if binding_is_bias:
+            # 45° bias binding requires ~1.35x fabric for diagonal cutting & seam joins
+            bias_len = binding_perimeter_in + 16.0
+            binding_strips = max(1, math.ceil(bias_len / max(18.0, usable_wof * 0.72)))
+            bias_area_sq_in = bias_len * DEFAULT_BINDING_STRIP_WIDTH_IN * 1.35
+            binding_yards = round_up_eighth_yard((bias_area_sq_in / usable_wof) / 36.0)
+        else:
+            total_len = binding_perimeter_in + 14.0
+            binding_strips = max(1, math.ceil(total_len / usable_wof))
+            binding_yards = round_up_eighth_yard(
+                (binding_strips * DEFAULT_BINDING_STRIP_WIDTH_IN) / 36.0
+            )
+    else:
+        binding_strips, binding_yards = _estimate_binding(
+            doc.width_in,
+            doc.height_in,
+            trim_in=usable_wof_trim_in,
+        )
 
     return QuiltYardageReport(
         quilt_name=doc.name,
@@ -802,6 +845,9 @@ def estimate_yardage(
         binding_strips=binding_strips,
         binding_strip_width_in=DEFAULT_BINDING_STRIP_WIDTH_IN,
         binding_yards=binding_yards,
+        binding_is_bias=binding_is_bias,
+        binding_perimeter_in=round(binding_perimeter_in, 2),
+        binding_edge_shape=binding_edge_shape,
         setting_triangle_specs=setting_triangle_specs,
         size_warnings=size_warnings,
     )

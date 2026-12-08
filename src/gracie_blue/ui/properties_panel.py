@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import math
+
 from PySide6.QtCore import QRectF, QSize, Qt, Signal
 from PySide6.QtGui import QColor, QIcon, QPainter, QPen, QPixmap
 from PySide6.QtWidgets import (
@@ -24,6 +26,8 @@ from PySide6.QtWidgets import (
 )
 
 from gracie_blue.models import (
+    BORDER_EDGE_SHAPE_LABELS,
+    BORDER_EDGE_SHAPES,
     DEFAULT_SINGLE_GRID_LINE_COLOR,
     Block,
     BorderLayer,
@@ -186,6 +190,7 @@ class PropertiesPanelWidget(QWidget):
     border_fabric_applied = Signal(str, str, object)  # layer_id, "edge"|"secondary", Fabric
     border_pieced_block_changed = Signal(str, object)  # layer_id, Block | None
     fit_quilt_bounds_requested = Signal()
+    fit_grid_units_requested = Signal(str)  # layer_id
     wrap_border_requested = Signal(str)  # layer_id
     freeform_item_selected = Signal(str, str, str)  # layer_id, item_kind, item_id
     freeform_item_renamed = Signal(str, str, str, str)  # layer_id, item_kind, item_id, new_name
@@ -331,6 +336,11 @@ class PropertiesPanelWidget(QWidget):
         for label, gtype in GRID_TYPE_LABELS:
             self.grid_type_combo.addItem(label, gtype)
 
+        self.grid_orientation_combo = QComboBox()
+        self.grid_orientation_combo.setToolTip(
+            "Switch Hexagon (Pointy-Top / Flat-Top) or Triangle (Horizontal / Vertical) orientation"
+        )
+
         self.grid_cols_spin = QSpinBox()
         self.grid_cols_spin.setRange(1, 50)
         self.grid_rows_spin = QSpinBox()
@@ -338,6 +348,11 @@ class PropertiesPanelWidget(QWidget):
 
         self.grid_cell_w_spin = self._make_inch_spin(0.5, 48.0, 12.0)
         self.grid_cell_h_spin = self._make_inch_spin(0.5, 48.0, 12.0)
+        self.grid_exact_60_check = QCheckBox("Exact 60° Proportion")
+        self.grid_exact_60_check.setChecked(True)
+        self.grid_exact_60_check.setToolTip(
+            "Lock Cell Height to exact 60° triangle (W × √3/2) or 60° diamond (W × √3) ratio"
+        )
         self.grid_fill_w_spin = self._make_inch_spin(1.0, 300.0, 48.0)
         self.grid_fill_h_spin = self._make_inch_spin(1.0, 300.0, 48.0)
         self.grid_origin_x_spin = self._make_inch_spin(-100.0, 200.0, 0.0)
@@ -370,22 +385,32 @@ class PropertiesPanelWidget(QWidget):
         grid_color_layout.addWidget(self.grid_line_color_btn, 1)
         grid_color_layout.addWidget(self.grid_line_color_auto_btn)
 
+        self.fit_grid_units_btn = QPushButton("Fit Whole Units Inside Borders")
+        self.fit_grid_units_btn.setToolTip(
+            "Adjust columns/rows (Square) or piece size (Hex/Triangle/Diamond/On-Point) so whole "
+            "units fit evenly inside the quilt body with minimal cropped edge pieces"
+        )
+        self.fit_grid_units_btn.clicked.connect(self._on_fit_grid_units_clicked)
+
         self.fit_quilt_btn = QPushButton("Fit Quilt Size to Layers")
         self.fit_quilt_btn.clicked.connect(self.fit_quilt_bounds_requested.emit)
 
         form.addRow("", self.grid_fit_canvas_check)
         form.addRow("Geometry:", self.grid_type_combo)
+        form.addRow("Orientation:", self.grid_orientation_combo)
         form.addRow("Grid Lines:", self.grid_line_color_row)
         form.addRow("Columns:", self.grid_cols_spin)
         form.addRow("Rows:", self.grid_rows_spin)
         form.addRow("Cell Width:", self.grid_cell_w_spin)
         form.addRow("Cell Height:", self.grid_cell_h_spin)
+        form.addRow("", self.grid_exact_60_check)
         form.addRow("Fill Width:", self.grid_fill_w_spin)
         form.addRow("Fill Height:", self.grid_fill_h_spin)
         form.addRow("Origin X:", self.grid_origin_x_spin)
         form.addRow("Origin Y:", self.grid_origin_y_spin)
         form.addRow("", self.grid_snap_together_check)
         form.addRow("Snap Increment:", self.grid_snap_inc_spin)
+        form.addRow("", self.fit_grid_units_btn)
         form.addRow("", self.fit_quilt_btn)
 
         # Sashing controls (Square grids — collapsed by default when unused)
@@ -420,11 +445,13 @@ class PropertiesPanelWidget(QWidget):
 
         self.grid_fit_canvas_check.toggled.connect(self._on_grid_changed)
         self.grid_type_combo.currentIndexChanged.connect(self._on_grid_changed)
+        self.grid_orientation_combo.currentIndexChanged.connect(self._on_grid_changed)
+        self.grid_exact_60_check.toggled.connect(self._on_grid_exact_60_toggled)
+        self.grid_cell_w_spin.valueChanged.connect(self._on_grid_cell_w_changed)
+        self.grid_cell_h_spin.valueChanged.connect(self._on_grid_cell_h_changed)
         for widget in (
             self.grid_cols_spin,
             self.grid_rows_spin,
-            self.grid_cell_w_spin,
-            self.grid_cell_h_spin,
             self.grid_fill_w_spin,
             self.grid_fill_h_spin,
             self.grid_origin_x_spin,
@@ -475,6 +502,23 @@ class PropertiesPanelWidget(QWidget):
         self.border_fill_combo.addItem("Solid Strips", "solid")
         self.border_fill_combo.addItem("Pieced Border", "pieced")
 
+        self.border_edge_shape_combo = QComboBox()
+        for es in BORDER_EDGE_SHAPES:
+            self.border_edge_shape_combo.addItem(BORDER_EDGE_SHAPE_LABELS[es], es)
+        self.border_edge_shape_combo.setToolTip(
+            "Shape the outer edge of this border (Scalloped, Rounded Corners, Wavy / Swag, "
+            "or Sawtooth / Prairie-Point) with automatic symmetrical corner fitting"
+        )
+        self.border_edge_repeat_spin = self._make_inch_spin(1.0, 24.0, 6.0)
+        self.border_edge_repeat_spin.setToolTip(
+            "Target width of each scallop, wave, or prairie-point repeat "
+            "(auto-fitted evenly between corners)"
+        )
+        self.border_edge_depth_spin = self._make_inch_spin(0.25, 12.0, 1.5)
+        self.border_edge_depth_spin.setToolTip(
+            "Scallop/wave/point depth or corner radius (automatically stays inside border width)"
+        )
+
         self.border_pieced_block_combo = QComboBox()
         self.border_pieced_unit_spin = self._make_inch_spin(0.5, 24.0, 4.0)
 
@@ -524,6 +568,9 @@ class PropertiesPanelWidget(QWidget):
         form.addRow("Bottom Width:", self.border_bottom_spin)
         form.addRow("Left Width:", self.border_left_spin)
         form.addRow("Corners:", self.border_corner_combo)
+        form.addRow("Outer Edge:", self.border_edge_shape_combo)
+        form.addRow("Edge Repeat:", self.border_edge_repeat_spin)
+        form.addRow("Edge Depth / Radius:", self.border_edge_depth_spin)
         form.addRow("Fill Mode:", self.border_fill_combo)
         form.addRow("Pieced Unit:", self.border_pieced_block_combo)
         form.addRow("Unit Length:", self.border_pieced_unit_spin)
@@ -545,6 +592,11 @@ class PropertiesPanelWidget(QWidget):
 
         self.border_fit_canvas_check.toggled.connect(self._on_border_spec_widget_changed)
         self.border_corner_combo.currentIndexChanged.connect(self._on_border_spec_widget_changed)
+        self.border_edge_shape_combo.currentIndexChanged.connect(
+            self._on_border_spec_widget_changed
+        )
+        self.border_edge_repeat_spin.valueChanged.connect(self._on_border_spec_widget_changed)
+        self.border_edge_depth_spin.valueChanged.connect(self._on_border_spec_widget_changed)
         self.border_fill_combo.currentIndexChanged.connect(self._on_border_spec_widget_changed)
         self.border_pieced_unit_spin.valueChanged.connect(self._on_border_spec_widget_changed)
         for spin in (
@@ -855,10 +907,18 @@ class PropertiesPanelWidget(QWidget):
                 self.grid_fit_canvas_check.setChecked(spec.fit_to_canvas)
                 idx = self.grid_type_combo.findData(spec.grid_type)
                 self.grid_type_combo.setCurrentIndex(idx if idx >= 0 else 0)
+                self._populate_grid_orientation_combo(spec.grid_type, spec.orientation)
                 self.grid_cols_spin.setValue(spec.cols)
                 self.grid_rows_spin.setValue(spec.rows)
                 self.grid_cell_w_spin.set_inches(spec.cell_width_in)
                 self.grid_cell_h_spin.set_inches(spec.cell_height_in)
+                if spec.grid_type in ("triangle", "diamond"):
+                    expected_h = self._exact_60_height(spec.grid_type, spec.cell_width_in)
+                    self.grid_exact_60_check.setChecked(
+                        abs(spec.cell_height_in - expected_h) <= 0.08
+                    )
+                else:
+                    self.grid_exact_60_check.setChecked(False)
                 fallback_w = (
                     document.width_in if document is not None else spec.cols * spec.cell_width_in
                 )
@@ -908,6 +968,10 @@ class PropertiesPanelWidget(QWidget):
 
                 c_idx = self.border_corner_combo.findData(bspec.corner_style)
                 self.border_corner_combo.setCurrentIndex(c_idx if c_idx >= 0 else 0)
+                es_idx = self.border_edge_shape_combo.findData(bspec.edge_shape)
+                self.border_edge_shape_combo.setCurrentIndex(es_idx if es_idx >= 0 else 0)
+                self.border_edge_repeat_spin.set_inches(bspec.edge_repeat_in)
+                self.border_edge_depth_spin.set_inches(bspec.edge_depth_in)
                 f_idx = self.border_fill_combo.findData(bspec.fill_mode)
                 self.border_fill_combo.setCurrentIndex(f_idx if f_idx >= 0 else 0)
                 self.border_pieced_unit_spin.set_inches(bspec.pieced_unit_length_in)
@@ -1062,7 +1126,34 @@ class PropertiesPanelWidget(QWidget):
     ) -> None:
         is_square = grid_type == "square"
         is_modular = grid_type == "modular"
+        has_orient = grid_type in ("hex", "triangle")
+        is_tri_or_dia = grid_type in ("triangle", "diamond")
         gf = self._grid_form
+
+        sync_form_row_enabled(
+            gf,
+            self.grid_orientation_combo,
+            has_orient,
+            disabled_reason="Orientation switching applies to Hexagon and Triangle grids",
+        )
+        sync_form_row_enabled(
+            gf,
+            self.grid_exact_60_check,
+            is_tri_or_dia,
+            disabled_reason="Exact 60° angle lock applies to Triangle and Diamond grids",
+        )
+        if grid_type == "triangle":
+            self.grid_exact_60_check.setText("Exact 60° Equilateral")
+        elif grid_type == "diamond":
+            self.grid_exact_60_check.setText("Exact 60° Diamond")
+        else:
+            self.grid_exact_60_check.setText("Exact 60° Proportion")
+        sync_form_row_enabled(
+            gf,
+            self.fit_grid_units_btn,
+            not is_modular,
+            disabled_reason="Modular blocks are sized individually",
+        )
 
         sync_form_row_enabled(
             gf,
@@ -1087,7 +1178,7 @@ class PropertiesPanelWidget(QWidget):
             gf, self.grid_cell_w_spin, cell_w_enabled, disabled_reason=cell_w_reason
         )
 
-        uses_height = grid_type in ("square", "diamond", "triangle")
+        uses_height = grid_type in ("square", "diamond", "triangle", "tumbler")
         cell_h_enabled = (
             uses_height and (not is_modular) and ((not is_square) or (not fit_to_canvas))
         )
@@ -1185,7 +1276,22 @@ class PropertiesPanelWidget(QWidget):
         is_pieced = self.border_fill_combo.currentData() == "pieced"
         is_cornerstone = self.border_corner_combo.currentData() == "cornerstone"
         is_constrained = self.border_fit_canvas_check.isChecked()
+        edge_shape = str(self.border_edge_shape_combo.currentData() or "straight")
+        is_shaped = edge_shape != "straight"
+        uses_repeat = edge_shape in ("scalloped", "wavy", "sawtooth")
         bf = self._border_form
+        sync_form_row_enabled(
+            bf,
+            self.border_edge_repeat_spin,
+            uses_repeat,
+            disabled_reason="Edge Repeat applies to Scalloped, Wavy, and Sawtooth borders",
+        )
+        sync_form_row_enabled(
+            bf,
+            self.border_edge_depth_spin,
+            is_shaped,
+            disabled_reason="Select a non-straight Outer Edge shape to set depth or corner radius",
+        )
         pieced_reason = "Switch Fill Mode to 'Pieced Border' to configure pieced border units"
         sync_form_row_enabled(
             bf, self.border_pieced_block_combo, is_pieced, disabled_reason=pieced_reason
@@ -1257,10 +1363,102 @@ class PropertiesPanelWidget(QWidget):
         self._syncing = False
         self.layer_opacity_changed.emit(self._current_layer_id, value / 100.0)
 
+    @staticmethod
+    def _exact_60_height(gtype: str, width_in: float) -> float:
+        if gtype == "triangle":
+            return max(0.5, min(48.0, round(width_in * math.sqrt(3.0) / 2.0, 2)))
+        if gtype == "diamond":
+            return max(0.5, min(48.0, round(width_in * math.sqrt(3.0), 2)))
+        return width_in
+
+    def _populate_grid_orientation_combo(
+        self,
+        grid_type: str,
+        current_orientation: str = "default",
+    ) -> None:
+        self.grid_orientation_combo.blockSignals(True)
+        try:
+            self.grid_orientation_combo.clear()
+            if grid_type == "hex":
+                self.grid_orientation_combo.addItem("Pointy-Top (Vertical)", "pointy")
+                self.grid_orientation_combo.addItem("Flat-Top (Horizontal)", "flat")
+                target = "flat" if current_orientation == "flat" else "pointy"
+            elif grid_type == "triangle":
+                self.grid_orientation_combo.addItem("Horizontal (Up / Down)", "horizontal")
+                self.grid_orientation_combo.addItem("Vertical (Left / Right)", "vertical")
+                target = "vertical" if current_orientation == "vertical" else "horizontal"
+            else:
+                self.grid_orientation_combo.addItem("Standard", "default")
+                target = "default"
+            idx = self.grid_orientation_combo.findData(target)
+            self.grid_orientation_combo.setCurrentIndex(idx if idx >= 0 else 0)
+        finally:
+            self.grid_orientation_combo.blockSignals(False)
+
+    def _on_fit_grid_units_clicked(self) -> None:
+        if self._current_layer_id is not None:
+            self.fit_grid_units_requested.emit(self._current_layer_id)
+
+    def _on_grid_exact_60_toggled(self, checked: bool) -> None:
+        if self._syncing or self._current_layer_id is None:
+            return
+        gtype = str(self.grid_type_combo.currentData())
+        if checked and gtype in ("triangle", "diamond"):
+            self._syncing = True
+            try:
+                target_h = self._exact_60_height(gtype, self.grid_cell_w_spin.inches())
+                self.grid_cell_h_spin.set_inches(target_h)
+            finally:
+                self._syncing = False
+            self._on_grid_changed()
+
+    def _on_grid_cell_w_changed(self) -> None:
+        if self._syncing or self._current_layer_id is None:
+            return
+        gtype = str(self.grid_type_combo.currentData())
+        if gtype in ("triangle", "diamond") and self.grid_exact_60_check.isChecked():
+            self._syncing = True
+            try:
+                target_h = self._exact_60_height(gtype, self.grid_cell_w_spin.inches())
+                self.grid_cell_h_spin.set_inches(target_h)
+            finally:
+                self._syncing = False
+        self._on_grid_changed()
+
+    def _on_grid_cell_h_changed(self) -> None:
+        if self._syncing or self._current_layer_id is None:
+            return
+        gtype = str(self.grid_type_combo.currentData())
+        if gtype in ("triangle", "diamond"):
+            expected_h = self._exact_60_height(gtype, self.grid_cell_w_spin.inches())
+            if abs(self.grid_cell_h_spin.inches() - expected_h) > 0.08:
+                self._syncing = True
+                try:
+                    self.grid_exact_60_check.setChecked(False)
+                finally:
+                    self._syncing = False
+        self._on_grid_changed()
+
     def _on_grid_changed(self) -> None:
         if self._syncing or self._current_layer_id is None:
             return
         gtype = str(self.grid_type_combo.currentData())
+        prev_gtype = (
+            self._current_layer.grid_spec.grid_type
+            if isinstance(self._current_layer, GridLayer)
+            else gtype
+        )
+        if gtype != prev_gtype:
+            self._populate_grid_orientation_combo(gtype, "default")
+            if gtype in ("triangle", "diamond"):
+                self._syncing = True
+                try:
+                    self.grid_exact_60_check.setChecked(True)
+                    self.grid_cell_h_spin.set_inches(
+                        self._exact_60_height(gtype, self.grid_cell_w_spin.inches())
+                    )
+                finally:
+                    self._syncing = False
         is_square = gtype == "square"
         fit_to_canvas = self.grid_fit_canvas_check.isChecked()
         sash_w = self.grid_sashing_width_spin.inches() if is_square else 0.0
@@ -1282,6 +1480,11 @@ class PropertiesPanelWidget(QWidget):
             sashing_width_in=sash_w,
             sashing_cornerstones=sash_cs,
         )
+        orient = (
+            str(self.grid_orientation_combo.currentData() or "default")
+            if gtype in ("hex", "triangle")
+            else "default"
+        )
         spec = GridSpec(
             grid_type=gtype,
             cols=self.grid_cols_spin.value(),
@@ -1301,6 +1504,7 @@ class PropertiesPanelWidget(QWidget):
             snap_blocks_together=self.grid_snap_together_check.isChecked(),
             snap_increment_in=max(0.25, self.grid_snap_inc_spin.inches()),
             grid_line_color=self._current_grid_line_color,
+            orientation=orient,
         )
         self.grid_spec_changed.emit(self._current_layer_id, spec)
 
@@ -1430,6 +1634,9 @@ class PropertiesPanelWidget(QWidget):
             pieced_slot_fabrics=dict(existing.pieced_slot_fabrics),
             cornerstone_block_key=existing.cornerstone_block_key,
             fit_to_canvas=self.border_fit_canvas_check.isChecked(),
+            edge_shape=self.border_edge_shape_combo.currentData(),
+            edge_repeat_in=self.border_edge_repeat_spin.inches(),
+            edge_depth_in=self.border_edge_depth_spin.inches(),
         )
         self.border_spec_changed.emit(self._current_layer_id, updated)
 

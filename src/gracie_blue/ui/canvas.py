@@ -38,7 +38,9 @@ from gracie_blue.geometry import (
     build_border_pieces,
     build_quilting_paths,
     build_sashing_pieces,
+    build_shaped_outer_silhouette,
     create_grid_geometry,
+    document_outer_silhouette_in,
     is_fabric_only_grid,
     is_modular_grid,
     map_patch_to_cell,
@@ -1068,10 +1070,31 @@ class QuiltCanvasView(QGraphicsView):
                     )
                 )
                 g_item.setPen(group_pen)
-                g_item.setBrush(Qt.BrushStyle.NoBrush)
+                g_item.setBrush(QBrush(QColor(37, 99, 235, 14)))
                 g_item.setZValue(962.0)
                 self._scene.addItem(g_item)
                 self._freeform_overlay_items.append(g_item)
+
+                # Subtle corner markers reinforce that the marquee box moves as a single unit
+                corner_pen = QPen(QColor("#1D4ED8"), 1.4)
+                corner_brush = QBrush(QColor("#FFFFFF"))
+                for cx_c, cy_c in (
+                    (group_b.x, group_b.y),
+                    (group_b.x + group_b.width, group_b.y),
+                    (group_b.x + group_b.width, group_b.y + group_b.height),
+                    (group_b.x, group_b.y + group_b.height),
+                ):
+                    sp = self.inches_to_scene(cx_c, cy_c)
+                    marker = QGraphicsRectItem(-3.5, -3.5, 7.0, 7.0)
+                    marker.setFlag(
+                        QGraphicsRectItem.GraphicsItemFlag.ItemIgnoresTransformations, True
+                    )
+                    marker.setPos(sp)
+                    marker.setPen(corner_pen)
+                    marker.setBrush(corner_brush)
+                    marker.setZValue(964.0)
+                    self._scene.addItem(marker)
+                    self._freeform_overlay_items.append(marker)
             return
 
         info = self._get_selected_freeform_model()
@@ -1347,21 +1370,38 @@ class QuiltCanvasView(QGraphicsView):
         pad = 12.0 * SCENE_UNITS_PER_INCH
         self._scene.setSceneRect(QRectF(-pad, -pad, quilt_w + 2 * pad, quilt_h + 2 * pad))
 
-        # Subtle drop shadow behind the quilt backing
-        shadow = QGraphicsRectItem(QRectF(6.0, 6.0, quilt_w, quilt_h))
-        shadow.setBrush(QBrush(QColor(0, 0, 0, 38)))
-        shadow.setPen(Qt.PenStyle.NoPen)
-        shadow.setZValue(-20.0)
-        self._scene.addItem(shadow)
+        # Subtle drop shadow & backing behind the quilt (shaped when outer border is non-straight)
+        outer_sil = document_outer_silhouette_in(doc)
+        if outer_sil is not None and len(outer_sil) >= 3:
+            sil_qpoly = self._polygon_from_inches(outer_sil)
+            shadow_poly = QGraphicsPolygonItem(sil_qpoly)
+            shadow_poly.setPos(6.0, 6.0)
+            shadow_poly.setBrush(QBrush(QColor(0, 0, 0, 38)))
+            shadow_poly.setPen(Qt.PenStyle.NoPen)
+            shadow_poly.setZValue(-20.0)
+            self._scene.addItem(shadow_poly)
 
-        # Quilt backing canvas
-        backing = QGraphicsRectItem(QRectF(0.0, 0.0, quilt_w, quilt_h))
-        backing.setBrush(QBrush(QColor("#FCFCFA")))
-        backing_pen = QPen(QColor("#5C6370"), 1.5)
-        backing_pen.setCosmetic(True)
-        backing.setPen(backing_pen)
-        backing.setZValue(-10.0)
-        self._scene.addItem(backing)
+            backing_poly = QGraphicsPolygonItem(sil_qpoly)
+            backing_poly.setBrush(QBrush(QColor("#FCFCFA")))
+            backing_pen = QPen(QColor("#5C6370"), 1.5)
+            backing_pen.setCosmetic(True)
+            backing_poly.setPen(backing_pen)
+            backing_poly.setZValue(-10.0)
+            self._scene.addItem(backing_poly)
+        else:
+            shadow = QGraphicsRectItem(QRectF(6.0, 6.0, quilt_w, quilt_h))
+            shadow.setBrush(QBrush(QColor(0, 0, 0, 38)))
+            shadow.setPen(Qt.PenStyle.NoPen)
+            shadow.setZValue(-20.0)
+            self._scene.addItem(shadow)
+
+            backing = QGraphicsRectItem(QRectF(0.0, 0.0, quilt_w, quilt_h))
+            backing.setBrush(QBrush(QColor("#FCFCFA")))
+            backing_pen = QPen(QColor("#5C6370"), 1.5)
+            backing_pen.setCosmetic(True)
+            backing.setPen(backing_pen)
+            backing.setZValue(-10.0)
+            self._scene.addItem(backing)
 
         # Render layers in stack order
         for layer_index, layer in enumerate(doc.layers):
@@ -1707,6 +1747,13 @@ class QuiltCanvasView(QGraphicsView):
         z_base: float,
     ) -> None:
         seam_pen = self._seam_pen(1.0)
+        sil_path: QPainterPath | None = None
+        if layer.border_spec.edge_shape != "straight":
+            sil_pts = build_shaped_outer_silhouette(layer.border_spec)
+            if len(sil_pts) >= 3:
+                sil_path = QPainterPath()
+                sil_path.addPolygon(self._polygon_from_inches(sil_pts))
+                sil_path.closeSubpath()
 
         pieces = build_border_pieces(layer.border_spec, doc)
         for piece in pieces:
@@ -1718,19 +1765,42 @@ class QuiltCanvasView(QGraphicsView):
                 units_per_inch=SCENE_UNITS_PER_INCH,
                 grayscale=self._grayscale_mode,
             )
-            item = BorderGraphicsItem(
-                self._polygon_from_inches(piece.points),
-                layer_id=layer.id,
-                region_kind=piece.region_kind,
-                region_name=piece.region_name,
-                color_slot=piece.color_slot,
-            )
-            item.setBrush(brush)
-            item.setPen(seam_pen)
-            item.setOpacity(layer.opacity)
-            item.setZValue(z_base + 1.0)
-            self._scene.addItem(item)
-            self._border_items.append(item)
+            qpoly = self._polygon_from_inches(piece.points)
+            polys_to_draw: list[QPolygonF]
+            if sil_path is not None:
+                p_path = QPainterPath()
+                p_path.addPolygon(qpoly)
+                p_path.closeSubpath()
+                clipped = p_path.intersected(sil_path)
+                polys_to_draw = [
+                    sp for sp in clipped.toSubpathPolygons() if sp.count() >= 3
+                ]
+            else:
+                polys_to_draw = [qpoly]
+            for draw_poly in polys_to_draw:
+                item = BorderGraphicsItem(
+                    draw_poly,
+                    layer_id=layer.id,
+                    region_kind=piece.region_kind,
+                    region_name=piece.region_name,
+                    color_slot=piece.color_slot,
+                )
+                item.setBrush(brush)
+                item.setPen(seam_pen)
+                item.setOpacity(layer.opacity)
+                item.setZValue(z_base + 1.0)
+                self._scene.addItem(item)
+                self._border_items.append(item)
+
+        if sil_path is not None:
+            contour = QGraphicsPathItem(sil_path)
+            c_pen = QPen(QColor("#334155"), 1.6)
+            c_pen.setCosmetic(True)
+            contour.setPen(c_pen)
+            contour.setBrush(Qt.BrushStyle.NoBrush)
+            contour.setOpacity(layer.opacity)
+            contour.setZValue(z_base + 2.5)
+            self._scene.addItem(contour)
 
     def _render_freeform_layer(
         self,
@@ -2110,7 +2180,7 @@ class QuiltCanvasView(QGraphicsView):
                 self._hover_item.setPolygon(target_item.polygon())
                 self._hover_item.setVisible(True)
             elif (
-                self._active_tool == CanvasTool.RECOLOR
+                self._active_tool in (CanvasTool.RECOLOR, CanvasTool.EYEDROPPER)
                 and self._is_active_fabric_grid()
                 and cell_key is not None
                 and self._active_geometry is not None
@@ -2449,11 +2519,19 @@ class QuiltCanvasView(QGraphicsView):
         button: Qt.MouseButton,
         modifiers: Qt.KeyboardModifiers,
     ) -> None:
-        # Eyedropper tool or Alt+LeftClick quick-sample from any tool
-        if button == Qt.MouseButton.LeftButton and (
-            self._active_tool == CanvasTool.EYEDROPPER
-            or bool(modifiers & Qt.KeyboardModifier.AltModifier)
-        ):
+        # Eyedropper tool (LeftClick), Recolor quick-sample (RightClick), or Alt+LeftClick
+        is_quick_sample = (
+            button == Qt.MouseButton.LeftButton
+            and (
+                self._active_tool == CanvasTool.EYEDROPPER
+                or bool(modifiers & Qt.KeyboardModifier.AltModifier)
+            )
+        ) or (
+            button == Qt.MouseButton.RightButton
+            and self._active_tool == CanvasTool.RECOLOR
+            and not bool(modifiers & Qt.KeyboardModifier.ShiftModifier)
+        )
+        if is_quick_sample:
             fab_key, blk_key = self._sample_at_scene_pos(scene_pos)
             sampled_blk, sampled_slots = self._sample_block_coloring_at_scene_pos(scene_pos)
             if fab_key or blk_key:
@@ -2658,12 +2736,51 @@ class QuiltCanvasView(QGraphicsView):
 
         self.canvas_context_menu_requested.emit(global_pos, hit)
 
+    def _current_group_selection_bounds(self) -> tuple[str, RectBounds] | None:
+        if len(self._selected_freeform_items) <= 1 or self._document is None:
+            return None
+        layer_id = self._selected_freeform_items[0][0]
+        try:
+            layer_obj = self._document.get_layer(layer_id)
+        except KeyError:
+            return None
+        pairs = [(k, iid) for _lid, k, iid in self._selected_freeform_items]
+        gb = selection_bounds_in(layer_obj, pairs)
+        if gb is None:
+            return None
+        return (layer_id, gb)
+
+    def _begin_group_drag(self, layer_id: str, x_in: float, y_in: float) -> bool:
+        if self._document is None or len(self._selected_freeform_items) <= 1:
+            return False
+        try:
+            layer_obj = self._document.get_layer(layer_id)
+        except KeyError:
+            return False
+        if layer_obj.locked:
+            return False
+        origins: list[tuple[str, str, float, float]] = []
+        pairs: list[tuple[str, str]] = []
+        for _lid, k, iid in self._selected_freeform_items:
+            pos = self._get_item_xy(layer_obj, k, iid)
+            if pos is not None:
+                origins.append((k, iid, pos[0], pos[1]))
+                pairs.append((k, iid))
+        if not origins:
+            return False
+        self._ff_drag_mode = "group_move"
+        self._ff_drag_start_in = (x_in, y_in)
+        self._ff_group_drag_origins = origins
+        self._ff_group_drag_bounds = selection_bounds_in(layer_obj, pairs)
+        return True
+
     def _begin_select_press(
         self,
         scene_pos: QPointF,
         modifiers: Qt.KeyboardModifiers,
     ) -> None:
         x_in, y_in = self.scene_to_inches(scene_pos)
+        shift_held = bool(modifiers & Qt.KeyboardModifier.ShiftModifier)
 
         # 1. Check active freeform/modular/FPP selection handles first (node / scale / rotate)
         handle = self._hit_freeform_handle(x_in, y_in)
@@ -2685,10 +2802,23 @@ class QuiltCanvasView(QGraphicsView):
 
         if (
             self._ff_node_edit_mode
-            and bool(modifiers & Qt.KeyboardModifier.ShiftModifier)
+            and shift_held
             and self.insert_selected_polygon_vertex_at(x_in, y_in)
         ):
             return
+
+        # 1b. Clicking anywhere inside an active multi-select marquee box drags the whole group
+        # as a single connected unit (unless Shift is held to add/remove individual items).
+        if not shift_held and len(self._selected_freeform_items) > 1:
+            group_info = self._current_group_selection_bounds()
+            if group_info is not None:
+                g_layer_id, gb = group_info
+                if (
+                    gb.x <= x_in <= gb.x + gb.width
+                    and gb.y <= y_in <= gb.y + gb.height
+                ):
+                    self._begin_group_drag(g_layer_id, x_in, y_in)
+                    return
 
         # 2. Check clicking directly on any freeform polygon, modular block, or FPP section
         ff_item = self._freeform_item_at_scene_pos(scene_pos)
@@ -2704,7 +2834,6 @@ class QuiltCanvasView(QGraphicsView):
                 target_id = ff_item.item_id
             entry = (ff_item.layer_id, kind, target_id)
             self.set_selected_cells([])
-            shift_held = bool(modifiers & Qt.KeyboardModifier.ShiftModifier)
             if shift_held and kind != "fpp_layer":
                 current = list(self._selected_freeform_items)
                 if entry in current:
@@ -2716,25 +2845,7 @@ class QuiltCanvasView(QGraphicsView):
                 return
 
             if len(self._selected_freeform_items) > 1 and entry in self._selected_freeform_items:
-                # Start group drag preserving multi-selection
-                if self._document is not None:
-                    try:
-                        layer_obj = self._document.get_layer(ff_item.layer_id)
-                    except KeyError:
-                        layer_obj = None
-                    if layer_obj is not None and not layer_obj.locked:
-                        origins: list[tuple[str, str, float, float]] = []
-                        pairs: list[tuple[str, str]] = []
-                        for _lid, k, iid in self._selected_freeform_items:
-                            pos = self._get_item_xy(layer_obj, k, iid)
-                            if pos is not None:
-                                origins.append((k, iid, pos[0], pos[1]))
-                                pairs.append((k, iid))
-                        if origins:
-                            self._ff_drag_mode = "group_move"
-                            self._ff_drag_start_in = (x_in, y_in)
-                            self._ff_group_drag_origins = origins
-                            self._ff_group_drag_bounds = selection_bounds_in(layer_obj, pairs)
+                self._begin_group_drag(ff_item.layer_id, x_in, y_in)
                 return
 
             self.set_selected_freeform_item(ff_item.layer_id, kind, target_id)
@@ -2747,7 +2858,6 @@ class QuiltCanvasView(QGraphicsView):
             return
 
         # 3. Empty canvas click: start marquee selection on Modular / Freeform layers
-        shift_held = bool(modifiers & Qt.KeyboardModifier.ShiftModifier)
         active_layer = None
         if self._document is not None and self._active_layer_id is not None:
             try:
@@ -2810,6 +2920,7 @@ class QuiltCanvasView(QGraphicsView):
             dx = x_in - start_x
             dy = y_in - start_y
             bypass_snap = bool(modifiers & Qt.KeyboardModifier.ControlModifier)
+            saved_guides: list[tuple[str, float]] = []
             if (
                 self._document is not None
                 and self._ff_group_drag_bounds is not None
@@ -2818,18 +2929,22 @@ class QuiltCanvasView(QGraphicsView):
                     layer_obj = self._document.get_layer(layer_id)
                 except KeyError:
                     layer_obj = None
+                gb = self._ff_group_drag_bounds
+                orig_cx = gb.x + gb.width * 0.5
+                orig_cy = gb.y + gb.height * 0.5
+                selected_ids = {iid for _k, iid, _ox, _oy in self._ff_group_drag_origins}
                 if isinstance(layer_obj, GridLayer) and is_modular_grid(
                     layer_obj.grid_spec.grid_type
                 ):
-                    gb = self._ff_group_drag_bounds
-                    orig_cx = gb.x + gb.width * 0.5
-                    orig_cy = gb.y + gb.height * 0.5
-                    selected_ids = {iid for _k, iid, _ox, _oy in self._ff_group_drag_origins}
                     others = [
                         b for b in layer_obj.modular_blocks if b.id not in selected_ids
                     ]
+                    spec = layer_obj.grid_spec
                     canvas_b = RectBounds(
-                        0.0, 0.0, self._document.width_in, self._document.height_in
+                        spec.origin_x_in,
+                        spec.origin_y_in,
+                        spec.clip_width_in or self._document.width_in,
+                        spec.clip_height_in or self._document.height_in,
                     )
                     snapped_cx, snapped_cy, mod_guides = snap_modular_block_position(
                         orig_cx + dx,
@@ -2839,17 +2954,88 @@ class QuiltCanvasView(QGraphicsView):
                         others,
                         bounds=canvas_b,
                         snap_enabled=(
-                            layer_obj.grid_spec.snap_blocks_together and not bypass_snap
+                            spec.snap_blocks_together and not bypass_snap
                         ),
-                        snap_increment_in=layer_obj.grid_spec.snap_increment_in,
+                        snap_increment_in=spec.snap_increment_in,
                     )
                     dx = snapped_cx - orig_cx
                     dy = snapped_cy - orig_cy
-                    self._render_snap_guides([(g.axis, g.coord_in) for g in mod_guides])
+                    saved_guides = [(g.orientation, g.pos_in) for g in mod_guides]
+                elif isinstance(layer_obj, FreeformLayer) and (
+                    self._snap_guides_enabled and not bypass_snap
+                ):
+                    # Snap the unified group bounding box edges/center against canvas & unselected
+                    x_targets: list[float] = [
+                        0.0,
+                        self._document.width_in * 0.5,
+                        self._document.width_in,
+                    ]
+                    y_targets: list[float] = [
+                        0.0,
+                        self._document.height_in * 0.5,
+                        self._document.height_in,
+                    ]
+                    for lyr in self._document.layers:
+                        if not lyr.visible or not isinstance(lyr, FreeformLayer):
+                            continue
+                        for p in lyr.polygons:
+                            if lyr.id == layer_id and p.id in selected_ids:
+                                continue
+                            pb = item_bounds_in(lyr, "polygon", p.id)
+                            if pb is not None:
+                                x_targets.extend([pb.x, pb.x + pb.width * 0.5, pb.x + pb.width])
+                                y_targets.extend([pb.y, pb.y + pb.height * 0.5, pb.y + pb.height])
+                        for fb_other in lyr.blocks:
+                            if lyr.id == layer_id and fb_other.id in selected_ids:
+                                continue
+                            fb_b = item_bounds_in(lyr, "block", fb_other.id)
+                            if fb_b is not None:
+                                x_targets.extend(
+                                    [fb_b.x, fb_b.x + fb_b.width * 0.5, fb_b.x + fb_b.width]
+                                )
+                                y_targets.extend(
+                                    [fb_b.y, fb_b.y + fb_b.height * 0.5, fb_b.y + fb_b.height]
+                                )
+                    tol = 0.6
+                    best_x_adj: float | None = None
+                    best_x_guide: float | None = None
+                    cand_cx = orig_cx + dx
+                    cand_cy = orig_cy + dy
+                    hw = gb.width * 0.5
+                    hh = gb.height * 0.5
+                    for edge in (cand_cx - hw, cand_cx, cand_cx + hw):
+                        for tgt in x_targets:
+                            adj = tgt - edge
+                            if abs(adj) <= tol and (
+                                best_x_adj is None or abs(adj) < abs(best_x_adj)
+                            ):
+                                best_x_adj = adj
+                                best_x_guide = tgt
+                    best_y_adj: float | None = None
+                    best_y_guide: float | None = None
+                    for edge in (cand_cy - hh, cand_cy, cand_cy + hh):
+                        for tgt in y_targets:
+                            adj = tgt - edge
+                            if abs(adj) <= tol and (
+                                best_y_adj is None or abs(adj) < abs(best_y_adj)
+                            ):
+                                best_y_adj = adj
+                                best_y_guide = tgt
+                    if best_x_adj is not None and best_x_guide is not None:
+                        dx += best_x_adj
+                        saved_guides.append(("v", best_x_guide))
+                    if best_y_adj is not None and best_y_guide is not None:
+                        dy += best_y_adj
+                        saved_guides.append(("h", best_y_guide))
             moved = [
-                (k, iid, ox + dx, oy + dy) for k, iid, ox, oy in self._ff_group_drag_origins
+                (k, iid, round(ox + dx, 4), round(oy + dy, 4))
+                for k, iid, ox, oy in self._ff_group_drag_origins
             ]
             self.freeform_group_moved.emit(layer_id, moved)
+            if saved_guides:
+                self._render_snap_guides(saved_guides)
+            else:
+                self._clear_snap_guides()
             return
 
         if self._ff_drag_mode == "move":
@@ -2865,8 +3051,14 @@ class QuiltCanvasView(QGraphicsView):
                 except KeyError:
                     fb = None
                 if fb is not None:
+                    spec = layer_obj.grid_spec
                     canvas_b = (
-                        RectBounds(0.0, 0.0, self._document.width_in, self._document.height_in)
+                        RectBounds(
+                            spec.origin_x_in,
+                            spec.origin_y_in,
+                            spec.clip_width_in or self._document.width_in,
+                            spec.clip_height_in or self._document.height_in,
+                        )
                         if self._document is not None
                         else None
                     )

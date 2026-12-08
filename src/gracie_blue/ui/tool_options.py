@@ -900,6 +900,16 @@ class ToolOptionsBar(QWidget):
             self.fill_empty_button.setToolTip(
                 "Auto-fill empty Double Wedding Ring centers, melons, cornerstones, and arcs"
             )
+        elif enabled and grid_type == "clamshell":
+            self.fill_empty_button.setText("Fill Alternate Rows")
+            self.fill_empty_button.setToolTip(
+                "Fill empty Clamshell rows with contrasting alternating fabrics"
+            )
+        elif enabled and grid_type in ("apple_core", "tumbler"):
+            self.fill_empty_button.setText("Fill Alternating")
+            self.fill_empty_button.setToolTip(
+                "Fill empty interlocking cells with alternating contrasting fabrics"
+            )
         elif enabled:
             self.fill_empty_button.setText("Fill Empty Cells")
             self.fill_empty_button.setToolTip(

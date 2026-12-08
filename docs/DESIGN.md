@@ -367,9 +367,23 @@ Applied via versioned SQLite migrations (`PRAGMA user_version`) so existing `lib
     - **Polygon Block Shapes in Block Designer:** Choose **Block Shape** (`Rectangle / Square`, `Hexagon`, `60° Triangle`, `60° Diamond`) when creating a block, with isometric / triangular snap grids and `3-fold` / `6-fold` rotational & mirror symmetry inside the polygon boundary.
     - **Native Polygon Mapping & Zero Clipping Distortion:** Map pieced Hexagon, 60° Triangle, and 60° Diamond blocks cleanly onto matching quilt grid layers (`HexGrid`, `TriangleGrid`, `DiamondGrid`) and Modular/Freeform layers with exact vertex alignment, `60°` / `120°` rotation steps, and full Yardage, Cutting List, and 1:1 PDF template support.
     - **Geometry-Aware Block Palette:** Show subtle shape badges (`Hex`, `60° Tri`, `60° Dia`, `2:1`) and smart compatibility hints/filters so blocks matching the active layer surface immediately, along with starter pieced polygon blocks (e.g., `Hexagon Star`, `60° Kaleidoscope Wedge`, `Tumbling Star Diamond`).
-22. **Milestone 22 — Specialty Interlocking Curved & Shaped Quilt Grids *(Planned)*:**
+22. **Milestone 22 — Specialty Interlocking Curved & Shaped Quilt Grids *(Done)*:**
     - **Dedicated Non-Polygon Tessellation Grids:** Add classic interlocking quilt geometries as first-class `GridLayer` types — **Clamshell**, **Apple Core**, and **Tumbler** (joining existing `Double Wedding Ring`) — with crisp curved/trapezoidal cell boundaries, drag-to-paint recoloring, and optional alternate-row color schemes.
     - **Curved Template Printing & Yardage Math:** Extend the Yardage Estimator and 1:1 Tiled PDF exporter with accurate curved-piece area, `1/4"` seam-allowance cutting templates, and registration notches for Clamshell, Apple Core, and Tumbler layouts.
+
+### Phase 5 — Shaped Outer Borders, Digital Cutter Export & Appliqué Motif Studio
+
+23. **Milestone 23 — Shaped / Non-Straight Outer Borders (Scalloped, Rounded, Wavy & Prairie-Point) *(Done)*:**
+    - **Outer Edge Shapes on Outermost Border Layer:** Add **Edge Shape** (`Straight`, `Scalloped`, `Rounded Corners`, `Wavy / Swag`, `Sawtooth / Prairie-Point`) with configurable target repeat width, depth/radius, and automatic corner-turn fitting so scallops and points land symmetrically at all 4 corners.
+    - **Shaped Quilt Silhouette & Export Clipping:** Clip the quilt canvas background, outer border rendering, and PNG/SVG/PDF exports to the exact shaped outer silhouette so curved/scalloped edges display cleanly against the studio surround.
+    - **Bias Binding Yardage & 1:1 Marking Templates:** Keep rectangular strip cutting math for the border fabric (sew straight, trim after quilting), compute exact curved perimeter and flag **Bias Binding** yardage in the Yardage Estimator & Pattern PDF, and export 1:1 printable scallop/corner marking templates (PDF).
+24. **Milestone 24 — Laser Cutter & Digital Cutter Nested Cut-Sheet Export (SVG / DXF) *(Planned)*:**
+    - **2D Nested Cut-Sheet Engine:** Collect all quilt pieces grouped by fabric with configurable seam allowance and kerf spacing, and tightly 2D-nest polygons (squares, triangles, diamonds, hexagons, curves, appliqué, FPP pieces) onto user-specified bed/fabric sheet dimensions (auto-paginating across sheets).
+    - **Grain Direction & Dog-Ear Controls:** Support straight-of-grain locking (`0°/180°`), `90°` rotation, or free rotation for non-directional fabrics, plus optional dog-ear / sharp-tip blunting.
+    - **Color-Coded Laser / Plotter SVG & DXF Output:** Export clean hairline **Cut** outlines (`#FF0000`), optional **Score / Etch** seam-line guides (`#0000FF`), piece ID labels, and a `1"` calibration square in both **SVG** and **DXF** formats (`File → Export → Export Laser / Digital Cutter Cut-Sheets…`).
+25. **Milestone 25 — Dedicated Appliqué Motif Designer Workshop & Reusable Motifs Library *(Planned)*:**
+    - **Reusable `AppliqueMotif` Library & Palette Tab:** Store multi-piece appliqué motifs as first-class assets in SQLite alongside Blocks and FPP Patterns, with a dedicated **Motifs** tab in the Library palette, curated starter motifs, `.graciemotif` pack import/export, and one-click stamping & recoloring onto Freeform layers.
+    - **Appliqué Motif Designer Workshop:** Focused vector workshop dialog (matching **Block Designer** and **FPP Designer**) with Bezier curve handles, radial/mirror wreath symmetry (`4×` / `8×` Baltimore Album style), Grouping/Ungrouping, Boolean Weld (Union) & Punch Hole (Subtract), and optional underlap bulk-trimming for layered pieces.
 
 ---
 

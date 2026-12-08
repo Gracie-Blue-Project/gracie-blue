@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import copy
+import math
 from pathlib import Path
 
 from PySide6.QtCore import QPoint, QSettings, QSize, Qt, QTimer
@@ -41,6 +42,7 @@ from gracie_blue.models import (
     BORDER_CORNERS,
     BORDER_EDGES,
     Block,
+    BorderEdgeShape,
     BorderFillMode,
     BorderLayer,
     BorderSpec,
@@ -129,6 +131,8 @@ from gracie_blue.storage import (
     export_pattern_summary_pdf,
     export_quilt_png,
     export_quilt_svg,
+    export_shaped_border_templates_pdf,
+    export_specialty_templates_pdf,
     export_tiled_pdf,
     extract_blocks_from_project,
     import_applique_from_svg,
@@ -203,16 +207,18 @@ TOOL_HINTS: dict[CanvasTool, str] = {
     CanvasTool.ROTATE: (
         "Rotate / Flip: Left-click to rotate 90° (Shift: CCW); right-click to flip"
     ),
-    CanvasTool.RECOLOR: "Recolor: Click any patch to paint with the selected fabric",
+    CanvasTool.RECOLOR: (
+        "Recolor: Left-click to paint with selected fabric; right-click to sample (Eyedropper)"
+    ),
     CanvasTool.CLEAR_CELL: "Clear Cell: Click a cell to remove its block",
     CanvasTool.SELECT_CELLS: (
-        "Select / Move: Drag freeform shapes (corners scale, top rotates), or drag grid cells"
+        "Select / Move: Drag marquee or shapes (corners scale, top rotates), or right-click menu"
     ),
     CanvasTool.DRAW_FREEFORM: (
         "Freeform / Appliqué: Stamp shapes, drop floating blocks, or click vertices to trace"
     ),
     CanvasTool.EYEDROPPER: (
-        "Eyedropper: Click any patch to sample its fabric (Alt+Click works from any tool)"
+        "Eyedropper: Left-click to sample fabric; right-click to paint (Recolor)"
     ),
     CanvasTool.PAN: "Hand / Pan: Drag anywhere on the canvas to pan; scroll wheel to zoom",
     CanvasTool.MEASURE: (
@@ -244,10 +250,11 @@ TOOL_TOOLTIPS: dict[CanvasTool, str] = {
         "Rotate / Flip (R) — click blocks to rotate 90° (Shift reverses; right-click flips)"
     ),
     CanvasTool.RECOLOR: (
-        "Recolor (G) — paint patches, color slots, or matching fabrics across layers"
+        "Recolor (G) — left-click to paint patches/fabrics; right-click to sample fabric "
+        "(Eyedropper); Shift+Right-click for Fussy Cut"
     ),
     CanvasTool.EYEDROPPER: (
-        "Eyedropper (I) — sample any patch's fabric and block (Alt+Click works from any tool)"
+        "Eyedropper (I) — left-click to sample fabric & block; right-click to paint (Recolor)"
     ),
     CanvasTool.CLEAR_CELL: "Clear Cell (E) — click cells to remove placed blocks or fabric fills",
     CanvasTool.SELECT_CELLS: (
@@ -552,6 +559,7 @@ class MainWindow(QMainWindow):
         self.properties_panel.border_fabric_applied.connect(self.apply_border_fabric)
         self.properties_panel.border_pieced_block_changed.connect(self.set_border_pieced_block)
         self.properties_panel.fit_quilt_bounds_requested.connect(self.fit_quilt_bounds_to_layers)
+        self.properties_panel.fit_grid_units_requested.connect(self.fit_grid_units_to_inner_body)
         self.properties_panel.wrap_border_requested.connect(self.wrap_border_around_lower_layers)
         self.properties_panel.freeform_item_selected.connect(
             self._on_properties_freeform_selected
@@ -730,6 +738,28 @@ class MainWindow(QMainWindow):
             "Export 1:1 Appliqué templates (Fusible Mirrored or Needle-Turn) + Placement Key",
         )
         self.action_export_applique_pdf.triggered.connect(self._on_export_applique_pdf)
+
+        self.action_export_specialty_pdf = QAction(
+            "Export 1:1 &Curved && Shaped Grid Templates (PDF)...", self
+        )
+        self._set_action_help(
+            self.action_export_specialty_pdf,
+            "Export 1:1 cutting templates with seam allowances and registration notches for "
+            "Clamshell, Apple Core, Tumbler, Hexagon, Triangle, Diamond, and Wedding Ring grids",
+        )
+        self.action_export_specialty_pdf.triggered.connect(self._on_export_specialty_templates_pdf)
+
+        self.action_export_shaped_border_pdf = QAction(
+            "Export 1:1 Shaped &Border Marking Templates (PDF)...", self
+        )
+        self._set_action_help(
+            self.action_export_shaped_border_pdf,
+            "Export 1:1 corner-turn and edge-repeat marking templates for Scalloped, Rounded, "
+            "Wavy, or Sawtooth outer borders",
+        )
+        self.action_export_shaped_border_pdf.triggered.connect(
+            self._on_export_shaped_border_templates_pdf
+        )
 
         self.action_export_pattern_pdf = QAction(
             "Export Pattern &Summary && Cutting Guide PDF...", self
@@ -1374,6 +1404,8 @@ class MainWindow(QMainWindow):
         export_menu.addAction(self.action_export_pdf)
         export_menu.addAction(self.action_export_fpp_pdf)
         export_menu.addAction(self.action_export_applique_pdf)
+        export_menu.addAction(self.action_export_specialty_pdf)
+        export_menu.addAction(self.action_export_shaped_border_pdf)
         export_menu.addAction(self.action_export_pattern_pdf)
         export_menu.addSeparator()
         export_menu.addAction(self.action_export_portable)
@@ -1439,6 +1471,8 @@ class MainWindow(QMainWindow):
         print_patterns_menu.addAction(self.action_export_pdf)
         print_patterns_menu.addAction(self.action_export_fpp_pdf)
         print_patterns_menu.addAction(self.action_export_applique_pdf)
+        print_patterns_menu.addAction(self.action_export_specialty_pdf)
+        print_patterns_menu.addAction(self.action_export_shaped_border_pdf)
 
         library_menu = self.menuBar().addMenu("Li&brary")
         all_menus.append(library_menu)
@@ -2582,6 +2616,9 @@ class MainWindow(QMainWindow):
         pieced_block: Block | None = None,
         pieced_unit_length_in: float = 4.0,
         auto_expand_canvas: bool = False,
+        edge_shape: BorderEdgeShape = "straight",
+        edge_repeat_in: float = 6.0,
+        edge_depth_in: float = 1.5,
     ) -> BorderLayer:
         """Stack a new solid or pieced BorderLayer (fits inside quilt max dimensions by default)."""
         layer_id, _ = self._next_layer_id_and_name()
@@ -2621,6 +2658,9 @@ class MainWindow(QMainWindow):
             pieced_slot_fabrics=pieced_slot_fabrics if fill_mode == "pieced" else None,
             auto_expand_canvas=auto_expand_canvas,
             fit_to_canvas=True,
+            edge_shape=edge_shape,
+            edge_repeat_in=edge_repeat_in,
+            edge_depth_in=edge_depth_in,
         )
         self.canvas.set_active_layer(border_layer.id)
         self._mark_modified_and_redraw()
@@ -2659,6 +2699,9 @@ class MainWindow(QMainWindow):
                 pieced_block=cfg["pieced_block"],  # type: ignore[arg-type]
                 pieced_unit_length_in=float(cfg["pieced_unit_length_in"]),  # type: ignore[arg-type]
                 auto_expand_canvas=bool(cfg["auto_expand_canvas"]),
+                edge_shape=cfg.get("edge_shape", "straight"),  # type: ignore[arg-type]
+                edge_repeat_in=float(cfg.get("edge_repeat_in", 6.0)),  # type: ignore[arg-type]
+                edge_depth_in=float(cfg.get("edge_depth_in", 1.5)),  # type: ignore[arg-type]
             )
 
     def add_freeform_layer(self, name: str | None = None) -> FreeformLayer:
@@ -3638,6 +3681,86 @@ class MainWindow(QMainWindow):
             4000,
         )
 
+    def _on_export_specialty_templates_pdf(self) -> None:
+        from gracie_blue.geometry import TEMPLATE_GRID_TYPES
+
+        has_template_grid = any(
+            layer.visible
+            and isinstance(layer, GridLayer)
+            and layer.grid_spec.grid_type in TEMPLATE_GRID_TYPES
+            for layer in self._document.layers
+        )
+        if not has_template_grid:
+            QMessageBox.information(
+                self,
+                "No Curved or Shaped Grid Layers",
+                "Add or show a Clamshell, Apple Core, Tumbler, Hexagon, Triangle, Diamond, or "
+                "Double Wedding Ring grid layer before exporting 1:1 cutting templates.",
+            )
+            return
+        default_name = f"{self._document.name}_cutting_templates.pdf"
+        selected, _ = QFileDialog.getSaveFileName(
+            self,
+            "Export 1:1 Curved & Shaped Grid Templates (PDF)",
+            default_name,
+            "PDF Documents (*.pdf);;All Files (*)",
+        )
+        if not selected:
+            return
+        target = Path(selected)
+        if target.suffix.lower() != ".pdf":
+            target = target.with_suffix(".pdf")
+        try:
+            pages = export_specialty_templates_pdf(self._document, target)
+        except Exception as exc:
+            QMessageBox.critical(
+                self,
+                "Export Failed",
+                f"Could not export cutting templates PDF:\n{exc}",
+            )
+            return
+        self.statusBar().showMessage(
+            f"Exported 1:1 curved & shaped grid templates ({pages} page(s)) to {target.name}",
+            4000,
+        )
+
+    def _on_export_shaped_border_templates_pdf(self) -> None:
+        from gracie_blue.geometry import outermost_shaped_border_layer
+
+        if outermost_shaped_border_layer(self._document) is None:
+            QMessageBox.information(
+                self,
+                "No Shaped Outer Border",
+                "Set the outermost Border layer's Outer Edge to Scalloped, Rounded Corners, "
+                "Wavy / Swag, or Sawtooth / Prairie-Point before exporting 1:1 border templates.",
+            )
+            return
+        default_name = f"{self._document.name}_border_templates.pdf"
+        selected, _ = QFileDialog.getSaveFileName(
+            self,
+            "Export 1:1 Shaped Border Marking Templates (PDF)",
+            default_name,
+            "PDF Documents (*.pdf);;All Files (*)",
+        )
+        if not selected:
+            return
+        target = Path(selected)
+        if target.suffix.lower() != ".pdf":
+            target = target.with_suffix(".pdf")
+        try:
+            pages = export_shaped_border_templates_pdf(self._document, target)
+        except Exception as exc:
+            QMessageBox.critical(
+                self,
+                "Export Failed",
+                f"Could not export shaped border templates PDF:\n{exc}",
+            )
+            return
+        self.statusBar().showMessage(
+            f"Exported 1:1 shaped border marking templates ({pages} page(s)) to {target.name}",
+            4000,
+        )
+
     def update_reference_layer(
         self,
         layer_id: str,
@@ -3848,6 +3971,110 @@ class MainWindow(QMainWindow):
             )
         self._mark_modified_and_redraw()
 
+    def fit_grid_units_to_inner_body(self, layer_id: str) -> bool:
+        """Adjust cols/rows or piece size so whole units fit cleanly inside the inner body."""
+        try:
+            layer = self._document.get_layer(layer_id)
+        except KeyError:
+            return False
+        if not isinstance(layer, GridLayer) or layer.locked:
+            return False
+        spec = layer.grid_spec
+        if spec.grid_type == "modular":
+            return False
+
+        body = sync_document_layout(self._document)
+        body_w = (
+            body.width if spec.fit_to_canvas else (spec.clip_width_in or self._document.width_in)
+        )
+        body_h = (
+            body.height if spec.fit_to_canvas else (spec.clip_height_in or self._document.height_in)
+        )
+        gtype = spec.grid_type
+
+        if gtype == "square":
+            target = max(1.0, (spec.cell_width_in + spec.cell_height_in) * 0.5)
+            s = max(0.0, spec.sashing_width_in)
+            best_pair: tuple[int, int] | None = None
+            best_score = float("inf")
+            base_cols = max(1, min(50, int(round(body_w / target))))
+            for c in range(max(1, base_cols - 3), min(50, base_cols + 4)):
+                v_gaps = (c + 1) if spec.sashing_outer_edges else max(0, c - 1)
+                cw = (body_w - v_gaps * s) / c
+                if cw < 0.5:
+                    continue
+                ideal_r = max(1, min(50, int(round(body_h / max(0.5, cw + s)))))
+                for r in range(max(1, ideal_r - 2), min(50, ideal_r + 3)):
+                    h_gaps = (r + 1) if spec.sashing_outer_edges else max(0, r - 1)
+                    ch = (body_h - h_gaps * s) / r
+                    if ch < 0.5:
+                        continue
+                    aspect_err = abs(cw - ch) / max(cw, ch)
+                    size_drift = abs(cw - target) / target
+                    score = aspect_err * 4.0 + size_drift * 0.35
+                    if score < best_score:
+                        best_score = score
+                        best_pair = (c, r)
+            if best_pair is None:
+                return False
+            spec.cols, spec.rows = best_pair
+            if spec.fit_to_canvas:
+                sync_document_layout(self._document)
+            else:
+                v_gaps = (spec.cols + 1) if spec.sashing_outer_edges else max(0, spec.cols - 1)
+                h_gaps = (spec.rows + 1) if spec.sashing_outer_edges else max(0, spec.rows - 1)
+                spec.cell_width_in = max(0.5, round((body_w - v_gaps * s) / spec.cols, 2))
+                spec.cell_height_in = max(0.5, round((body_h - h_gaps * s) / spec.rows, 2))
+            self._mark_modified_and_redraw("Fit Whole Square Units Inside Borders")
+            self._refresh_properties_panel()
+            self.statusBar().showMessage(
+                f'Fitted {spec.cols} × {spec.rows} square-proportioned blocks '
+                f'({spec.cell_width_in:.2f}" × {spec.cell_height_in:.2f}") inside quilt body',
+                5000,
+            )
+            return True
+
+        # Tessellation grids: snap cell_width_in so an exact integer count spans the primary axis
+        primary_span = body_w
+        if (gtype == "hex" and spec.orientation == "flat") or (
+            gtype == "triangle" and spec.orientation == "vertical"
+        ):
+            primary_span = body_h
+        count = max(1, int(round(primary_span / max(0.5, spec.cell_width_in))))
+        new_w = max(0.5, min(48.0, round(primary_span / count, 2)))
+        old_w = spec.cell_width_in
+        spec.cell_width_in = new_w
+        if gtype == "triangle":
+            expected_old_h = old_w * math.sqrt(3.0) / 2.0
+            if abs(spec.cell_height_in - expected_old_h) <= 0.15:
+                spec.cell_height_in = max(0.5, min(48.0, round(new_w * math.sqrt(3.0) / 2.0, 2)))
+            else:
+                sec_span = body_w if spec.orientation == "vertical" else body_h
+                sec_count = max(1, int(round(sec_span / max(0.5, spec.cell_height_in))))
+                spec.cell_height_in = max(0.5, min(48.0, round(sec_span / sec_count, 2)))
+        elif gtype == "diamond":
+            expected_old_h = old_w * math.sqrt(3.0)
+            if abs(spec.cell_height_in - expected_old_h) <= 0.15:
+                spec.cell_height_in = max(0.5, min(48.0, round(new_w * math.sqrt(3.0), 2)))
+            else:
+                sec_count = max(1, int(round(body_h / max(0.5, spec.cell_height_in))))
+                spec.cell_height_in = max(0.5, min(48.0, round(body_h / sec_count, 2)))
+        elif gtype == "tumbler":
+            sec_count = max(1, int(round(body_h / max(0.5, spec.cell_height_in))))
+            spec.cell_height_in = max(0.5, min(48.0, round(body_h / sec_count, 2)))
+        else:
+            spec.cell_height_in = new_w
+
+        if spec.fit_to_canvas:
+            sync_document_layout(self._document)
+        self._mark_modified_and_redraw("Fit Whole Units Inside Borders")
+        self._refresh_properties_panel()
+        self.statusBar().showMessage(
+            f'Fitted {count} whole units across inner body (piece width {new_w:.2f}")',
+            5000,
+        )
+        return True
+
     def fit_quilt_bounds_to_layers(self) -> None:
         """Shift all layers to origin (0, 0) and resize quilt canvas to fit all layers."""
         bounds = document_content_bounds_in(self._document)
@@ -3939,6 +4166,7 @@ class MainWindow(QMainWindow):
         poly_match = self._active_block_matches_polygon_grid(layer)
         fabric_only = is_fabric_only_grid(grid_type) and poly_match is None
         is_wedding_ring = grid_type == "wedding_ring"
+        is_alt_specialty = grid_type in ("clamshell", "apple_core", "tumbler")
 
         if fabric_only:
             block = self._solid_square_block()
@@ -3959,11 +4187,23 @@ class MainWindow(QMainWindow):
         wr_bg_key: str | None = None
         wr_corner_key: str | None = None
         wr_arc_keys: list[str] = []
+        alt_fab_keys: list[str] = []
         primary_fab_key: str | None = None
         if fabric_only:
             prim = self.palette.selected_fabric()
             if prim is not None:
                 primary_fab_key = self._ensure_document_fabric_key(prim)
+        if is_alt_specialty:
+            prim = self.palette.selected_fabric()
+            sec = self.palette.secondary_fabric()
+            all_fabs = self.palette.all_fabrics()
+            chosen: list[Fabric] = []
+            for f in (prim, sec, *all_fabs[:4]):
+                if f is not None and all(c.name != f.name for c in chosen):
+                    chosen.append(f)
+                if len(chosen) >= (3 if grid_type == "clamshell" else 2):
+                    break
+            alt_fab_keys = [self._ensure_document_fabric_key(f) for f in chosen]
         if is_wedding_ring:
             prim = self.palette.selected_fabric()
             sec = self.palette.secondary_fabric() or prim
@@ -3990,6 +4230,22 @@ class MainWindow(QMainWindow):
                     else:
                         wedge_idx = int(cell_key.rsplit(":", 1)[-1]) if ":" in cell_key else 0
                         slots = {1: wr_arc_keys[wedge_idx % len(wr_arc_keys)]}
+                elif is_alt_specialty and alt_fab_keys:
+                    parts = cell_key.split(",")
+                    col_i = (
+                        int(parts[0])
+                        if len(parts) == 2 and parts[0].lstrip("-").isdigit()
+                        else 0
+                    )
+                    row_i = (
+                        int(parts[1])
+                        if len(parts) == 2 and parts[1].lstrip("-").isdigit()
+                        else 0
+                    )
+                    if grid_type == "clamshell":
+                        slots = {1: alt_fab_keys[row_i % len(alt_fab_keys)]}
+                    else:
+                        slots = {1: alt_fab_keys[(col_i + row_i) % len(alt_fab_keys)]}
                 elif fabric_only and primary_fab_key is not None:
                     slots = {1: primary_fab_key}
                 else:
@@ -4094,7 +4350,7 @@ class MainWindow(QMainWindow):
                 self._place_or_rotate_cell(cell_key, ccw=shift_held)
                 return
 
-        if tool == CanvasTool.RECOLOR and fabric_only and button == Qt.MouseButton.LeftButton:
+        if self._is_recolor_click(tool, button) and fabric_only:
             if cell_key not in layer.cells:
                 self._paint_fabric_cell(layer, cell_key, record_history=True)
             return
@@ -4324,19 +4580,31 @@ class MainWindow(QMainWindow):
             cell.flip_h = not cell.flip_h
         self._mark_modified_and_redraw("Flip Block")
 
+    @staticmethod
+    def _is_recolor_click(tool: CanvasTool, button: Qt.MouseButton) -> bool:
+        return (tool == CanvasTool.RECOLOR and button == Qt.MouseButton.LeftButton) or (
+            tool == CanvasTool.EYEDROPPER and button == Qt.MouseButton.RightButton
+        )
+
     def _on_patch_clicked(
         self,
         layer_id: str,
         cell_key: str,
         patch_index: int,
         button: Qt.MouseButton,
-        _modifiers: Qt.KeyboardModifiers,
+        modifiers: Qt.KeyboardModifiers,
     ) -> None:
         tool = self.canvas.active_tool
+        shift_held = bool(modifiers & Qt.KeyboardModifier.ShiftModifier)
         if (
             (
-                tool in (CanvasTool.RECOLOR, CanvasTool.SELECT_CELLS)
+                tool == CanvasTool.SELECT_CELLS
                 and button == Qt.MouseButton.RightButton
+            )
+            or (
+                tool == CanvasTool.RECOLOR
+                and button == Qt.MouseButton.RightButton
+                and shift_held
             )
             or (
                 tool == CanvasTool.RECOLOR
@@ -4347,9 +4615,7 @@ class MainWindow(QMainWindow):
             self.open_fussy_cut_for_grid_patch(layer_id, cell_key, patch_index)
             return
 
-        if tool != CanvasTool.RECOLOR:
-            return
-        if button != Qt.MouseButton.LeftButton:
+        if not self._is_recolor_click(tool, button):
             return
 
         fabric = self.palette.selected_fabric()
@@ -4375,9 +4641,7 @@ class MainWindow(QMainWindow):
         button: Qt.MouseButton,
         _modifiers: Qt.KeyboardModifiers,
     ) -> None:
-        if self.canvas.active_tool != CanvasTool.RECOLOR:
-            return
-        if button != Qt.MouseButton.LeftButton:
+        if not self._is_recolor_click(self.canvas.active_tool, button):
             return
         fabric = self.palette.selected_fabric()
         if fabric is None:
@@ -4400,9 +4664,7 @@ class MainWindow(QMainWindow):
         button: Qt.MouseButton,
         _modifiers: Qt.KeyboardModifiers,
     ) -> None:
-        if self.canvas.active_tool != CanvasTool.RECOLOR:
-            return
-        if button != Qt.MouseButton.LeftButton:
+        if not self._is_recolor_click(self.canvas.active_tool, button):
             return
 
         fabric = self.palette.selected_fabric()
@@ -4582,8 +4844,13 @@ class MainWindow(QMainWindow):
 
         if (
             (
-                tool in (CanvasTool.RECOLOR, CanvasTool.SELECT_CELLS)
+                tool == CanvasTool.SELECT_CELLS
                 and button == Qt.MouseButton.RightButton
+            )
+            or (
+                tool == CanvasTool.RECOLOR
+                and button == Qt.MouseButton.RightButton
+                and shift_held
             )
             or (
                 tool == CanvasTool.RECOLOR
@@ -4597,7 +4864,7 @@ class MainWindow(QMainWindow):
                 self.open_fussy_cut_for_floating_patch(layer_id, item_id, patch_index)
             return
 
-        if tool == CanvasTool.RECOLOR and button == Qt.MouseButton.LeftButton:
+        if self._is_recolor_click(tool, button):
             fabric = self.palette.selected_fabric()
             if fabric is None:
                 return
@@ -6574,13 +6841,19 @@ class MainWindow(QMainWindow):
         section_id: str,
         piece_number: int,
         button: Qt.MouseButton,
-        _modifiers: Qt.KeyboardModifiers,
+        modifiers: Qt.KeyboardModifiers,
     ) -> None:
         tool = self.canvas.active_tool
+        shift_held = bool(modifiers & Qt.KeyboardModifier.ShiftModifier)
         if (
             (
-                tool in (CanvasTool.RECOLOR, CanvasTool.SELECT_CELLS)
+                tool == CanvasTool.SELECT_CELLS
                 and button == Qt.MouseButton.RightButton
+            )
+            or (
+                tool == CanvasTool.RECOLOR
+                and button == Qt.MouseButton.RightButton
+                and shift_held
             )
             or (
                 tool == CanvasTool.RECOLOR
@@ -6591,9 +6864,7 @@ class MainWindow(QMainWindow):
             self.open_fussy_cut_for_fpp_piece(layer_id, section_id, piece_number)
             return
 
-        if tool != CanvasTool.RECOLOR:
-            return
-        if button != Qt.MouseButton.LeftButton:
+        if not self._is_recolor_click(tool, button):
             return
         selected_fabric = self.palette.selected_fabric()
         if selected_fabric is None:

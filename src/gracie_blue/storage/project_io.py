@@ -221,6 +221,8 @@ def _serialize_layer(layer: Layer) -> dict[str, Any]:
             grid_dict["snap_increment_in"] = spec.snap_increment_in
         if spec.grid_line_color is not None:
             grid_dict["grid_line_color"] = spec.grid_line_color
+        if spec.orientation != "default":
+            grid_dict["orientation"] = spec.orientation
         base["grid_spec"] = grid_dict
         base["cells"] = {
             cell_key: _serialize_cell(cell) for cell_key, cell in layer.cells.items()
@@ -288,6 +290,10 @@ def _serialize_layer(layer: Layer) -> dict[str, Any]:
             border_dict["cornerstone_block_key"] = bspec.cornerstone_block_key
         if not bspec.fit_to_canvas:
             border_dict["fit_to_canvas"] = False
+        if bspec.edge_shape != "straight":
+            border_dict["edge_shape"] = bspec.edge_shape
+            border_dict["edge_repeat_in"] = bspec.edge_repeat_in
+            border_dict["edge_depth_in"] = bspec.edge_depth_in
         base["border_spec"] = border_dict
         return base
 
@@ -418,6 +424,7 @@ def _deserialize_layer(data: dict[str, Any]) -> Layer:
             snap_blocks_together=bool(raw_spec.get("snap_blocks_together", True)),
             snap_increment_in=float(raw_spec.get("snap_increment_in", 1.0)),
             grid_line_color=raw_spec.get("grid_line_color"),
+            orientation=str(raw_spec.get("orientation", "default")),
         )
         cells = {
             str(cell_key): _deserialize_cell(raw_cell)
@@ -480,6 +487,9 @@ def _deserialize_layer(data: dict[str, Any]) -> Layer:
             },
             cornerstone_block_key=raw_spec.get("cornerstone_block_key"),
             fit_to_canvas=bool(raw_spec.get("fit_to_canvas", True)),
+            edge_shape=raw_spec.get("edge_shape", "straight"),
+            edge_repeat_in=float(raw_spec.get("edge_repeat_in", 6.0)),
+            edge_depth_in=float(raw_spec.get("edge_depth_in", 1.5)),
         )
         return BorderLayer(**common, border_spec=border_spec)
 

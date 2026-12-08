@@ -16,13 +16,20 @@ from PySide6.QtGui import (
     QPageLayout,
     QPageSize,
     QPainter,
+    QPainterPath,
     QPdfWriter,
     QPen,
     QPolygonF,
 )
 
 from gracie_blue.geometry.block_builder import polygon_interior_point
-from gracie_blue.geometry.borders import build_border_pieces
+from gracie_blue.geometry.borders import (
+    analyze_shaped_border,
+    build_border_pieces,
+    build_shaped_outer_silhouette,
+    document_outer_silhouette_in,
+    outermost_shaped_border_layer,
+)
 from gracie_blue.geometry.fpp import (
     FPPTemplateGeometry,
     build_fpp_template,
@@ -30,7 +37,10 @@ from gracie_blue.geometry.fpp import (
     world_fpp_piece_polygons,
 )
 from gracie_blue.geometry.grid import (
+    TEMPLATE_GRID_TYPES,
+    SpecialtyGridTemplate,
     build_sashing_pieces,
+    build_specialty_grid_templates,
     create_grid_geometry,
     map_patch_to_cell,
 )
@@ -315,12 +325,24 @@ def _paint_quilt_groups(
         doc.width_in * scale_px_per_in,
         doc.height_in * scale_px_per_in,
     )
-    painter.fillRect(quilt_rect, QColor("#FCFCFA"))
+    outer_sil = document_outer_silhouette_in(doc)
+    sil_path: QPainterPath | None = None
+    if outer_sil is not None and len(outer_sil) >= 3:
+        sil_path = QPainterPath()
+        sil_path.addPolygon(_poly_to_qpolygon(outer_sil, scale_px_per_in))
+        sil_path.closeSubpath()
+        painter.fillPath(sil_path, QColor("#FCFCFA"))
+    else:
+        painter.fillRect(quilt_rect, QColor("#FCFCFA"))
 
     seam_pen = QPen(QColor("#24272B"), seam_line_px)
     seam_pen.setJoinStyle(Qt.PenJoinStyle.MiterJoin)
 
     has_gui = QGuiApplication.instance() is not None
+
+    painter.save()
+    if sil_path is not None:
+        painter.setClipPath(sil_path)
 
     for group in groups:
         painter.save()
@@ -371,10 +393,15 @@ def _paint_quilt_groups(
 
         painter.restore()
 
+    painter.restore()
+
     border_pen = QPen(QColor("#4B5563"), max(1.0, seam_line_px * 1.2))
     painter.setBrush(Qt.BrushStyle.NoBrush)
     painter.setPen(border_pen)
-    painter.drawRect(quilt_rect)
+    if sil_path is not None:
+        painter.drawPath(sil_path)
+    else:
+        painter.drawRect(quilt_rect)
 
 
 def build_quilt_svg(
@@ -392,6 +419,7 @@ def build_quilt_svg(
         show_fpp_numbers=show_fpp_numbers,
     )
 
+    outer_sil = document_outer_silhouette_in(doc)
     lines: list[str] = [
         '<?xml version="1.0" encoding="UTF-8"?>',
         (
@@ -399,11 +427,25 @@ def build_quilt_svg(
             f'width="{w:.4f}in" height="{h:.4f}in" viewBox="0 0 {w:.4f} {h:.4f}">'
         ),
         f"  <title>{escape(doc.name)}</title>",
-        (
+    ]
+    if outer_sil is not None and len(outer_sil) >= 3:
+        sil_pts_str = " ".join(f"{x:.4f},{y:.4f}" for x, y in outer_sil)
+        lines.extend(
+            [
+                "  <defs>",
+                '    <clipPath id="quilt-outer-silhouette">',
+                f'      <polygon points="{sil_pts_str}" />',
+                "    </clipPath>",
+                "  </defs>",
+                f'  <polygon points="{sil_pts_str}" fill="#FCFCFA" stroke="none" />',
+                '  <g clip-path="url(#quilt-outer-silhouette)">',
+            ]
+        )
+    else:
+        lines.append(
             f'  <rect x="0" y="0" width="{w:.4f}" height="{h:.4f}" '
             f'fill="#FCFCFA" stroke="#5C6370" stroke-width="0.06" />'
-        ),
-    ]
+        )
 
     for group in groups:
         lines.append(
@@ -434,6 +476,14 @@ def build_quilt_svg(
                 f'stroke-width="0.025" stroke-dasharray="0.12 0.12" />'
             )
         lines.append("  </g>")
+
+    if outer_sil is not None and len(outer_sil) >= 3:
+        sil_pts_str = " ".join(f"{x:.4f},{y:.4f}" for x, y in outer_sil)
+        lines.append("  </g>")
+        lines.append(
+            f'  <polygon points="{sil_pts_str}" fill="none" '
+            f'stroke="#334155" stroke-width="0.06" stroke-linejoin="round" />'
+        )
 
     lines.append("</svg>")
     return "\n".join(lines) + "\n"
@@ -476,7 +526,8 @@ def export_quilt_png(
     px_w = max(1, round(doc.width_in * dpi))
     px_h = max(1, round(doc.height_in * dpi))
     image = QImage(px_w, px_h, QImage.Format.Format_ARGB32)
-    image.fill(QColor("#FCFCFA"))
+    has_shaped = document_outer_silhouette_in(doc) is not None
+    image.fill(Qt.GlobalColor.transparent if has_shaped else QColor("#FCFCFA"))
 
     groups = _collect_render_groups(
         doc,
@@ -889,6 +940,7 @@ def export_tiled_pdf(
         painter.end()
 
     return total_pages
+
 
 
 def _paint_cutting_diagram_block(
@@ -1367,6 +1419,7 @@ def export_pattern_summary_pdf(
         painter.end()
 
     return total_pages
+
 
 
 def build_fpp_assembly_instructions(
@@ -1907,6 +1960,7 @@ def export_fpp_pattern_pdf(
     return total_pages
 
 
+
 AppliqueTemplateMode = Literal["fusible", "needle_turn"]
 
 
@@ -2412,6 +2466,457 @@ def export_applique_templates_pdf(
                         include_color_fills=include_color_fills,
                     )
                     painter.restore()
+    finally:
+        painter.end()
+
+    return total_pages
+
+
+
+def _paint_specialty_template(
+    painter: QPainter,
+    tmpl: SpecialtyGridTemplate,
+    *,
+    seam_allowance_in: float,
+    dpi: float,
+    layer_name: str = "",
+    piece_count: int = 0,
+) -> None:
+    """Paint one 1:1 physical-scale curved/shaped cutting template with notches & grainline."""
+    painter.save()
+
+    cut_poly = QPolygonF([QPointF(x * dpi, y * dpi) for x, y in tmpl.cut_points])
+    fin_poly = QPolygonF([QPointF(x * dpi, y * dpi) for x, y in tmpl.finished_points])
+
+    # Subtle seam-allowance halo + crisp light body inside finished seam line
+    if seam_allowance_in > 1e-6:
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.setBrush(QBrush(QColor(219, 234, 254, 70)))
+        painter.drawPolygon(cut_poly)
+
+    painter.setPen(Qt.PenStyle.NoPen)
+    painter.setBrush(QBrush(QColor("#F8FAFC")))
+    painter.drawPolygon(fin_poly)
+
+    # Outer dashed cutting line (+ seam allowance)
+    if seam_allowance_in > 1e-6:
+        cut_pen = QPen(QColor("#1D4ED8"), max(1.0, dpi / 160.0), Qt.PenStyle.DashLine)
+        painter.setPen(cut_pen)
+        painter.setBrush(Qt.BrushStyle.NoBrush)
+        painter.drawPolygon(cut_poly)
+
+    # Solid inner finished seam line
+    fin_pen = QPen(QColor("#111827"), max(1.4, dpi / 115.0))
+    painter.setPen(fin_pen)
+    painter.setBrush(Qt.BrushStyle.NoBrush)
+    painter.drawPolygon(fin_poly)
+
+    # Crisp crimson registration notches across the finished seam line
+    notch_pen = QPen(QColor("#DC2626"), max(1.2, dpi / 130.0))
+    painter.setPen(notch_pen)
+    for (x0, y0), (x1, y1) in tmpl.notches:
+        painter.drawLine(QPointF(x0 * dpi, y0 * dpi), QPointF(x1 * dpi, y1 * dpi))
+
+    # Straight-of-grain double-ended arrow
+    (gx0, gy0), (gx1, gy1) = tmpl.grainline
+    grain_pen = QPen(QColor("#475569"), max(0.9, dpi / 180.0))
+    painter.setPen(grain_pen)
+    p_top = QPointF(gx0 * dpi, gy0 * dpi)
+    p_bot = QPointF(gx1 * dpi, gy1 * dpi)
+    painter.drawLine(p_top, p_bot)
+    arrow = 0.09 * dpi
+    painter.drawLine(p_top, QPointF(p_top.x() - arrow * 0.55, p_top.y() + arrow))
+    painter.drawLine(p_top, QPointF(p_top.x() + arrow * 0.55, p_top.y() + arrow))
+    painter.drawLine(p_bot, QPointF(p_bot.x() - arrow * 0.55, p_bot.y() - arrow))
+    painter.drawLine(p_bot, QPointF(p_bot.x() + arrow * 0.55, p_bot.y() - arrow))
+
+    # Label block centered near interior of finished piece
+    if QGuiApplication.instance() is not None and tmpl.finished_points:
+        ix, iy = polygon_interior_point(tmpl.finished_points)
+        font = QFont()
+        is_small = min(tmpl.finished_width_in, tmpl.finished_height_in) < 3.0
+        font.setPointSizeF(7.5 if is_small else 8.5)
+        font.setBold(True)
+        painter.setFont(font)
+        painter.setPen(QPen(QColor("#0F172A")))
+
+        count_line = f"  •  {piece_count} pcs" if piece_count > 0 else ""
+        sa_note = f'+{seam_allowance_in:g}" SA' if seam_allowance_in > 1e-6 else '0" SA'
+        lines = [
+            tmpl.label,
+            f'Fin: {tmpl.finished_width_in:g}"×{tmpl.finished_height_in:g}" ({sa_note})',
+            f"Area: {tmpl.finished_area_sq_in:.2f} sq in{count_line}",
+        ]
+        if layer_name:
+            lines.append(layer_name)
+        box_w = max(1.8, min(tmpl.cut_width_in * 0.92, 4.4)) * dpi
+        box_h = 0.95 * dpi
+        label_rect = QRectF(
+            ix * dpi - box_w * 0.5,
+            iy * dpi - box_h * 0.5,
+            box_w,
+            box_h,
+        )
+        painter.drawText(
+            label_rect,
+            Qt.AlignmentFlag.AlignCenter | Qt.TextFlag.TextWordWrap,
+            "\n".join(lines),
+        )
+    painter.restore()
+
+
+def export_specialty_templates_pdf(
+    doc: QuiltDocument,
+    path: Path | str,
+    *,
+    page_size: PdfPageSizeName = "letter",
+    margin_in: float = 0.5,
+    header_in: float = 0.65,
+    overlap_in: float = 0.5,
+    dpi: int = 300,
+) -> int:
+    """Export 1:1 cutting templates for Clamshell, Apple Core, Tumbler, and polygon grids.
+
+    Each template includes a solid finished seam line, dashed outer seam-allowance cut line,
+    crimson curved-piecing registration notches, straight-of-grain arrow, and a 1" calibration
+    verification square. Returns the total number of PDF pages written.
+    """
+    if page_size not in PAGE_DIMENSIONS_IN:
+        raise ValueError(f"Unsupported page_size: {page_size!r}.")
+
+    sa = max(0.0, float(doc.seam_allowance_in))
+    canvas_bounds = RectBounds(0.0, 0.0, doc.width_in, doc.height_in)
+    entries: list[tuple[str, SpecialtyGridTemplate, int]] = []
+    for layer in doc.layers:
+        if not layer.visible or not isinstance(layer, GridLayer):
+            continue
+        if layer.grid_spec.grid_type not in TEMPLATE_GRID_TYPES:
+            continue
+        geom = create_grid_geometry(layer.grid_spec, canvas_bounds=canvas_bounds)
+        total_cells = len(layer.cells) if layer.cells else len(geom.all_cell_keys())
+        for tmpl in build_specialty_grid_templates(layer.grid_spec, seam_allowance_in=sa):
+            entries.append((layer.name, tmpl, total_cells))
+
+    if not entries:
+        raise ValueError(
+            "No visible specialty curved or shaped grid layers "
+            "(Clamshell, Apple Core, Tumbler, Hexagon, Triangle, Diamond, or Double Wedding Ring) "
+            "found to export."
+        )
+
+    target = Path(path)
+    target.parent.mkdir(parents=True, exist_ok=True)
+
+    writer = QPdfWriter(str(target))
+    writer.setResolution(dpi)
+    q_size = QPageSize(
+        QPageSize.PageSizeId.A4 if page_size == "a4" else QPageSize.PageSizeId.Letter
+    )
+    writer.setPageLayout(
+        QPageLayout(
+            q_size,
+            QPageLayout.Orientation.Portrait,
+            QMarginsF(0, 0, 0, 0),
+            QPageLayout.Unit.Inch,
+        )
+    )
+    writer.setCreator("Gracie Blue")
+    writer.setTitle(f"{doc.name} — 1:1 Cutting Templates")
+
+    page_w_in, page_h_in = PAGE_DIMENSIONS_IN[page_size]
+    usable_w_in = max(1.0, page_w_in - 2.0 * margin_in)
+    usable_h_in = max(1.0, page_h_in - 2.0 * margin_in - header_in)
+
+    gap_in = 0.45
+    small: list[tuple[str, SpecialtyGridTemplate, int]] = []
+    large: list[tuple[str, SpecialtyGridTemplate, int]] = []
+    for item in entries:
+        _lname, tmpl, _cnt = item
+        if tmpl.cut_width_in + 0.3 <= usable_w_in and tmpl.cut_height_in + 0.3 <= usable_h_in:
+            small.append(item)
+        else:
+            large.append(item)
+
+    packed_pages: list[list[tuple[float, float, str, SpecialtyGridTemplate, int]]] = []
+    if small:
+        cur: list[tuple[float, float, str, SpecialtyGridTemplate, int]] = []
+        cx = 0.15
+        cy = 0.15
+        row_h = 0.0
+        for lname, tmpl, cnt in small:
+            bw = tmpl.cut_width_in
+            bh = tmpl.cut_height_in
+            if cx > 0.16 and cx + bw > usable_w_in - 0.1:
+                cx = 0.15
+                cy += row_h + gap_in
+                row_h = 0.0
+            if cy > 0.16 and cy + bh > usable_h_in - 0.1:
+                packed_pages.append(cur)
+                cur = []
+                cx = 0.15
+                cy = 0.15
+                row_h = 0.0
+            cur.append((cx, cy, lname, tmpl, cnt))
+            cx += bw + gap_in
+            row_h = max(row_h, bh)
+        if cur:
+            packed_pages.append(cur)
+
+    painter = QPainter(writer)
+    painter.setRenderHints(
+        QPainter.RenderHint.Antialiasing | QPainter.RenderHint.SmoothPixmapTransform
+    )
+    total_pages = 0
+    try:
+        for sheet_idx, placements in enumerate(packed_pages, start=1):
+            if total_pages > 0:
+                writer.newPage()
+            total_pages += 1
+            tile_rect = _draw_tile_chrome(
+                painter,
+                dpi=dpi,
+                margin_in=margin_in,
+                header_in=header_in,
+                tile_w_in=usable_w_in,
+                tile_h_in=usable_h_in,
+                title=f'{doc.name} — 1:1 Cutting Templates (+{sa:g}" Seam Allowance)',
+                subtitle=(
+                    f"Template Sheet {sheet_idx}/{len(packed_pages)} | "
+                    "Solid = Seam Line, Dashed = Cut Line, Red Ticks = Registration Notches | "
+                    "Print at 100%"
+                ),
+                draw_scale_check=True,
+            )
+            painter.save()
+            painter.setClipRect(tile_rect)
+            for px_in, py_in, lname, tmpl, cnt in placements:
+                painter.save()
+                painter.translate(tile_rect.left() + px_in * dpi, tile_rect.top() + py_in * dpi)
+                _paint_specialty_template(
+                    painter,
+                    tmpl,
+                    seam_allowance_in=sa,
+                    dpi=dpi,
+                    layer_name=lname,
+                    piece_count=cnt,
+                )
+                painter.restore()
+            painter.restore()
+
+        for lname, tmpl, cnt in large:
+            cols, rows, tile_w, tile_h, step_x, step_y = compute_tile_grid(
+                tmpl.cut_width_in + 0.3,
+                tmpl.cut_height_in + 0.3,
+                page_size=page_size,
+                margin_in=margin_in,
+                header_in=header_in,
+                overlap_in=overlap_in,
+            )
+            total_tiles = cols * rows
+            t_num = 0
+            for row in range(rows):
+                for col in range(cols):
+                    if total_pages > 0:
+                        writer.newPage()
+                    total_pages += 1
+                    t_num += 1
+                    tile_rect = _draw_tile_chrome(
+                        painter,
+                        dpi=dpi,
+                        margin_in=margin_in,
+                        header_in=header_in,
+                        tile_w_in=tile_w,
+                        tile_h_in=tile_h,
+                        title=f"{doc.name} — {tmpl.label}",
+                        subtitle=(
+                            f"Tile R{row + 1}C{col + 1} (Sheet {t_num}/{total_tiles}) | "
+                            "Print at 100% / Actual Size"
+                        ),
+                        draw_scale_check=(t_num == 1),
+                    )
+                    painter.save()
+                    painter.setClipRect(tile_rect)
+                    painter.translate(
+                        tile_rect.left() + (0.15 - col * step_x) * dpi,
+                        tile_rect.top() + (0.15 - row * step_y) * dpi,
+                    )
+                    _paint_specialty_template(
+                        painter,
+                        tmpl,
+                        seam_allowance_in=sa,
+                        dpi=dpi,
+                        layer_name=lname,
+                        piece_count=cnt,
+                    )
+                    painter.restore()
+    finally:
+        painter.end()
+
+    return total_pages
+
+
+def export_shaped_border_templates_pdf(
+    doc: QuiltDocument,
+    path: Path | str,
+    *,
+    page_size: PdfPageSizeName = "letter",
+    margin_in: float = 0.5,
+    header_in: float = 0.65,
+    dpi: int = 300,
+) -> int:
+    """Export 1:1 corner-turn and edge-repeat marking templates for a shaped outer border.
+
+    Prints exact 1:1 trim-marking guides showing the shaped outer edge, the inner border seam
+    alignment line, 45° corner fold guide, and a 1" calibration square.
+    """
+    if page_size not in PAGE_DIMENSIONS_IN:
+        raise ValueError(f"Unsupported page_size: {page_size!r}.")
+
+    border_layer = outermost_shaped_border_layer(doc)
+    if border_layer is None:
+        raise ValueError(
+            "No visible outer BorderLayer with a non-straight edge shape "
+            "(Scalloped, Rounded Corners, Wavy, or Sawtooth) found to export."
+        )
+
+    spec = border_layer.border_spec
+    info = analyze_shaped_border(spec)
+    sil = build_shaped_outer_silhouette(spec)
+    outer = spec.outer_bounds_in()
+    ib = spec.inner_bounds_in
+
+    target = Path(path)
+    target.parent.mkdir(parents=True, exist_ok=True)
+
+    writer = QPdfWriter(str(target))
+    writer.setResolution(dpi)
+    q_size = QPageSize(
+        QPageSize.PageSizeId.A4 if page_size == "a4" else QPageSize.PageSizeId.Letter
+    )
+    writer.setPageLayout(
+        QPageLayout(
+            q_size,
+            QPageLayout.Orientation.Portrait,
+            QMarginsF(0, 0, 0, 0),
+            QPageLayout.Unit.Inch,
+        )
+    )
+    writer.setCreator("Gracie Blue")
+    writer.setTitle(f"{doc.name} — Shaped Border Marking Templates")
+
+    page_w_in, page_h_in = PAGE_DIMENSIONS_IN[page_size]
+    usable_w_in = max(1.0, page_w_in - 2.0 * margin_in)
+    usable_h_in = max(1.0, page_h_in - 2.0 * margin_in - header_in)
+
+    sil_path = QPainterPath()
+    sil_path.addPolygon(_poly_to_qpolygon(sil, float(dpi)))
+    sil_path.closeSubpath()
+
+    painter = QPainter(writer)
+    painter.setRenderHints(
+        QPainter.RenderHint.Antialiasing | QPainter.RenderHint.SmoothPixmapTransform
+    )
+    total_pages = 0
+    try:
+        # Sheet 1: 1:1 Top-Left Corner Turn Marking Template
+        total_pages += 1
+        tile_rect = _draw_tile_chrome(
+            painter,
+            dpi=dpi,
+            margin_in=margin_in,
+            header_in=header_in,
+            tile_w_in=usable_w_in,
+            tile_h_in=usable_h_in,
+            title=f"{doc.name} — Shaped Border Corner Template ({info.edge_shape.title()})",
+            subtitle=(
+                f'Corner Turn 1:1 | Depth/Radius: {info.depth_in:g}" | '
+                f'Perimeter: {info.perimeter_in:.1f}" '
+                f"({'Bias Binding' if info.needs_bias_binding else 'Straight/Angled'}) | "
+                "Print at 100%"
+            ),
+            draw_scale_check=True,
+        )
+        painter.save()
+        painter.setClipRect(tile_rect)
+        pad_in = 0.25
+        painter.translate(
+            tile_rect.left() + (pad_in - outer.x) * dpi,
+            tile_rect.top() + (pad_in - outer.y) * dpi,
+        )
+        # Soft template fill clipped to visible corner region
+        painter.setBrush(QBrush(QColor(219, 234, 254, 70)))
+        painter.setPen(QPen(QColor("#111827"), max(1.6, dpi / 110.0)))
+        painter.drawPath(sil_path)
+
+        # Dashed outer rectangular quilt reference box (pre-trim edge)
+        ref_pen = QPen(QColor("#94A3B8"), max(0.9, dpi / 180.0), Qt.PenStyle.DotLine)
+        painter.setPen(ref_pen)
+        painter.setBrush(Qt.BrushStyle.NoBrush)
+        painter.drawRect(
+            QRectF(outer.x * dpi, outer.y * dpi, outer.width * dpi, outer.height * dpi)
+        )
+
+        # Dashed inner border seam alignment guide
+        inner_pen = QPen(QColor("#2563EB"), max(1.1, dpi / 140.0), Qt.PenStyle.DashLine)
+        painter.setPen(inner_pen)
+        painter.drawRect(QRectF(ib.x * dpi, ib.y * dpi, ib.width * dpi, ib.height * dpi))
+
+        # 45° corner fold / miter alignment line
+        miter_pen = QPen(QColor("#DC2626"), max(1.0, dpi / 150.0), Qt.PenStyle.DashDotLine)
+        painter.setPen(miter_pen)
+        miter_len = min(usable_w_in, usable_h_in) * 0.7
+        painter.drawLine(
+            QPointF(outer.x * dpi, outer.y * dpi),
+            QPointF((outer.x + miter_len) * dpi, (outer.y + miter_len) * dpi),
+        )
+        painter.restore()
+
+        # Sheet 2: Straight-Edge Repeat Marking Template (for Scalloped / Wavy / Sawtooth)
+        if info.edge_shape in ("scalloped", "wavy", "sawtooth"):
+            writer.newPage()
+            total_pages += 1
+            tile_rect2 = _draw_tile_chrome(
+                painter,
+                dpi=dpi,
+                margin_in=margin_in,
+                header_in=header_in,
+                tile_w_in=usable_w_in,
+                tile_h_in=usable_h_in,
+                title=f"{doc.name} — Shaped Border Edge Repeat ({info.edge_shape.title()})",
+                subtitle=(
+                    f'Horizontal Repeat: {info.horiz_repeat_in:.2f}" ({info.horiz_count}×) | '
+                    f'Vertical Repeat: {info.vert_repeat_in:.2f}" ({info.vert_count}×) | '
+                    "Align blue dashed line to inner border seam"
+                ),
+                draw_scale_check=False,
+            )
+            painter.save()
+            painter.setClipRect(tile_rect2)
+            # Show the top edge starting right at the first full edge repeat
+            start_x = outer.x + info.corner_inset_in
+            painter.translate(
+                tile_rect2.left() + (0.25 - start_x) * dpi,
+                tile_rect2.top() + (0.45 - outer.y) * dpi,
+            )
+            painter.setBrush(QBrush(QColor(219, 234, 254, 70)))
+            painter.setPen(QPen(QColor("#111827"), max(1.6, dpi / 110.0)))
+            painter.drawPath(sil_path)
+
+            inner_pen = QPen(QColor("#2563EB"), max(1.1, dpi / 140.0), Qt.PenStyle.DashLine)
+            painter.setPen(inner_pen)
+            painter.setBrush(Qt.BrushStyle.NoBrush)
+            painter.drawRect(QRectF(ib.x * dpi, ib.y * dpi, ib.width * dpi, ib.height * dpi))
+
+            # Crimson registration ticks at each horizontal repeat boundary
+            tick_pen = QPen(QColor("#DC2626"), max(1.2, dpi / 130.0))
+            painter.setPen(tick_pen)
+            for idx in range(info.horiz_count + 1):
+                tx = start_x + idx * info.horiz_repeat_in
+                painter.drawLine(
+                    QPointF(tx * dpi, (outer.y - 0.12) * dpi),
+                    QPointF(tx * dpi, (ib.y + 0.18) * dpi),
+                )
+            painter.restore()
     finally:
         painter.end()
 

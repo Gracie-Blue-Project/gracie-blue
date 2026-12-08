@@ -21,6 +21,8 @@ from gracie_blue.storage.export import (
     export_pattern_summary_pdf,
     export_quilt_png,
     export_quilt_svg,
+    export_shaped_border_templates_pdf,
+    export_specialty_templates_pdf,
     export_tiled_pdf,
 )
 from gracie_blue.storage.fpp_io import (
@@ -110,6 +112,8 @@ __all__ = [
     "export_pattern_summary_pdf",
     "export_quilt_png",
     "export_quilt_svg",
+    "export_shaped_border_templates_pdf",
+    "export_specialty_templates_pdf",
     "export_tiled_pdf",
     "extract_blocks_from_project",
     "import_applique_from_svg",
