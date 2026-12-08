@@ -920,7 +920,16 @@ class AssetPaletteWidget(QWidget):
                 self._block_icon_cache[cache_key] = icon
             item = QListWidgetItem(icon, block.name)
             item.setData(Qt.ItemDataRole.UserRole, block)
-            item.setToolTip(f"{block.name} ({len(block.patches)} patches)")
+            tip_parts = [f"{block.name} ({len(block.patches)} patches)"]
+            if block.suggested_size_in is not None and block.min_size_in is not None:
+                tip_parts.append(
+                    f'Suggested: {block.suggested_size_in:g}" (Min: {block.min_size_in:g}")'
+                )
+            elif block.suggested_size_in is not None:
+                tip_parts.append(f'Suggested: {block.suggested_size_in:g}"')
+            elif block.min_size_in is not None:
+                tip_parts.append(f'Min: {block.min_size_in:g}"')
+            item.setToolTip("  •  ".join(tip_parts))
             self.block_list.addItem(item)
             if preserve_block_name is not None and block.name == preserve_block_name:
                 selected_block_row = idx

@@ -1038,6 +1038,15 @@ class YardageDialog(QDialog):
             parts = "<br>".join(f"• {st.summary_line}" for st in r.setting_triangle_specs)
             on_point_line = f"<br><b>On-Point Setting &amp; Corner Triangles:</b><br>{parts}"
 
+        size_warn_line = ""
+        if r.size_warnings:
+            joined_warns = "; ".join(r.size_warnings[:3])
+            if len(r.size_warnings) > 3:
+                joined_warns += f" (+{len(r.size_warnings) - 3} more)"
+            size_warn_line = (
+                f'<br><span style="color: #B45309;"><b>Size Advisory:</b> {joined_warns}</span>'
+            )
+
         self.summary_label.setText(
             f"<b>Quilt Top Total:</b> {format_yardage_fraction(r.total_recommended_yards)} "
             f"({r.total_piece_count} pieces{unassigned_note})<br>"
@@ -1047,6 +1056,7 @@ class YardageDialog(QDialog):
             f"{format_yardage_fraction(r.binding_yards)}"
             f"{on_point_line}"
             f"{stash_line}"
+            f"{size_warn_line}"
         )
 
         # Populate WOF Cutting Diagrams tab

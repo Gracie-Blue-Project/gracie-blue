@@ -1657,6 +1657,9 @@ class MainWindow(QMainWindow):
 
     def _on_palette_block_selected(self, block: Block) -> None:
         self.tool_options.set_selected_block_name(block.name)
+        if self.tool_options.modular_grid_mode and block.suggested_size_in is not None:
+            self.tool_options.modular_width_spin.setValue(block.suggested_size_in)
+            self.tool_options.modular_height_spin.setValue(block.suggested_size_in)
         self._refresh_place_block_coloring_bar()
 
     def _on_palette_fabric_selected(self, fabric: Fabric) -> None:
@@ -3962,6 +3965,26 @@ class MainWindow(QMainWindow):
                 patch_overrides=overrides,
             )
         self._mark_modified_and_redraw(action_label)
+        self._warn_if_below_block_min_size(
+            block, layer.grid_spec.cell_width_in, layer.grid_spec.cell_height_in
+        )
+
+    def _warn_if_below_block_min_size(
+        self,
+        block: Block,
+        width_in: float,
+        height_in: float,
+    ) -> None:
+        if block.min_size_in is None:
+            return
+        min_dim = min(width_in, height_in)
+        if min_dim + 1e-4 < block.min_size_in:
+            smallest = block.smallest_piece_at_size_in(min_dim)
+            self.statusBar().showMessage(
+                f'Note: {block.name} at {width_in:.1f}" × {height_in:.1f}" is below its '
+                f'{block.min_size_in:g}" recommended min (smallest piece ≈ {smallest:.2f}")',
+                5000,
+            )
 
     def _rotate_cell(self, cell_key: str, *, ccw: bool = False) -> None:
         layer = self.canvas.active_grid_layer()
@@ -4194,6 +4217,7 @@ class MainWindow(QMainWindow):
         )
         layer.modular_blocks.append(fb)
         self._mark_modified_and_redraw(f"Place {block.name}")
+        self._warn_if_below_block_min_size(block, bw, bh)
         return fb
 
     def _on_canvas_point_clicked(

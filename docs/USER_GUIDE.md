@@ -204,6 +204,10 @@ Open the Block Designer via **Library → Design New Block… (`Ctrl+B`)**, or c
   symmetry in the top bar to mirror seams, curves, stamps, and slot painting automatically.
 - Watch secondary quilt patterns emerge live in the right inspector's **Live Quilt Repeat
   Preview** (`2×2` or `3×3`, with optional **Alt. Rotate**).
+- Set optional **Suggested Size** and **Min Size** (or click **Auto**) inside **Block Details** to
+  record ruler-friendly finished sizes and preview the smallest finished patch dimension live.
+  Modular grids automatically default to a block's suggested size, and placing a block smaller than
+  its minimum shows a gentle non-blocking advisory in the status bar and Yardage Estimator.
 - Expand **Start From Existing Block** to modify any built-in block as a starting point, or
   expand **Import & Tracing** to import an **SVG** vector block or load a translucent tracing
   image.

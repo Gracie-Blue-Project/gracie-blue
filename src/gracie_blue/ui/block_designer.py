@@ -23,6 +23,7 @@ from PySide6.QtWidgets import (
     QComboBox,
     QDialog,
     QDialogButtonBox,
+    QDoubleSpinBox,
     QFileDialog,
     QFormLayout,
     QFrame,
@@ -1210,12 +1211,66 @@ class BlockDesignerDialog(QDialog):
         self.name_edit.setPlaceholderText("e.g. Curved Star")
         meta_form = QFormLayout()
         meta_form.setContentsMargins(0, 0, 0, 0)
+        meta_form.setSpacing(5)
         meta_form.addRow("Name:", self.name_edit)
+
+        self.suggested_size_spin = QDoubleSpinBox()
+        self.suggested_size_spin.setRange(0.0, 48.0)
+        self.suggested_size_spin.setDecimals(2)
+        self.suggested_size_spin.setSingleStep(1.0)
+        self.suggested_size_spin.setSuffix(" in")
+        self.suggested_size_spin.setSpecialValueText("None")
+        self.suggested_size_spin.setToolTip(
+            "Optional recommended finished block size (e.g. 12 in for a 4×4 star). "
+            "Used as the default size on Modular grids and shown in library tooltips."
+        )
+        if initial_block is not None and initial_block.suggested_size_in is not None:
+            self.suggested_size_spin.setValue(initial_block.suggested_size_in)
+        self.suggested_size_spin.valueChanged.connect(self._on_size_guide_changed)
+
+        self.min_size_spin = QDoubleSpinBox()
+        self.min_size_spin.setRange(0.0, 48.0)
+        self.min_size_spin.setDecimals(2)
+        self.min_size_spin.setSingleStep(0.5)
+        self.min_size_spin.setSuffix(" in")
+        self.min_size_spin.setSpecialValueText("None")
+        self.min_size_spin.setToolTip(
+            "Optional advisory minimum sewable size — warns gently (never blocks) "
+            "when placed smaller than this size."
+        )
+        if initial_block is not None and initial_block.min_size_in is not None:
+            self.min_size_spin.setValue(initial_block.min_size_in)
+        self.min_size_spin.valueChanged.connect(self._on_size_guide_changed)
+
+        self.btn_auto_sizes = QPushButton("Auto")
+        self.btn_auto_sizes.setFixedWidth(48)
+        self.btn_auto_sizes.setToolTip(
+            "Auto-calculate ruler-friendly Suggested & Minimum sizes from this block's "
+            "grid and smallest patch"
+        )
+        self.btn_auto_sizes.clicked.connect(self._on_auto_fill_sizes)
+
+        min_row = QWidget()
+        min_lay = QHBoxLayout(min_row)
+        min_lay.setContentsMargins(0, 0, 0, 0)
+        min_lay.setSpacing(4)
+        min_lay.addWidget(self.min_size_spin, 1)
+        min_lay.addWidget(self.btn_auto_sizes)
+
+        meta_form.addRow("Suggested Size:", self.suggested_size_spin)
+        meta_form.addRow("Min Size:", min_row)
         details_layout.addLayout(meta_form)
 
         self.stats_label = QLabel()
         self.stats_label.setStyleSheet(f"color: {palette.text_secondary};")
         details_layout.addWidget(self.stats_label)
+
+        self.sewability_label = QLabel()
+        self.sewability_label.setWordWrap(True)
+        self.sewability_label.setStyleSheet(
+            f"color: {palette.text_secondary}; font-size: 11px;"
+        )
+        details_layout.addWidget(self.sewability_label)
         right_col.addWidget(self.details_section)
 
         # 2. Live Quilt Repeat Preview
@@ -1645,6 +1700,8 @@ class BlockDesignerDialog(QDialog):
         # Never accidentally overwrite a built-in block when starting from a template
         if self._edit_source_id is None and not self.name_edit.text().strip():
             self.name_edit.setText(f"{block.name} Variant")
+        self.suggested_size_spin.setValue(block.suggested_size_in or 0.0)
+        self.min_size_spin.setValue(block.min_size_in or 0.0)
         idx = self.grid_combo.findData(self.state.grid_cols)
         if idx >= 0:
             self.grid_combo.blockSignals(True)
@@ -1791,6 +1848,65 @@ class BlockDesignerDialog(QDialog):
         if selected:
             self.load_svg_file(selected)
 
+    def _preview_block_for_sizing(self) -> Block:
+        return self.state.to_block(name=self.name_edit.text().strip() or "Preview")
+
+    def _on_auto_fill_sizes(self) -> None:
+        blk = self._preview_block_for_sizing()
+        min_in, sugg_in = blk.recommended_sizes_in()
+        self.suggested_size_spin.blockSignals(True)
+        self.min_size_spin.blockSignals(True)
+        try:
+            self.suggested_size_spin.setValue(sugg_in)
+            self.min_size_spin.setValue(min_in)
+        finally:
+            self.suggested_size_spin.blockSignals(False)
+            self.min_size_spin.blockSignals(False)
+        self._update_sewability_readout()
+
+    def _on_size_guide_changed(self) -> None:
+        sugg = self.suggested_size_spin.value()
+        min_s = self.min_size_spin.value()
+        if sugg > 0.0 and min_s > sugg:
+            self.min_size_spin.blockSignals(True)
+            try:
+                self.min_size_spin.setValue(sugg)
+            finally:
+                self.min_size_spin.blockSignals(False)
+        self._update_sewability_readout()
+
+    def _update_sewability_readout(self) -> None:
+        palette = get_studio_palette("dark" if self._dark_mode else "light")
+        blk = self._preview_block_for_sizing()
+        auto_min, auto_sugg = blk.recommended_sizes_in()
+        sugg = self.suggested_size_spin.value()
+        min_s = self.min_size_spin.value()
+        ref_size = sugg if sugg > 0.0 else auto_sugg
+        smallest_in = blk.smallest_piece_at_size_in(ref_size)
+        is_tight = smallest_in < 0.75
+        if is_tight:
+            color = "#F59E0B" if self._dark_mode else "#B45309"
+            note = "very small — consider a larger block size"
+        else:
+            color = palette.text_secondary
+            note = "comfortable to piece"
+        prefix = (
+            f'At {ref_size:.1f}"'
+            if sugg > 0.0
+            else f'Auto guide ~{auto_sugg:.0f}" (min {auto_min:g}")'
+        )
+        if min_s > 0.0 and sugg > 0.0:
+            min_piece = blk.smallest_piece_at_size_in(min_s)
+            self.sewability_label.setText(
+                f'{prefix}: smallest piece ≈ {smallest_in:.2f}" ({note}); '
+                f'at min {min_s:g}": {min_piece:.2f}"'
+            )
+        else:
+            self.sewability_label.setText(
+                f'{prefix}: smallest piece ≈ {smallest_in:.2f}" ({note})'
+            )
+        self.sewability_label.setStyleSheet(f"color: {color}; font-size: 11px;")
+
     def _sync_ui(self) -> None:
         self.btn_undo.setEnabled(self.state.can_undo)
         self.btn_redo.setEnabled(self.state.can_redo)
@@ -1798,6 +1914,7 @@ class BlockDesignerDialog(QDialog):
         self.stats_label.setText(
             f"Patches: {len(self.state.patches)}  •  Color Slots: {len(slots)}"
         )
+        self._update_sewability_readout()
         if self._save_btn is not None:
             self._save_btn.setEnabled(
                 bool(self.name_edit.text().strip()) and bool(self.state.patches)
@@ -1805,7 +1922,18 @@ class BlockDesignerDialog(QDialog):
         self.repeat_preview.update()
 
     def build_block(self) -> Block:
-        return self.state.to_block(
+        blk = self.state.to_block(
             name=self.name_edit.text().strip(),
             source_library_id=self._edit_source_id,
         )
+        sugg = self.suggested_size_spin.value()
+        min_s = self.min_size_spin.value()
+        blk.suggested_size_in = sugg if sugg > 0.0 else None
+        blk.min_size_in = min_s if min_s > 0.0 else None
+        if (
+            blk.suggested_size_in is not None
+            and blk.min_size_in is not None
+            and blk.min_size_in > blk.suggested_size_in
+        ):
+            blk.min_size_in = blk.suggested_size_in
+        return blk

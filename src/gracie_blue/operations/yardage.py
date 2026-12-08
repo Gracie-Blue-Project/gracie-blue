@@ -232,6 +232,7 @@ class QuiltYardageReport:
     binding_strip_width_in: float
     binding_yards: float
     setting_triangle_specs: list[OnPointSettingTriangleSpec] = field(default_factory=list)
+    size_warnings: list[str] = field(default_factory=list)
 
     def entry_by_fabric_id(self, fabric_id: str) -> FabricYardageEntry:
         for entry in self.entries:
@@ -284,6 +285,11 @@ class QuiltYardageReport:
             lines.append("On-Point Setting & Corner Triangles (Straight-of-Grain Oversized):")
             for st in self.setting_triangle_specs:
                 lines.append(f"  • {st.summary_line}")
+        if self.size_warnings:
+            lines.append("-" * 72)
+            lines.append("Block Size Advisories:")
+            for warn in self.size_warnings:
+                lines.append(f"  • {warn}")
         return "\n".join(lines)
 
 
@@ -496,6 +502,26 @@ def estimate_yardage(
     # Pre-measured (fabric_id | None, area, short_fin, long_fin, source_label) for cached blocks
     premeasured: list[tuple[str | None, float, float, float, str]] = []
     setting_triangle_specs: list[OnPointSettingTriangleSpec] = []
+    size_warnings: list[str] = []
+    seen_size_warnings: set[tuple[str, float, float]] = set()
+
+    def _record_block_size_warning(block_obj: object, w_in: float, h_in: float) -> None:
+        min_s = getattr(block_obj, "min_size_in", None)
+        if min_s is None:
+            return
+        min_dim = min(w_in, h_in)
+        if min_dim + 1e-4 >= min_s:
+            return
+        name = str(getattr(block_obj, "name", "Block"))
+        sig = (name, round(w_in, 2), round(h_in, 2))
+        if sig in seen_size_warnings:
+            return
+        seen_size_warnings.add(sig)
+        smallest = block_obj.smallest_piece_at_size_in(min_dim)  # type: ignore[attr-defined]
+        size_warnings.append(
+            f'{name} placed at {w_in:.1f}" × {h_in:.1f}" '
+            f'(below {min_s:g}" recommended min; smallest piece ≈ {smallest:.2f}")'
+        )
 
     # Cache (area, short_fin, long_fin) per (block_key, patch_index, cw, ch, quarter_turn)
     square_patch_metrics: dict[
@@ -528,6 +554,7 @@ def estimate_yardage(
                 if placement is None or placement.block_key not in doc.blocks:
                     continue
                 block = doc.blocks[placement.block_key]
+                _record_block_size_warning(block, cw_in, ch_in)
                 if is_fast_square:
                     is_quarter = (placement.rotation_deg % 180) == 90
                     m_key = (placement.block_key, cw_in, ch_in, is_quarter)
@@ -577,6 +604,9 @@ def estimate_yardage(
                 block = doc.blocks.get(fb.block_key)
                 if block is None:
                     continue
+                _record_block_size_warning(
+                    block, fb.width_in * fb.scale, fb.height_in * fb.scale
+                )
                 cell_poly = fb.cell_polygon()
                 for patch in block.patches:
                     pts = map_patch_to_cell(
@@ -604,6 +634,9 @@ def estimate_yardage(
                 block = doc.blocks.get(fb.block_key)
                 if block is None:
                     continue
+                _record_block_size_warning(
+                    block, fb.width_in * fb.scale, fb.height_in * fb.scale
+                )
                 cell_poly = fb.cell_polygon()
                 for patch in block.patches:
                     pts = map_patch_to_cell(
@@ -739,4 +772,5 @@ def estimate_yardage(
         binding_strip_width_in=DEFAULT_BINDING_STRIP_WIDTH_IN,
         binding_yards=binding_yards,
         setting_triangle_specs=setting_triangle_specs,
+        size_warnings=size_warnings,
     )

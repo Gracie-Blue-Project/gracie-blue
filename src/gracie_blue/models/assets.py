@@ -123,6 +123,8 @@ class Block:
     is_builtin: bool = False
     source_library_id: int | None = None
     created_at: str | None = None
+    suggested_size_in: float | None = None
+    min_size_in: float | None = None
 
     def __post_init__(self) -> None:
         if not self.name or not self.name.strip():
@@ -132,9 +134,59 @@ class Block:
         indices = [p.patch_index for p in self.patches]
         if len(indices) != len(set(indices)):
             raise ValueError("Block patches must have unique patch_index values.")
+        if self.suggested_size_in is not None:
+            self.suggested_size_in = float(self.suggested_size_in)
+            if self.suggested_size_in <= 0:
+                raise ValueError("suggested_size_in must be positive.")
+        if self.min_size_in is not None:
+            self.min_size_in = float(self.min_size_in)
+            if self.min_size_in <= 0:
+                raise ValueError("min_size_in must be positive.")
 
     def color_slots(self) -> list[int]:
         return sorted({patch.color_slot for patch in self.patches})
+
+    def smallest_patch_span_norm(self) -> float:
+        """Return the smallest normalized patch bounding dimension in [0, 1] space."""
+        smallest = 1.0
+        found = False
+        for patch in self.patches:
+            if not patch.points:
+                continue
+            xs = [pt[0] for pt in patch.points]
+            ys = [pt[1] for pt in patch.points]
+            span = min(max(xs) - min(xs), max(ys) - min(ys))
+            if span > 1e-5:
+                smallest = min(smallest, span)
+                found = True
+        if not found:
+            return 1.0 / max(1, self.grid_cols, self.grid_rows)
+        return smallest
+
+    def smallest_piece_at_size_in(self, finished_size_in: float) -> float:
+        """Return the smallest finished patch dimension in inches at ``finished_size_in``."""
+        return max(0.0, float(finished_size_in)) * self.smallest_patch_span_norm()
+
+    def recommended_sizes_in(self) -> tuple[float, float]:
+        """Compute ruler-friendly ``(min_size_in, suggested_size_in)`` from patch geometry."""
+        span = max(0.05, self.smallest_patch_span_norm())
+        grid_n = max(1, self.grid_cols, self.grid_rows)
+        # Keep smallest finished piece >= 0.75" for practical 1/4" seam allowance piecing
+        raw_min = max(2.0, 0.75 / span)
+        min_in = min(24.0, round(raw_min * 2.0 + 0.4999) / 2.0)
+
+        # Target comfortable >= 1.5" smallest piece snapped to a ruler-friendly grid multiple
+        target_sugg = max(min_in, 6.0, 1.5 / span)
+        if grid_n <= 6:
+            mult = max(1, int((target_sugg + grid_n - 0.01) // grid_n))
+            sugg_in = float(mult * grid_n)
+            # Cap at clean 12" when grid_n divides 12 cleanly and raw target is close
+            if sugg_in > 12.0 and target_sugg <= 12.5 and 12 % grid_n == 0:
+                sugg_in = 12.0
+        else:
+            sugg_in = round(target_sugg)
+        sugg_in = max(min_in, min(36.0, float(sugg_in)))
+        return (min_in, sugg_in)
 
     def patch_by_index(self, patch_index: int) -> Patch:
         for patch in self.patches:

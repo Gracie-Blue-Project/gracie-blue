@@ -526,7 +526,7 @@ def import_applique_from_svg(
 
 
 def _block_to_pack_dict(block: Block) -> dict[str, Any]:
-    return {
+    out: dict[str, Any] = {
         "name": block.name,
         "geometry_family": block.geometry_family,
         "grid_cols": block.grid_cols,
@@ -541,15 +541,24 @@ def _block_to_pack_dict(block: Block) -> dict[str, Any]:
             for patch in block.patches
         ],
     }
+    if block.suggested_size_in is not None:
+        out["suggested_size_in"] = block.suggested_size_in
+    if block.min_size_in is not None:
+        out["min_size_in"] = block.min_size_in
+    return out
 
 
 def _block_from_pack_dict(data: dict[str, Any]) -> Block:
+    raw_sugg = data.get("suggested_size_in")
+    raw_min = data.get("min_size_in")
     return Block(
         name=str(data["name"]),
         geometry_family=str(data.get("geometry_family", "square")),
         grid_cols=int(data.get("grid_cols", 4)),
         grid_rows=int(data.get("grid_rows", 4)),
         is_builtin=False,
+        suggested_size_in=float(raw_sugg) if raw_sugg is not None else None,
+        min_size_in=float(raw_min) if raw_min is not None else None,
         patches=[
             Patch(
                 patch_index=int(p["patch_index"]),
@@ -634,6 +643,8 @@ def extract_blocks_from_project(path: Path | str) -> list[Block]:
                 grid_rows=block.grid_rows,
                 is_builtin=False,
                 source_library_id=None,
+                suggested_size_in=block.suggested_size_in,
+                min_size_in=block.min_size_in,
             )
         )
     return blocks

@@ -487,6 +487,29 @@ def _build_all_starter_blocks_cached() -> tuple[Block, ...]:
         )
     )
 
+    # Assign ruler-friendly suggested & minimum sewable sizes for all 16 built-in blocks
+    starter_sizes: dict[str, tuple[float, float]] = {
+        "Solid Square": (2.0, 6.0),
+        "Half-Square Triangle": (2.0, 6.0),
+        "Quarter-Square Triangle": (3.0, 6.0),
+        "Four-Patch": (3.0, 6.0),
+        "Nine-Patch": (4.5, 9.0),
+        "Rail Fence": (4.5, 9.0),
+        "Flying Geese": (3.0, 6.0),
+        "Pinwheel": (4.0, 8.0),
+        "Sawtooth Star": (6.0, 12.0),
+        "Ohio Star": (6.0, 12.0),
+        "Churn Dash": (6.0, 9.0),
+        "Shoo Fly": (4.5, 9.0),
+        "Economy Block": (6.0, 12.0),
+        "Snowball": (4.0, 8.0),
+        "Log Cabin": (5.0, 10.0),
+        "Drunkard's Path": (4.0, 6.0),
+    }
+    for blk in blocks:
+        if blk.name in starter_sizes:
+            blk.min_size_in, blk.suggested_size_in = starter_sizes[blk.name]
+
     return tuple(blocks)
 
 

@@ -40,6 +40,8 @@ CREATE TABLE IF NOT EXISTS blocks (
     grid_cols           INTEGER NOT NULL DEFAULT 3,
     grid_rows           INTEGER NOT NULL DEFAULT 3,
     is_builtin          INTEGER NOT NULL DEFAULT 0,
+    suggested_size_in   REAL,
+    min_size_in         REAL,
     created_at          TEXT NOT NULL DEFAULT (datetime('now'))
 );
 
@@ -115,6 +117,18 @@ class LibraryRepository:
             self._migrate_to_v3()
         if version < 4:
             self._migrate_to_v4()
+        self._ensure_block_size_columns()
+
+    def _ensure_block_size_columns(self) -> None:
+        """Idempotently add optional suggested/minimum size columns on blocks."""
+        existing = {
+            row["name"]
+            for row in self._conn.execute("PRAGMA table_info(blocks)").fetchall()
+        }
+        with self._conn:
+            for col in ("suggested_size_in", "min_size_in"):
+                if col not in existing:
+                    self._conn.execute(f"ALTER TABLE blocks ADD COLUMN {col} REAL;")
 
     def _migrate_to_v2(self) -> None:
         """Upgrade library.db to schema v2 (fabric metadata, tags, indexes, FTS5)."""
@@ -394,6 +408,8 @@ class LibraryRepository:
                 current.geometry_family != block.geometry_family
                 or current.grid_cols != block.grid_cols
                 or current.grid_rows != block.grid_rows
+                or current.suggested_size_in != block.suggested_size_in
+                or current.min_size_in != block.min_size_in
                 or current.patches != block.patches
             ):
                 refreshed = Block(
@@ -403,6 +419,8 @@ class LibraryRepository:
                     grid_cols=block.grid_cols,
                     grid_rows=block.grid_rows,
                     is_builtin=True,
+                    suggested_size_in=block.suggested_size_in,
+                    min_size_in=block.min_size_in,
                     patches=block.patches,
                 )
                 self.update_block(refreshed)
@@ -765,6 +783,9 @@ class LibraryRepository:
 
     def _row_to_block(self, row: sqlite3.Row) -> Block:
         block_id = int(row["id"])
+        keys = row.keys()
+        sugg = row["suggested_size_in"] if "suggested_size_in" in keys else None
+        min_s = row["min_size_in"] if "min_size_in" in keys else None
         return Block(
             source_library_id=block_id,
             name=row["name"],
@@ -773,6 +794,8 @@ class LibraryRepository:
             grid_rows=int(row["grid_rows"]),
             is_builtin=bool(row["is_builtin"]),
             created_at=row["created_at"],
+            suggested_size_in=float(sugg) if sugg is not None else None,
+            min_size_in=float(min_s) if min_s is not None else None,
             patches=self._load_patches_for_block(block_id),
         )
 
@@ -780,8 +803,11 @@ class LibraryRepository:
         with self._conn:
             cursor = self._conn.execute(
                 """
-                INSERT INTO blocks (name, geometry_family, grid_cols, grid_rows, is_builtin)
-                VALUES (?, ?, ?, ?, ?)
+                INSERT INTO blocks (
+                    name, geometry_family, grid_cols, grid_rows, is_builtin,
+                    suggested_size_in, min_size_in
+                )
+                VALUES (?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     block.name,
@@ -789,6 +815,8 @@ class LibraryRepository:
                     block.grid_cols,
                     block.grid_rows,
                     1 if block.is_builtin else 0,
+                    block.suggested_size_in,
+                    block.min_size_in,
                 ),
             )
             block_id = cursor.lastrowid
@@ -847,7 +875,8 @@ class LibraryRepository:
             cursor = self._conn.execute(
                 """
                 UPDATE blocks
-                SET name = ?, geometry_family = ?, grid_cols = ?, grid_rows = ?, is_builtin = ?
+                SET name = ?, geometry_family = ?, grid_cols = ?, grid_rows = ?, is_builtin = ?,
+                    suggested_size_in = ?, min_size_in = ?
                 WHERE id = ?
                 """,
                 (
@@ -856,6 +885,8 @@ class LibraryRepository:
                     block.grid_cols,
                     block.grid_rows,
                     1 if block.is_builtin else 0,
+                    block.suggested_size_in,
+                    block.min_size_in,
                     block.source_library_id,
                 ),
             )

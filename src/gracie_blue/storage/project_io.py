@@ -85,7 +85,7 @@ def _deserialize_patch(data: dict[str, Any]) -> Patch:
 
 
 def _serialize_block(block: Block) -> dict[str, Any]:
-    return {
+    out: dict[str, Any] = {
         "source_library_id": block.source_library_id,
         "name": block.name,
         "geometry_family": block.geometry_family,
@@ -93,15 +93,24 @@ def _serialize_block(block: Block) -> dict[str, Any]:
         "grid_rows": block.grid_rows,
         "patches": [_serialize_patch(patch) for patch in block.patches],
     }
+    if block.suggested_size_in is not None:
+        out["suggested_size_in"] = block.suggested_size_in
+    if block.min_size_in is not None:
+        out["min_size_in"] = block.min_size_in
+    return out
 
 
 def _deserialize_block(data: dict[str, Any]) -> Block:
+    raw_sugg = data.get("suggested_size_in")
+    raw_min = data.get("min_size_in")
     return Block(
         source_library_id=data.get("source_library_id"),
         name=str(data["name"]),
         geometry_family=str(data.get("geometry_family", "square")),
         grid_cols=int(data.get("grid_cols", 3)),
         grid_rows=int(data.get("grid_rows", 3)),
+        suggested_size_in=float(raw_sugg) if raw_sugg is not None else None,
+        min_size_in=float(raw_min) if raw_min is not None else None,
         patches=[_deserialize_patch(patch) for patch in data.get("patches", [])],
     )
 
