@@ -8,35 +8,62 @@ Referenced by [DESIGN.md](DESIGN.md).
 ## Rough Edges & Bugs
 *Jot down anything that feels clunky, breaks, or doesn't behave the way you expected.*
 
-- [x] **Multi-select group move & snapping:** Fixed the snap-guide crash during Modular multi-select dragging, added a unified draggable marquee bounding box (dragging anywhere inside the selection box moves all selected blocks/objects together with all relative connections preserved), and added clean outer-bounds snapping for both Modular and Freeform groups.
 - [ ] *(Add new items here as you test!)*
 
 ---
 
 ## Questions
-- [x] **Is there an easy way to make the grids square within the border size, so there is a minimum of cropped blocks / patches in the grid?**
-  - Added a one-click **Fit Whole Units Inside Borders** button in **Properties → Grid Properties** (automatically picks the closest square-proportioned `Columns × Rows` for Square Grids inside the inner border opening, or snaps piece size to an even divisor of the inner body width/height for Hexagon, Triangle, Diamond, On-Point, and Wedding Ring grids to minimize cropped edge slivers).
-- [x] **Does the yardage calculator include the grid area hidden by the border?**
-  - **No** when `Fit to Quilt Canvas (Constrained)` is checked (the default): constrained borders stack inward and automatically shrink/clip every constrained grid layer to the exact inner opening, so zero grid area is hidden behind the border. (Only *unconstrained* layers placed manually underneath a border are counted independently at their full bounds.)
+
+- [ ] *(Add new questions here!)*
 
 ---
 
 ## UX & Workflow Tweaks
 *Small quality-of-life improvements, shortcuts, labels, or layout adjustments.*
 
-- [x] **Hexagon & Triangle Grid Orientation:** Added **Orientation** selector in New Quilt, Add Custom Grid Layer, and Grid Properties — **Pointy-Top / Flat-Top** for Hexagon grids and **Horizontal (Up/Down) / Vertical (Left/Right)** for Triangle grids, with full vertex-exact pieced polygon block mapping on every orientation.
-- [x] **Exact 60° Angle Constraint in Grid Properties:** Added **Exact 60° Equilateral / Diamond** lock to **Properties → Grid Properties** (and **Add Custom Grid Layer**) matching the New Quilt dialog.
-- [x] **Quick Eyedropper ↔ Recolor Painting Workflow:** In **Eyedropper (`I`)**, **Left-Click** samples fabric and **Right-Click** immediately paints (Recolor); in **Recolor (`G`)**, **Left-Click** paints and **Right-Click** immediately samples fabric (`Shift+Right-Click` or `Shift+F` opens Fussy Cut).
-- [ ] *(Add new ideas here!)*
+- [ ] **More FPP Designer sections:** Allow unlimited (or many more) sections in the FPP Designer. Sections are currently capped at `A–F`.
+- [ ] **Controllable FPP layer grid & snapping:** Add more options for the FPP layer grid. Right now snapping can't be controlled, doesn't line up with other grids, and has no way to be aligned to them.
+- [ ] **FPP Library management:** Add basic library management for FPP patterns, such as **Duplicate**, **Save As New**, and similar actions.
 
 ---
 
 ## Feature Wishlist & Exploratory R&D
 *Bigger features and future capabilities to consider beyond Phase 5.*
 
+- [ ] **Stitch Pattern Designer:** A designer for creating quilting stitch patterns (goes beyond the preset Quilting / Stitching Preview Overlay from Milestone 12).
+- [ ] **Import / Export Stitch Pattern Files:** Load and save stitch pattern files.
 - [ ] *(Add new exploratory ideas here!)*
 
 ---
+
+## Notes & Ideas Scratchpad
+*Freeform notes while designing quilts.*
+
+- 
+
+---
+
+# Completed & Promoted Archive
+*Finished items and ideas already moved onto the roadmap. Kept for reference.*
+
+## Completed — Rough Edges & Bugs
+- [x] **Multi-select group move & snapping:** Fixed the snap-guide crash during Modular multi-select dragging, added a unified draggable marquee bounding box (dragging anywhere inside the selection box moves all selected blocks/objects together with all relative connections preserved), and added clean outer-bounds snapping for both Modular and Freeform groups.
+
+## Answered Questions
+- [x] **Is there an easy way to make the grids square within the border size, so there is a minimum of cropped blocks / patches in the grid?**
+  - Added a one-click **Fit Whole Units Inside Borders** button in **Properties → Grid Properties** (automatically picks the closest square-proportioned `Columns × Rows` for Square Grids inside the inner border opening, or snaps piece size to an even divisor of the inner body width/height for Hexagon, Triangle, Diamond, On-Point, and Wedding Ring grids to minimize cropped edge slivers).
+- [x] **Does the yardage calculator include the grid area hidden by the border?**
+  - **No** when `Fit to Quilt Canvas (Constrained)` is checked (the default): constrained borders stack inward and automatically shrink/clip every constrained grid layer to the exact inner opening, so zero grid area is hidden behind the border. (Only *unconstrained* layers placed manually underneath a border are counted independently at their full bounds.)
+
+## Completed — UX & Workflow Tweaks
+- [x] **Hexagon & Triangle Grid Orientation:** Added **Orientation** selector in New Quilt, Add Custom Grid Layer, and Grid Properties — **Pointy-Top / Flat-Top** for Hexagon grids and **Horizontal (Up/Down) / Vertical (Left/Right)** for Triangle grids, with full vertex-exact pieced polygon block mapping on every orientation.
+- [x] **Exact 60° Angle Constraint in Grid Properties:** Added **Exact 60° Equilateral / Diamond** lock to **Properties → Grid Properties** (and **Add Custom Grid Layer**) matching the New Quilt dialog.
+- [x] **Quick Eyedropper ↔ Recolor Painting Workflow:** In **Eyedropper (`I`)**, **Left-Click** samples fabric and **Right-Click** immediately paints (Recolor); in **Recolor (`G`)**, **Left-Click** paints and **Right-Click** immediately samples fabric (`Shift+Right-Click` or `Shift+F` opens Fussy Cut).
+
+## Promoted Feature Ideas
+- [x] **Rotate blocks in pieced borders** → promoted to **Milestone 26**.
+- [x] **Symmetry rotations in pieced borders** → promoted to **Milestone 26**.
+- [x] **Change strip border orientation** (horizontal strips are always the full quilt width) → promoted to **Milestone 26**.
 
 ## Promoted to Phase 3 Roadmap (in [DESIGN.md](DESIGN.md))
 - **Milestone 13 (Icon-First UI, Tooltips & Label Polish) *(Done)*:**
@@ -79,11 +106,11 @@ Referenced by [DESIGN.md](DESIGN.md).
   - Tight 2D polygon nesting per fabric onto custom bed/WOF sheets with seam allowances, kerf spacing, grain-direction constraints, dog-ear trimming, and color-coded hairline Cut / Score SVG & DXF export.
 - **Milestone 25 (Dedicated Appliqué Motif Designer Workshop & Reusable Motifs Library) *(Planned)*:**
   - Reusable multi-piece `AppliqueMotif` assets in SQLite + **Motifs** palette tab, plus a focused workshop dialog with Bezier curve handles, `4×`/`8×` radial wreath symmetry, grouping, Boolean Weld/Punch, and underlap bulk-trimming.
-
----
-
-## Notes & Ideas Scratchpad
-*Freeform notes while designing quilts.*
-
-- 
-+
+- **Milestone 26 (Pieced Border Rotation, Symmetry & Whole-Unit Fitting) *(Planned)*:**
+  - Lock Unit Size + mismatch warning + one-click **Fit Whole Units** spacer-border math (fixes units stretching differently on top vs. sides).
+  - Base Rotation, Alternate Rotation (zigzag / sawtooth from one HST), and per-unit click-to-rotate overrides.
+  - Edge symmetry (mirror at center inward/outward + optional center unit) and around-quilt Rotational vs. Mirror symmetry.
+  - Corner-turn behavior: Cornerstone, Continuous, or Dedicated Corner Unit.
+  - Butt-corner Strip Orientation: Top & Bottom Full Width (current), Sides Full Length, or Pinwheel / Partial Seam, with updated strip cut lengths.
+- **Milestone 27 (Pieced Border Sequences, Scrappy Cycling & Multi-Row Borders) *(Planned)*:**
+  - A-B / A-A-B block repeat sequences, scrappy fabric cycling from sets or stash, multi-row borders (diamonds, Wild Goose Chase), and half-unit repeat offset.
