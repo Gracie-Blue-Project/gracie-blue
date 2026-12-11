@@ -22,7 +22,7 @@ gracie-blue = "gracie_blue.main:main"
 where = ["src"]
 
 [tool.setuptools.package-data]
-"gracie_blue.ui" = ["*.svg"]
+"gracie_blue.ui" = ["resources/*.svg"]
 
 [dependency-groups]
 dev = [

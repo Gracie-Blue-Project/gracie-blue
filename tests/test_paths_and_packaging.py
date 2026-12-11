@@ -60,7 +60,7 @@ def test_release_assets_icons_licenses_and_exif_scrubbing() -> None:
 
     assert "PolyForm Noncommercial License 1.0.0" in (repo / "LICENSE").read_text(encoding="utf-8")
 
-    portrait = paths.asset_path("Gracie Blue Herself.JPEG")
+    portrait = paths.asset_path("gracie-blue-herself.jpg")
     assert portrait.is_file()
     with Image.open(portrait) as img:
         assert len(img.getexif()) == 0, "Portrait photo must not contain EXIF/GPS metadata"

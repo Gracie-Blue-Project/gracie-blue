@@ -28,11 +28,11 @@ def asset_path(*parts: str) -> Path:
 
 
 def ui_asset_path(filename: str) -> Path:
-    """Locate a UI asset (such as SVG chevrons or checkmarks) in ``gracie_blue/ui/``."""
-    direct = Path(__file__).resolve().parent / "ui" / filename
+    """Locate a UI asset (such as SVG chevrons or checkmarks) in ``gracie_blue/ui/resources/``."""
+    direct = Path(__file__).resolve().parent / "ui" / "resources" / filename
     if direct.exists():
         return direct
-    return bundle_root() / "gracie_blue" / "ui" / filename
+    return bundle_root() / "gracie_blue" / "ui" / "resources" / filename
 
 
 def examples_dir() -> Path | None:

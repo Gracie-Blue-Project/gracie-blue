@@ -71,8 +71,8 @@ from gracie_blue.storage.export import (
 from gracie_blue.storage.library import LibraryRepository
 from gracie_blue.ui.fabric_color_picker import FabricColorPickerDialog
 from gracie_blue.ui.icons import render_fabric_icon
-from gracie_blue.ui.milestone12_dialogs import WofCuttingDiagramWidget
 from gracie_blue.ui.textures import average_image_hex
+from gracie_blue.ui.workflow_dialogs import WofCuttingDiagramWidget
 
 IMAGE_FILE_FILTER = (
     "Fabric Swatch Images (*.png *.jpg *.jpeg *.webp *.bmp *.tif *.tiff);;All Files (*)"

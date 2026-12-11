@@ -167,34 +167,33 @@ from gracie_blue.ui.fabric_color_picker import (
     MatchClosestFabricsDialog,
     QuiltSketchMatchDialog,
 )
+from gracie_blue.ui.fill_dialogs import ModularFillDialog, ScrappyRandomizeDialog
 from gracie_blue.ui.fpp_designer import FPPDesignerDialog
 from gracie_blue.ui.fussy_cut_dialog import FussyCutApplyScope, FussyCutDialog
 from gracie_blue.ui.help_dialog import AboutGracieBlueDialog, UserGuideDialog
 from gracie_blue.ui.history_panel import HistoryPanelWidget
 from gracie_blue.ui.icons import render_tool_icon, render_ui_icon
 from gracie_blue.ui.layers_panel import LayersPanelWidget
-from gracie_blue.ui.milestone12_dialogs import (
-    AlternatingLayoutDialog,
-    ColorwaysDialog,
-    QuiltingOverlayDialog,
-)
 from gracie_blue.ui.palette import AssetPaletteWidget
 from gracie_blue.ui.photo_quilt_dialog import PhotoToQuiltDialog
 from gracie_blue.ui.properties_panel import PropertiesPanelWidget
 from gracie_blue.ui.rulers import CanvasRulerContainer
 from gracie_blue.ui.settings_dialog import SettingsDialog, StudioPreferences
-from gracie_blue.ui.stash_dialog import StashManagerDialog
-from gracie_blue.ui.stash_planner_dialog import SmartStashPlannerDialog
-from gracie_blue.ui.studio_dialogs import (
-    ModularFillDialog,
-    ScrappyRandomizeDialog,
+from gracie_blue.ui.start_screen import (
     ShortcutsDialog,
     StartScreenDialog,
 )
+from gracie_blue.ui.stash_dialog import StashManagerDialog
+from gracie_blue.ui.stash_planner_dialog import SmartStashPlannerDialog
 from gracie_blue.ui.swatch_importer import BatchImportFabricsDialog, SwatchImportDialog
 from gracie_blue.ui.textures import load_swatch_pixmap
 from gracie_blue.ui.theme import ThemeName, build_studio_stylesheet, get_studio_palette
 from gracie_blue.ui.tool_options import FreeformDrawMode, RotateClickAction, ToolOptionsBar
+from gracie_blue.ui.workflow_dialogs import (
+    AlternatingLayoutDialog,
+    ColorwaysDialog,
+    QuiltingOverlayDialog,
+)
 
 GRACIE_FILE_FILTER = "Gracie Blue Quilts (*.gracie);;All Files (*)"
 BLOCK_PACK_FILE_FILTER = "Gracie Block Packs (*.gracieblock *.json);;All Files (*)"

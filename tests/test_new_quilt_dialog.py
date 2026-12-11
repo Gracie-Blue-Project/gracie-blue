@@ -10,7 +10,7 @@ from PySide6.QtWidgets import QApplication
 
 from gracie_blue.models import GridLayer
 from gracie_blue.ui.dialogs import NewQuiltDialog
-from gracie_blue.ui.studio_dialogs import StartScreenDialog
+from gracie_blue.ui.start_screen import StartScreenDialog
 
 
 @pytest.fixture(scope="module")

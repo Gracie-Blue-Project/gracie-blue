@@ -30,7 +30,7 @@ from gracie_blue.storage.library import LibraryRepository
 from gracie_blue.storage.starter_catalog import builtin_starter_blocks
 from gracie_blue.ui.canvas import CanvasTool
 from gracie_blue.ui.main_window import MainWindow
-from gracie_blue.ui.studio_dialogs import StartScreenDialog
+from gracie_blue.ui.start_screen import StartScreenDialog
 
 
 def _make_modular_doc() -> tuple[QuiltDocument, GridLayer]:

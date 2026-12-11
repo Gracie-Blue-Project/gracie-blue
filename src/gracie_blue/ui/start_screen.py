@@ -10,11 +10,8 @@ from PySide6.QtWidgets import (
     QComboBox,
     QDialog,
     QDialogButtonBox,
-    QDoubleSpinBox,
     QFileDialog,
-    QFormLayout,
     QGridLayout,
-    QGroupBox,
     QHBoxLayout,
     QHeaderView,
     QLabel,
@@ -28,15 +25,14 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from gracie_blue.models import DisplayUnits, Fabric, QuiltDocument
+from gracie_blue.models import DisplayUnits, QuiltDocument
 from gracie_blue.paths import asset_path, bundle_root
 from gracie_blue.ui.dialogs import GRID_TYPE_LABELS, create_new_quilt_document
-from gracie_blue.ui.icons import render_fabric_icon
 from gracie_blue.ui.textures import load_swatch_pixmap
 
 
 def _resolve_gracie_photo_path() -> Path | None:
-    preferred = asset_path("Gracie Blue Herself.JPEG")
+    preferred = asset_path("gracie-blue-herself.jpg")
     if preferred.is_file():
         return preferred
     assets_dir = bundle_root() / "assets"
@@ -391,209 +387,3 @@ class ShortcutsDialog(QDialog):
             key_item.setFont(font)
             self.table.setItem(r, 1, key_item)
             self.table.setItem(r, 2, QTableWidgetItem(desc))
-
-
-class ScrappyRandomizeDialog(QDialog):
-    """Options dialog for Scrappy Randomize (fabric pool source + consistent background)."""
-
-    def __init__(
-        self,
-        *,
-        source_pools: dict[str, tuple[str, list[Fabric]]],
-        all_fabrics: list[Fabric],
-        target_summary: str,
-        default_bg_fabric_name: str | None = None,
-        is_wedding_ring: bool = False,
-        parent: QWidget | None = None,
-    ) -> None:
-        super().__init__(parent)
-        self.setWindowTitle("Scrappy Randomize Fabrics")
-        self.setMinimumWidth(440)
-        self._source_pools = source_pools
-
-        target_label = QLabel(target_summary)
-        target_label.setStyleSheet("font-weight: 600;")
-
-        # Fabric Pool Source
-        pool_group = QGroupBox("Fabric Pool")
-        pool_form = QFormLayout(pool_group)
-        self.source_combo = QComboBox()
-        for key, (label, fabs) in source_pools.items():
-            self.source_combo.addItem(f"{label} ({len(fabs)} fabric(s))", key)
-        self.source_combo.currentIndexChanged.connect(self._sync_controls)
-        pool_form.addRow("Draw Fabrics From:", self.source_combo)
-
-        # Consistent Background option
-        bg_group = QGroupBox("Background Handling")
-        bg_layout = QVBoxLayout(bg_group)
-        bg_label = (
-            "Keep Wedding Ring centers & melons consistent (randomize arcs & cornerstones)"
-            if is_wedding_ring
-            else "Keep a consistent background fabric (randomize foreground pieces only)"
-        )
-        self.keep_bg_check = QCheckBox(bg_label)
-        self.keep_bg_check.setChecked(True)
-        self.keep_bg_check.toggled.connect(self._sync_controls)
-
-        bg_form = QFormLayout()
-        self.bg_slot_combo = QComboBox()
-        self.bg_slot_combo.addItem("Slot 2 (Default Secondary / Background)", 2)
-        self.bg_slot_combo.addItem("Slot 1 (Primary)", 1)
-        self.bg_slot_combo.addItem("Slot 3", 3)
-        self.bg_slot_combo.addItem("Slot 4", 4)
-        self.bg_slot_combo.setVisible(not is_wedding_ring)
-
-        self.bg_fabric_combo = QComboBox()
-        self.bg_fabric_combo.addItem("Keep each block's current background fabric", None)
-        for fab in all_fabrics[:100]:
-            self.bg_fabric_combo.addItem(render_fabric_icon(fab, 16), fab.name, fab)
-        if default_bg_fabric_name is not None:
-            for i in range(1, self.bg_fabric_combo.count()):
-                f_obj = self.bg_fabric_combo.itemData(i)
-                if isinstance(f_obj, Fabric) and f_obj.name == default_bg_fabric_name:
-                    self.bg_fabric_combo.setCurrentIndex(i)
-                    break
-
-        if not is_wedding_ring:
-            bg_form.addRow("Background Slot:", self.bg_slot_combo)
-        bg_form.addRow("Background Fabric:", self.bg_fabric_combo)
-
-        bg_layout.addWidget(self.keep_bg_check)
-        bg_layout.addLayout(bg_form)
-
-        self.warning_label = QLabel()
-        self.warning_label.setStyleSheet("color: #B91C1C;")
-        self.warning_label.setVisible(False)
-
-        self.buttons = QDialogButtonBox(
-            QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
-        )
-        ok_btn = self.buttons.button(QDialogButtonBox.StandardButton.Ok)
-        if ok_btn is not None:
-            ok_btn.setText("Randomize!")
-        self.buttons.accepted.connect(self.accept)
-        self.buttons.rejected.connect(self.reject)
-
-        root = QVBoxLayout(self)
-        root.addWidget(target_label)
-        root.addWidget(pool_group)
-        root.addWidget(bg_group)
-        root.addWidget(self.warning_label)
-        root.addWidget(self.buttons)
-        self._sync_controls()
-
-    def _sync_controls(self) -> None:
-        keep_bg = self.keep_bg_check.isChecked()
-        self.bg_slot_combo.setEnabled(keep_bg)
-        self.bg_fabric_combo.setEnabled(keep_bg)
-
-        pool = self.selected_fabrics()
-        ok_btn = self.buttons.button(QDialogButtonBox.StandardButton.Ok)
-        has_fabrics = len(pool) > 0
-        if ok_btn is not None:
-            ok_btn.setEnabled(has_fabrics)
-        self.warning_label.setVisible(not has_fabrics)
-        if not has_fabrics:
-            self.warning_label.setText(
-                "Selected fabric pool is empty — choose another source above."
-            )
-
-    def selected_fabrics(self) -> list[Fabric]:
-        key = str(self.source_combo.currentData() or "")
-        entry = self._source_pools.get(key)
-        return list(entry[1]) if entry is not None else []
-
-    def keep_background_slot(self) -> int | None:
-        if not self.keep_bg_check.isChecked():
-            return None
-        return int(self.bg_slot_combo.currentData() or 2)
-
-    def background_fabric(self) -> Fabric | None:
-        if not self.keep_bg_check.isChecked():
-            return None
-        data = self.bg_fabric_combo.currentData()
-        return data if isinstance(data, Fabric) else None
-
-
-class ModularFillDialog(QDialog):
-    """Compact options dialog for Smart Modular Quilt / Row / Column fills."""
-
-    def __init__(
-        self,
-        *,
-        block_name: str,
-        width_in: float,
-        height_in: float,
-        parent: QWidget | None = None,
-    ) -> None:
-        super().__init__(parent)
-        self.setWindowTitle("Smart Modular Fill")
-        self.setMinimumWidth(380)
-
-        root = QVBoxLayout(self)
-        root.setSpacing(10)
-
-        summary = QLabel(f'Fill with <b>{block_name}</b> ({width_in:g}" × {height_in:g}")')
-        summary.setWordWrap(True)
-        root.addWidget(summary)
-
-        form = QFormLayout()
-        self.mode_combo = QComboBox()
-        self.mode_combo.addItem("Whole Quilt", "quilt")
-        self.mode_combo.addItem("Horizontal Row Run", "row")
-        self.mode_combo.addItem("Vertical Column Run", "column")
-        self.mode_combo.currentIndexChanged.connect(self._sync_mode)
-
-        self.gutter_spin = QDoubleSpinBox()
-        self.gutter_spin.setRange(0.0, 6.0)
-        self.gutter_spin.setDecimals(2)
-        self.gutter_spin.setSingleStep(0.5)
-        self.gutter_spin.setSuffix('"')
-        self.gutter_spin.setValue(0.0)
-        self.gutter_spin.setToolTip(
-            "Optional sashing gap between filled blocks (0\" = flush seam-to-seam)"
-        )
-
-        self.brick_check = QCheckBox("Brick / Half-Drop Offset (odd rows shifted 50%)")
-        self.alt_rotate_check = QCheckBox("Alternating Rotation (90° squares / 180° rectangles)")
-        self.skip_occupied_check = QCheckBox("Skip Existing Blocks (keep placed focal blocks)")
-        self.skip_occupied_check.setChecked(True)
-
-        form.addRow("Fill Region:", self.mode_combo)
-        form.addRow("Gutter / Sashing:", self.gutter_spin)
-        form.addRow("", self.brick_check)
-        form.addRow("", self.alt_rotate_check)
-        form.addRow("", self.skip_occupied_check)
-        root.addLayout(form)
-
-        buttons = QDialogButtonBox(
-            QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
-        )
-        ok_btn = buttons.button(QDialogButtonBox.StandardButton.Ok)
-        if ok_btn is not None:
-            ok_btn.setText("Fill")
-        buttons.accepted.connect(self.accept)
-        buttons.rejected.connect(self.reject)
-        root.addWidget(buttons)
-        self._sync_mode()
-
-    def _sync_mode(self) -> None:
-        is_quilt = str(self.mode_combo.currentData() or "quilt") == "quilt"
-        self.brick_check.setEnabled(is_quilt)
-        if not is_quilt:
-            self.brick_check.setChecked(False)
-
-    def fill_mode(self) -> str:
-        return str(self.mode_combo.currentData() or "quilt")
-
-    def gutter_in(self) -> float:
-        return float(self.gutter_spin.value())
-
-    def brick_offset(self) -> bool:
-        return self.brick_check.isChecked()
-
-    def alternating_rotate(self) -> bool:
-        return self.alt_rotate_check.isChecked()
-
-    def skip_occupied(self) -> bool:
-        return self.skip_occupied_check.isChecked()

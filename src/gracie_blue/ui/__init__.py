@@ -41,6 +41,7 @@ from gracie_blue.ui.fabric_color_picker import (
     MatchClosestFabricsDialog,
     QuiltSketchMatchDialog,
 )
+from gracie_blue.ui.fill_dialogs import ScrappyRandomizeDialog
 from gracie_blue.ui.fpp_designer import (
     FPPDesignerDialog,
     FPPEditorCanvas,
@@ -68,27 +69,20 @@ from gracie_blue.ui.icons import (
 )
 from gracie_blue.ui.layers_panel import LayersPanelWidget
 from gracie_blue.ui.main_window import MainWindow
-from gracie_blue.ui.milestone12_dialogs import (
-    AlternatingLayoutDialog,
-    ColorwaysDialog,
-    QuiltingOverlayDialog,
-    WofCuttingDiagramWidget,
-)
 from gracie_blue.ui.palette import AssetPaletteWidget, FabricListModel
 from gracie_blue.ui.photo_quilt_dialog import PhotoToQuiltDialog
 from gracie_blue.ui.properties_panel import CollapsibleSection, PropertiesPanelWidget
 from gracie_blue.ui.rulers import CanvasRulerContainer, CanvasRulerWidget
 from gracie_blue.ui.settings_dialog import SettingsDialog, StudioPreferences
-from gracie_blue.ui.stash_dialog import StashManagerDialog
-from gracie_blue.ui.stash_planner_dialog import SmartStashPlannerDialog
-from gracie_blue.ui.studio_dialogs import (
+from gracie_blue.ui.start_screen import (
     KEYBOARD_SHORTCUTS,
     QUILT_SIZE_PRESETS,
     QuiltSizePreset,
-    ScrappyRandomizeDialog,
     ShortcutsDialog,
     StartScreenDialog,
 )
+from gracie_blue.ui.stash_dialog import StashManagerDialog
+from gracie_blue.ui.stash_planner_dialog import SmartStashPlannerDialog
 from gracie_blue.ui.swatch_importer import (
     BatchImportFabricsDialog,
     SwatchCropCalibratorWidget,
@@ -111,6 +105,12 @@ from gracie_blue.ui.theme import (
     get_studio_palette,
 )
 from gracie_blue.ui.tool_options import FreeformDrawMode, RotateClickAction, ToolOptionsBar
+from gracie_blue.ui.workflow_dialogs import (
+    AlternatingLayoutDialog,
+    ColorwaysDialog,
+    QuiltingOverlayDialog,
+    WofCuttingDiagramWidget,
+)
 
 __all__ = [
     "AboutGracieBlueDialog",

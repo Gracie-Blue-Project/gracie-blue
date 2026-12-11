@@ -28,14 +28,14 @@ else:
 
 datas: list[tuple[str, str]] = [
     (str(REPO_ROOT / "assets" / "gracie-blue.svg"), "assets"),
-    (str(REPO_ROOT / "assets" / "Gracie Blue Herself.JPEG"), "assets"),
+    (str(REPO_ROOT / "assets" / "gracie-blue-herself.jpg"), "assets"),
     (str(REPO_ROOT / "LICENSE"), "."),
     (str(REPO_ROOT / "NOTICE"), "."),
     (str(REPO_ROOT / "THIRD_PARTY_LICENSES.md"), "."),
 ]
 
-for svg_file in sorted((SRC_DIR / "gracie_blue" / "ui").glob("*.svg")):
-    datas.append((str(svg_file), "gracie_blue/ui"))
+for svg_file in sorted((SRC_DIR / "gracie_blue" / "ui" / "resources").glob("*.svg")):
+    datas.append((str(svg_file), "gracie_blue/ui/resources"))
 
 for example_file in sorted((REPO_ROOT / "examples").glob("*.gracie")):
     datas.append((str(example_file), "examples"))

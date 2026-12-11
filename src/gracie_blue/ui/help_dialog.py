@@ -19,7 +19,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from gracie_blue.ui.studio_dialogs import _build_rounded_portrait, _resolve_gracie_photo_path
+from gracie_blue.ui.start_screen import _build_rounded_portrait, _resolve_gracie_photo_path
 from gracie_blue.ui.theme import get_studio_palette
 
 
