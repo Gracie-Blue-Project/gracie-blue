@@ -1,0 +1,174 @@
+from __future__ import annotations
+
+from html import escape
+from pathlib import Path
+
+from PySide6.QtCore import Qt
+from PySide6.QtGui import (
+    QColor,
+    QImage,
+    QPainter,
+)
+
+from gracie_blue.geometry.borders import (
+    document_outer_silhouette_in,
+)
+from gracie_blue.models import (
+    QuiltDocument,
+)
+from gracie_blue.storage.export._render import (
+    _collect_render_groups,
+    _fabric_hex,
+    _paint_quilt_groups,
+)
+
+
+def build_quilt_svg(
+    doc: QuiltDocument,
+    *,
+    show_grid_lines: bool = False,
+    show_fpp_numbers: bool = True,
+) -> str:
+    """Serialize a QuiltDocument to a precision physical-inch SVG string."""
+    w = doc.width_in
+    h = doc.height_in
+    groups = _collect_render_groups(
+        doc,
+        show_grid_lines=show_grid_lines,
+        show_fpp_numbers=show_fpp_numbers,
+    )
+
+    outer_sil = document_outer_silhouette_in(doc)
+    lines: list[str] = [
+        '<?xml version="1.0" encoding="UTF-8"?>',
+        (
+            f'<svg xmlns="http://www.w3.org/2000/svg" '
+            f'width="{w:.4f}in" height="{h:.4f}in" viewBox="0 0 {w:.4f} {h:.4f}">'
+        ),
+        f"  <title>{escape(doc.name)}</title>",
+    ]
+    if outer_sil is not None and len(outer_sil) >= 3:
+        sil_pts_str = " ".join(f"{x:.4f},{y:.4f}" for x, y in outer_sil)
+        lines.extend(
+            [
+                "  <defs>",
+                '    <clipPath id="quilt-outer-silhouette">',
+                f'      <polygon points="{sil_pts_str}" />',
+                "    </clipPath>",
+                "  </defs>",
+                f'  <polygon points="{sil_pts_str}" fill="#FCFCFA" stroke="none" />',
+                '  <g clip-path="url(#quilt-outer-silhouette)">',
+            ]
+        )
+    else:
+        lines.append(
+            f'  <rect x="0" y="0" width="{w:.4f}" height="{h:.4f}" '
+            f'fill="#FCFCFA" stroke="#5C6370" stroke-width="0.06" />'
+        )
+
+    for group in groups:
+        lines.append(
+            f'  <g id="{escape(group.layer_id)}" '
+            f'data-name="{escape(group.layer_name)}" '
+            f'data-type="{escape(group.layer_type)}" '
+            f'opacity="{group.opacity:.3f}">'
+        )
+        for rpoly in group.polygons:
+            pts_str = " ".join(f"{x:.4f},{y:.4f}" for x, y in rpoly.points)
+            fill_hex = _fabric_hex(rpoly.fabric)
+            lines.append(
+                f'    <polygon points="{pts_str}" fill="{fill_hex}" '
+                f'stroke="#24272B" stroke-width="0.035" stroke-linejoin="miter" />'
+            )
+            if rpoly.label and rpoly.label_pos is not None:
+                lx, ly = rpoly.label_pos
+                lines.append(
+                    f'    <text x="{lx:.4f}" y="{ly:.4f}" text-anchor="middle" '
+                    f'dominant-baseline="central" font-family="sans-serif" '
+                    f'font-size="0.45" font-weight="bold" fill="#111827">'
+                    f"{escape(rpoly.label)}</text>"
+                )
+        for outline in group.grid_outlines:
+            pts_str = " ".join(f"{x:.4f},{y:.4f}" for x, y in outline)
+            lines.append(
+                f'    <polygon points="{pts_str}" fill="none" stroke="{group.grid_line_color}" '
+                f'stroke-width="0.025" stroke-dasharray="0.12 0.12" />'
+            )
+        lines.append("  </g>")
+
+    if outer_sil is not None and len(outer_sil) >= 3:
+        sil_pts_str = " ".join(f"{x:.4f},{y:.4f}" for x, y in outer_sil)
+        lines.append("  </g>")
+        lines.append(
+            f'  <polygon points="{sil_pts_str}" fill="none" '
+            f'stroke="#334155" stroke-width="0.06" stroke-linejoin="round" />'
+        )
+
+    lines.append("</svg>")
+    return "\n".join(lines) + "\n"
+
+
+def export_quilt_svg(
+    doc: QuiltDocument,
+    path: Path | str,
+    *,
+    show_grid_lines: bool = False,
+    show_fpp_numbers: bool = True,
+) -> str:
+    """Export the quilt design to an SVG file in physical inches."""
+    target = Path(path)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    svg_text = build_quilt_svg(
+        doc,
+        show_grid_lines=show_grid_lines,
+        show_fpp_numbers=show_fpp_numbers,
+    )
+    target.write_text(svg_text, encoding="utf-8")
+    return svg_text
+
+
+def export_quilt_png(
+    doc: QuiltDocument,
+    path: Path | str,
+    *,
+    dpi: int = 100,
+    show_grid_lines: bool = False,
+    show_fpp_numbers: bool = True,
+) -> tuple[int, int]:
+    """Export the full quilt design to a raster PNG at the requested DPI."""
+    if dpi < 10 or dpi > 600:
+        raise ValueError("dpi must be between 10 and 600.")
+
+    target = Path(path)
+    target.parent.mkdir(parents=True, exist_ok=True)
+
+    px_w = max(1, round(doc.width_in * dpi))
+    px_h = max(1, round(doc.height_in * dpi))
+    image = QImage(px_w, px_h, QImage.Format.Format_ARGB32)
+    has_shaped = document_outer_silhouette_in(doc) is not None
+    image.fill(Qt.GlobalColor.transparent if has_shaped else QColor("#FCFCFA"))
+
+    groups = _collect_render_groups(
+        doc,
+        show_grid_lines=show_grid_lines,
+        show_fpp_numbers=show_fpp_numbers,
+    )
+
+    painter = QPainter(image)
+    try:
+        painter.setRenderHints(
+            QPainter.RenderHint.Antialiasing | QPainter.RenderHint.SmoothPixmapTransform
+        )
+        _paint_quilt_groups(
+            painter,
+            doc,
+            groups,
+            scale_px_per_in=float(dpi),
+            seam_line_px=max(1.0, dpi / 80.0),
+        )
+    finally:
+        painter.end()
+
+    if not image.save(str(target), "PNG"):
+        raise OSError(f"Failed to write PNG image to {target}.")
+    return (px_w, px_h)
