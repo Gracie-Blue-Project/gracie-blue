@@ -1,15 +1,7 @@
-# Gracie Blue — Design & Architecture Brief
+# Gracie Blue — Completed Milestones & Architecture History
 
-## Vision
-**Gracie Blue** is a Linux-native quilt design application inspired by Adobe Illustrator's layer/vector workflow, tailored specifically to quilting (precision geometry, reusable block libraries, fabric swatches, borders, yardage math, and printable templates).
-
-## Tech Stack & Environment
-- **OS:** Linux (CachyOS / Arch)
-- **Language:** Python 3.13 (managed via `uv`)
-- **GUI & 2D Canvas:** PySide6 (`QGraphicsScene` / `QGraphicsView`)
-- **Imaging:** Pillow (fabric swatch loading/tiling)
-- **Storage:** SQLite (`sqlite3`) for central asset library + JSON `.gracie` files for individual quilt projects
-- **Tooling:** `pytest`, `ruff`, `pyproject.toml`, `.vscode/` launch & settings configs
+Reference archive of Milestones 1–23, SQLite `library.db` schema, and `.gracie` JSON format.
+For active planned work, see [../ROADMAP.md](../ROADMAP.md).
 
 ---
 
@@ -377,26 +369,3 @@ Applied via versioned SQLite migrations (`PRAGMA user_version`) so existing `lib
     - **Outer Edge Shapes on Outermost Border Layer:** Add **Edge Shape** (`Straight`, `Scalloped`, `Rounded Corners`, `Wavy / Swag`, `Sawtooth / Prairie-Point`) with configurable target repeat width, depth/radius, and automatic corner-turn fitting so scallops and points land symmetrically at all 4 corners.
     - **Shaped Quilt Silhouette & Export Clipping:** Clip the quilt canvas background, outer border rendering, and PNG/SVG/PDF exports to the exact shaped outer silhouette so curved/scalloped edges display cleanly against the studio surround.
     - **Bias Binding Yardage & 1:1 Marking Templates:** Keep rectangular strip cutting math for the border fabric (sew straight, trim after quilting), compute exact curved perimeter and flag **Bias Binding** yardage in the Yardage Estimator & Pattern PDF, and export 1:1 printable scallop/corner marking templates (PDF).
-24. **Milestone 24 — Laser Cutter & Digital Cutter Nested Cut-Sheet Export (SVG / DXF) *(Planned)*:**
-    - **2D Nested Cut-Sheet Engine:** Collect all quilt pieces grouped by fabric with configurable seam allowance and kerf spacing, and tightly 2D-nest polygons (squares, triangles, diamonds, hexagons, curves, appliqué, FPP pieces) onto user-specified bed/fabric sheet dimensions (auto-paginating across sheets).
-    - **Grain Direction & Dog-Ear Controls:** Support straight-of-grain locking (`0°/180°`), `90°` rotation, or free rotation for non-directional fabrics, plus optional dog-ear / sharp-tip blunting.
-    - **Color-Coded Laser / Plotter SVG & DXF Output:** Export clean hairline **Cut** outlines (`#FF0000`), optional **Score / Etch** seam-line guides (`#0000FF`), piece ID labels, and a `1"` calibration square in both **SVG** and **DXF** formats (`File → Export → Export Laser / Digital Cutter Cut-Sheets…`).
-25. **Milestone 25 — Dedicated Appliqué Motif Designer Workshop & Reusable Motifs Library *(Planned)*:**
-    - **Reusable `AppliqueMotif` Library & Palette Tab:** Store multi-piece appliqué motifs as first-class assets in SQLite alongside Blocks and FPP Patterns, with a dedicated **Motifs** tab in the Library palette, curated starter motifs, `.graciemotif` pack import/export, and one-click stamping & recoloring onto Freeform layers.
-    - **Appliqué Motif Designer Workshop:** Focused vector workshop dialog (matching **Block Designer** and **FPP Designer**) with Bezier curve handles, radial/mirror wreath symmetry (`4×` / `8×` Baltimore Album style), Grouping/Ungrouping, Boolean Weld (Union) & Punch Hole (Subtract), and optional underlap bulk-trimming for layered pieces.
-26. **Milestone 26 — Pieced Border Rotation, Symmetry & Whole-Unit Fitting *(Planned)*:**
-    - **Lock Unit Size & Fit Whole Units (Spacer Border Math):** Today `_pieced_edge_pieces()` rounds the unit count independently per edge, so units silently stretch differently on top/bottom vs. left/right (squares stop being square). Add a **Lock Unit Size** toggle that keeps every unit at the exact `pieced_unit_length_in` on all edges, a live mismatch warning (e.g. *"Sides off by 1.25" — 0.6 unit"*), and a one-click **Fit Whole Units** button that computes the inner **spacer border** width (or suggests the nearest unit length) needed so both directions take an exact whole number of units — mirroring the grid **Fit Whole Units Inside Borders** button.
-    - **Unit Rotation Controls:** Add **Base Rotation** (`0° / 90° / 180° / 270°`, applied on top of the automatic per-edge orientation) and **Alternate Rotation** (rotate every other unit by `90°` or `180°`) so a single HST or Flying Geese block produces zigzag, sawtooth, streak-of-lightning, and reversed-geese borders. Add per-unit **click-to-rotate overrides** (stored as `pieced_unit_overrides: dict[str, dict[int, int]]` keyed by edge → unit index → rotation), matching the right-click quick-paint workflow.
-    - **Symmetry Modes:** **Edge Symmetry** — `None`, `Mirror at Center (Inward)`, `Mirror at Center (Outward)`, with an optional dedicated **Center Unit** block for odd counts (e.g. geese flying toward the middle of each edge). **Around-Quilt Symmetry** — `Rotational` (current default, 4-fold) vs. `Mirror` (left/right and top/bottom edges reflect rather than rotate, which matters for chiral blocks such as pinwheels and swirls).
-    - **Butt-Corner Strip Orientation (Overlap Order):** Today `_solid_edge_polygons()` always runs the top/bottom strips the full outer width with the side strips butting between them. Add a **Strip Orientation** option for `Butt` corners: `Top & Bottom Full Width` (current), `Sides Full Length` (left/right strips run the full outer height, top/bottom fit between), and `Pinwheel / Partial Seam` (each strip overlaps the next clockwise or counter-clockwise, Log Cabin style). Applies to solid and pieced borders, round-trips in `.gracie`, and updates strip cut lengths in the Yardage Estimator, Cutting Mat Checklist, and Pattern PDF (including which strips need WOF piecing).
-    - **Corner-Turn Behavior:** `Cornerstone Block` (current), `Continuous` (pattern direction turns the corner with an automatically rotated corner unit), and `Dedicated Corner Unit` (choose any Library block, auto-rotated per corner), with `.gracie` round-trip, canvas/export rendering, and yardage/cutting updates for every mode.
-27. **Milestone 27 — Pieced Border Sequences, Scrappy Cycling & Multi-Row Borders *(Planned)*:**
-    - **Repeat Sequences:** Alternate two or more Library blocks along a border with a simple sequence editor (`A-B`, `A-A-B`, star + plain spacer unit, etc.).
-    - **Scrappy Fabric Cycling:** Per-slot fabric lists that cycle sequentially or draw randomly (seeded, re-rollable) from a fabric set or the personal stash, instead of one fabric per color slot.
-    - **Multi-Row Pieced Borders:** Stack 2+ rows of units within one border layer with per-row rotation/mirroring (two mirrored HST rows → diamonds; two geese rows → Wild Goose Chase).
-    - **Half-Unit Offset / Repeat Start:** Shift where the repeat begins so a unit (rather than a seam) is centered on each edge.
-
----
-
-## Future Wishlist & Testing Notes
-See [WISHLIST.md](WISHLIST.md) for the living scratchpad of testing notes, rough edges, and new ideas.
