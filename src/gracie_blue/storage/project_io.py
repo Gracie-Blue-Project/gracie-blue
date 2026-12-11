@@ -294,6 +294,27 @@ def _serialize_layer(layer: Layer) -> dict[str, Any]:
             border_dict["edge_shape"] = bspec.edge_shape
             border_dict["edge_repeat_in"] = bspec.edge_repeat_in
             border_dict["edge_depth_in"] = bspec.edge_depth_in
+        if bspec.strip_orientation != "top_bottom_full":
+            border_dict["strip_orientation"] = bspec.strip_orientation
+        if bspec.pieced_lock_unit_size:
+            border_dict["pieced_lock_unit_size"] = True
+        if bspec.pieced_base_rotation_deg != 0:
+            border_dict["pieced_base_rotation_deg"] = bspec.pieced_base_rotation_deg
+        if bspec.pieced_alternate_rotation_deg != 0:
+            border_dict["pieced_alternate_rotation_deg"] = bspec.pieced_alternate_rotation_deg
+        if bspec.pieced_edge_symmetry != "none":
+            border_dict["pieced_edge_symmetry"] = bspec.pieced_edge_symmetry
+        if bspec.pieced_center_block_key is not None:
+            border_dict["pieced_center_block_key"] = bspec.pieced_center_block_key
+        if bspec.pieced_quilt_symmetry != "rotational":
+            border_dict["pieced_quilt_symmetry"] = bspec.pieced_quilt_symmetry
+        if bspec.pieced_corner_mode != "cornerstone":
+            border_dict["pieced_corner_mode"] = bspec.pieced_corner_mode
+        if bspec.pieced_unit_overrides:
+            border_dict["pieced_unit_overrides"] = {
+                edge: {str(idx): rot for idx, rot in unit_map.items()}
+                for edge, unit_map in bspec.pieced_unit_overrides.items()
+            }
         base["border_spec"] = border_dict
         return base
 
@@ -490,6 +511,18 @@ def _deserialize_layer(data: dict[str, Any]) -> Layer:
             edge_shape=raw_spec.get("edge_shape", "straight"),
             edge_repeat_in=float(raw_spec.get("edge_repeat_in", 6.0)),
             edge_depth_in=float(raw_spec.get("edge_depth_in", 1.5)),
+            strip_orientation=raw_spec.get("strip_orientation", "top_bottom_full"),
+            pieced_lock_unit_size=bool(raw_spec.get("pieced_lock_unit_size", False)),
+            pieced_base_rotation_deg=int(raw_spec.get("pieced_base_rotation_deg", 0)),
+            pieced_alternate_rotation_deg=int(raw_spec.get("pieced_alternate_rotation_deg", 0)),
+            pieced_edge_symmetry=raw_spec.get("pieced_edge_symmetry", "none"),
+            pieced_center_block_key=raw_spec.get("pieced_center_block_key"),
+            pieced_quilt_symmetry=raw_spec.get("pieced_quilt_symmetry", "rotational"),
+            pieced_corner_mode=raw_spec.get("pieced_corner_mode", "cornerstone"),
+            pieced_unit_overrides={
+                str(edge): {int(k): int(v) for k, v in unit_map.items()}
+                for edge, unit_map in raw_spec.get("pieced_unit_overrides", {}).items()
+            },
         )
         return BorderLayer(**common, border_spec=border_spec)
 

@@ -561,9 +561,23 @@ class MainWindowCellsMixin:
         region_kind: str,
         region_name: str,
         color_slot: object,
+        unit_index: object,
         button: Qt.MouseButton,
-        _modifiers: Qt.KeyboardModifiers,
+        modifiers: Qt.KeyboardModifiers,
     ) -> None:
+        if self.canvas.active_tool == CanvasTool.ROTATE:
+            if (
+                region_kind == "edge"
+                and isinstance(unit_index, int)
+                and button in (Qt.MouseButton.LeftButton, Qt.MouseButton.RightButton)
+            ):
+                reset = bool(modifiers & Qt.KeyboardModifier.ShiftModifier)
+                step = 90 if button == Qt.MouseButton.LeftButton else 270
+                self.rotate_pieced_border_unit(
+                    layer_id, region_name, unit_index, step_deg=step, reset=reset
+                )
+            return
+
         if not self._is_recolor_click(self.canvas.active_tool, button):
             return
 

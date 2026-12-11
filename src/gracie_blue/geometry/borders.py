@@ -2,20 +2,26 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass
-from typing import Literal
 
-from gracie_blue.geometry.grid import (
-    clip_polygon_to_convex,
-    grid_bounds_in,
-    map_patch_to_cell,
+from gracie_blue.geometry.border_pieced import (
+    BorderPiece,
+    PiecedBorderFitAnalysis,
+    PiecedEdgeFit,
+    analyze_pieced_border_fit,
+    build_corner_pieces,
+    build_pieced_edge_pieces,
+    cornerstone_polygons,
+    solid_edge_polygons,
+    transform_pieced_unit_points,
 )
+from gracie_blue.geometry.grid import grid_bounds_in
 from gracie_blue.models import (
-    BORDER_CORNERS,
     BORDER_EDGES,
     BorderEdgeShape,
     BorderFillMode,
     BorderLayer,
     BorderSpec,
+    BorderStripOrientation,
     BorderWidths,
     CornerStyle,
     FPPLayer,
@@ -26,165 +32,27 @@ from gracie_blue.models import (
     RectBounds,
 )
 
-
-@dataclass(frozen=True)
-class BorderPiece:
-    """A single renderable polygon piece belonging to a BorderLayer."""
-
-    region_kind: Literal["edge", "cornerstone"]
-    region_name: str  # "top" | "right" | "bottom" | "left" | "top_left" | ...
-    points: list[Point]
-    fabric_id: str | None
-    color_slot: int | None = None
-
-
-def _solid_edge_polygons(spec: BorderSpec) -> dict[str, list[Point]]:
-    ib = spec.inner_bounds_in
-    w = spec.widths_in
-    ix0, iy0 = ib.x, ib.y
-    ix1, iy1 = ib.x + ib.width, ib.y + ib.height
-    ox0, oy0 = ix0 - w.left, iy0 - w.top
-    ox1, oy1 = ix1 + w.right, iy1 + w.bottom
-
-    polys: dict[str, list[Point]] = {}
-    if spec.corner_style == "butt":
-        if w.top > 0:
-            polys["top"] = [(ox0, oy0), (ox1, oy0), (ox1, iy0), (ox0, iy0)]
-        if w.bottom > 0:
-            polys["bottom"] = [(ox0, iy1), (ox1, iy1), (ox1, oy1), (ox0, oy1)]
-        if w.left > 0:
-            polys["left"] = [(ox0, iy0), (ix0, iy0), (ix0, iy1), (ox0, iy1)]
-        if w.right > 0:
-            polys["right"] = [(ix1, iy0), (ox1, iy0), (ox1, iy1), (ix1, iy1)]
-    elif spec.corner_style == "mitered":
-        if w.top > 0:
-            polys["top"] = [(ox0, oy0), (ox1, oy0), (ix1, iy0), (ix0, iy0)]
-        if w.right > 0:
-            polys["right"] = [(ix1, iy0), (ox1, oy0), (ox1, oy1), (ix1, iy1)]
-        if w.bottom > 0:
-            polys["bottom"] = [(ix0, iy1), (ix1, iy1), (ox1, oy1), (ox0, oy1)]
-        if w.left > 0:
-            polys["left"] = [(ox0, oy0), (ix0, iy0), (ix0, iy1), (ox0, oy1)]
-    elif spec.corner_style == "cornerstone":
-        if w.top > 0:
-            polys["top"] = [(ix0, oy0), (ix1, oy0), (ix1, iy0), (ix0, iy0)]
-        if w.right > 0:
-            polys["right"] = [(ix1, iy0), (ox1, iy0), (ox1, iy1), (ix1, iy1)]
-        if w.bottom > 0:
-            polys["bottom"] = [(ix0, iy1), (ix1, iy1), (ix1, oy1), (ix0, oy1)]
-        if w.left > 0:
-            polys["left"] = [(ox0, iy0), (ix0, iy0), (ix0, iy1), (ox0, iy1)]
-    return polys
-
-
-def _cornerstone_polygons(spec: BorderSpec) -> dict[str, list[Point]]:
-    if spec.corner_style != "cornerstone":
-        return {}
-    ib = spec.inner_bounds_in
-    w = spec.widths_in
-    ix0, iy0 = ib.x, ib.y
-    ix1, iy1 = ib.x + ib.width, ib.y + ib.height
-    ox0, oy0 = ix0 - w.left, iy0 - w.top
-    ox1, oy1 = ix1 + w.right, iy1 + w.bottom
-
-    corners: dict[str, list[Point]] = {}
-    if w.top > 0 and w.left > 0:
-        corners["top_left"] = [(ox0, oy0), (ix0, oy0), (ix0, iy0), (ox0, iy0)]
-    if w.top > 0 and w.right > 0:
-        corners["top_right"] = [(ix1, oy0), (ox1, oy0), (ox1, iy0), (ix1, iy0)]
-    if w.bottom > 0 and w.right > 0:
-        corners["bottom_right"] = [(ix1, iy1), (ox1, iy1), (ox1, oy1), (ix1, oy1)]
-    if w.bottom > 0 and w.left > 0:
-        corners["bottom_left"] = [(ox0, iy1), (ix0, iy1), (ix0, oy1), (ox0, oy1)]
-    return corners
-
-
-def _pieced_edge_pieces(
-    spec: BorderSpec,
-    edge: str,
-    clip_poly: list[Point],
-    doc: QuiltDocument | None,
-) -> list[BorderPiece]:
-    """Subdivide a border edge into repeating pieced units (piano keys or repeating blocks)."""
-    xs = [p[0] for p in clip_poly]
-    ys = [p[1] for p in clip_poly]
-    x0, x1 = min(xs), max(xs)
-    y0, y1 = min(ys), max(ys)
-
-    is_horizontal = edge in ("top", "bottom")
-    span = (x1 - x0) if is_horizontal else (y1 - y0)
-    if span <= 1e-6:
-        return []
-
-    unit_len = max(0.25, spec.pieced_unit_length_in)
-    count = max(1, round(span / unit_len))
-    step = span / count
-
-    pieced_block = (
-        doc.blocks.get(spec.pieced_block_key)
-        if (doc is not None and spec.pieced_block_key is not None)
-        else None
-    )
-    fallback_fab = spec.edge_fabrics.get(edge)
-    slot1_fab = spec.pieced_slot_fabrics.get(1, fallback_fab)
-    slot2_fab = spec.pieced_slot_fabrics.get(2, fallback_fab)
-
-    edge_rotation = {"top": 0, "right": 90, "bottom": 180, "left": 270}[edge]
-    pieces: list[BorderPiece] = []
-
-    for i in range(count):
-        if is_horizontal:
-            ux0 = x0 + i * step
-            ux1 = x0 + (i + 1) * step
-            unit_rect = [(ux0, y0), (ux1, y0), (ux1, y1), (ux0, y1)]
-        else:
-            uy0 = y0 + i * step
-            uy1 = y0 + (i + 1) * step
-            unit_rect = [(x0, uy0), (x1, uy0), (x1, uy1), (x0, uy1)]
-
-        if pieced_block is not None:
-            for patch in pieced_block.patches:
-                mapped = map_patch_to_cell(
-                    patch.points,
-                    unit_rect,
-                    rotation_deg=edge_rotation,
-                )
-                clipped = (
-                    clip_polygon_to_convex(mapped, clip_poly)
-                    if spec.corner_style == "mitered"
-                    else mapped
-                )
-                if len(clipped) >= 3:
-                    fab = spec.pieced_slot_fabrics.get(patch.color_slot, fallback_fab)
-                    pieces.append(
-                        BorderPiece(
-                            region_kind="edge",
-                            region_name=edge,
-                            points=clipped,
-                            fabric_id=fab,
-                            color_slot=patch.color_slot,
-                        )
-                    )
-        else:
-            # Classic Piano Keys / alternating strip units
-            clipped = (
-                clip_polygon_to_convex(unit_rect, clip_poly)
-                if spec.corner_style == "mitered"
-                else unit_rect
-            )
-            if len(clipped) >= 3:
-                slot = 1 if i % 2 == 0 else 2
-                fab = slot1_fab if slot == 1 else slot2_fab
-                pieces.append(
-                    BorderPiece(
-                        region_kind="edge",
-                        region_name=edge,
-                        points=clipped,
-                        fabric_id=fab,
-                        color_slot=slot,
-                    )
-                )
-    return pieces
+_solid_edge_polygons = solid_edge_polygons
+_cornerstone_polygons = cornerstone_polygons
+_pieced_edge_pieces = build_pieced_edge_pieces
+__all__ = [
+    "BorderPiece",
+    "PiecedBorderFitAnalysis",
+    "PiecedEdgeFit",
+    "ShapedBorderInfo",
+    "add_stacked_border_layer",
+    "analyze_pieced_border_fit",
+    "analyze_shaped_border",
+    "build_border_pieces",
+    "build_shaped_outer_silhouette",
+    "document_content_bounds_in",
+    "document_outer_silhouette_in",
+    "outer_silhouette_perimeter_in",
+    "outermost_shaped_border_layer",
+    "shift_document_layers",
+    "sync_document_layout",
+    "transform_pieced_unit_points",
+]
 
 
 def build_border_pieces(
@@ -195,13 +63,13 @@ def build_border_pieces(
     pieces: list[BorderPiece] = []
 
     # 1. Edge strips (solid or pieced)
-    edge_polys = _solid_edge_polygons(spec)
+    edge_polys = solid_edge_polygons(spec)
     for edge in BORDER_EDGES:
         poly = edge_polys.get(edge)
         if poly is None:
             continue
         if spec.fill_mode == "pieced":
-            pieces.extend(_pieced_edge_pieces(spec, edge, poly, doc))
+            pieces.extend(build_pieced_edge_pieces(spec, edge, poly, doc))
         else:
             pieces.append(
                 BorderPiece(
@@ -212,40 +80,9 @@ def build_border_pieces(
                 )
             )
 
-    # 2. Cornerstones (solid or block-filled)
-    corner_polys = _cornerstone_polygons(spec)
-    corner_block = (
-        doc.blocks.get(spec.cornerstone_block_key)
-        if (doc is not None and spec.cornerstone_block_key is not None)
-        else None
-    )
-    for corner in BORDER_CORNERS:
-        poly = corner_polys.get(corner)
-        if poly is None:
-            continue
-        if corner_block is not None:
-            fallback_corner = spec.cornerstone_fabrics.get(corner)
-            for patch in corner_block.patches:
-                mapped = map_patch_to_cell(patch.points, poly)
-                fab = spec.pieced_slot_fabrics.get(patch.color_slot, fallback_corner)
-                pieces.append(
-                    BorderPiece(
-                        region_kind="cornerstone",
-                        region_name=corner,
-                        points=mapped,
-                        fabric_id=fab,
-                        color_slot=patch.color_slot,
-                    )
-                )
-        else:
-            pieces.append(
-                BorderPiece(
-                    region_kind="cornerstone",
-                    region_name=corner,
-                    points=poly,
-                    fabric_id=spec.cornerstone_fabrics.get(corner),
-                )
-            )
+    # 2. Cornerstones / continuous / dedicated corner units
+    corner_polys = cornerstone_polygons(spec)
+    pieces.extend(build_corner_pieces(spec, corner_polys, doc))
 
     return pieces
 
@@ -365,6 +202,7 @@ def add_stacked_border_layer(
     edge_shape: BorderEdgeShape = "straight",
     edge_repeat_in: float = 6.0,
     edge_depth_in: float = 1.5,
+    strip_orientation: BorderStripOrientation = "top_bottom_full",
 ) -> BorderLayer:
     """Create and stack a BorderLayer wrapping the quilt body (inside or expanding canvas)."""
     if not auto_expand_canvas:
@@ -383,6 +221,7 @@ def add_stacked_border_layer(
             edge_shape=edge_shape,
             edge_repeat_in=edge_repeat_in,
             edge_depth_in=edge_depth_in,
+            strip_orientation=strip_orientation,
         )
         border_layer = BorderLayer(id=layer_id, name=name, border_spec=spec)
         doc.add_layer(border_layer)
@@ -428,6 +267,7 @@ def add_stacked_border_layer(
         edge_shape=edge_shape,
         edge_repeat_in=edge_repeat_in,
         edge_depth_in=edge_depth_in,
+        strip_orientation=strip_orientation,
     )
     border_layer = BorderLayer(id=layer_id, name=name, border_spec=spec)
     doc.add_layer(border_layer)

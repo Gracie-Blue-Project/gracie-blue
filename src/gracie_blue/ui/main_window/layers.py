@@ -10,6 +10,7 @@ from PySide6.QtWidgets import (
 
 from gracie_blue.geometry import (
     add_stacked_border_layer,
+    analyze_pieced_border_fit,
     document_content_bounds_in,
     grid_bounds_in,
     shift_document_layers,
@@ -23,6 +24,7 @@ from gracie_blue.models import (
     BorderFillMode,
     BorderLayer,
     BorderSpec,
+    BorderStripOrientation,
     BorderWidths,
     CornerStyle,
     Fabric,
@@ -147,6 +149,7 @@ class MainWindowLayersMixin:
         edge_shape: BorderEdgeShape = "straight",
         edge_repeat_in: float = 6.0,
         edge_depth_in: float = 1.5,
+        strip_orientation: BorderStripOrientation = "top_bottom_full",
     ) -> BorderLayer:
         """Stack a new solid or pieced BorderLayer (fits inside quilt max dimensions by default)."""
         layer_id, _ = self._next_layer_id_and_name()
@@ -189,6 +192,7 @@ class MainWindowLayersMixin:
             edge_shape=edge_shape,
             edge_repeat_in=edge_repeat_in,
             edge_depth_in=edge_depth_in,
+            strip_orientation=strip_orientation,
         )
         self.canvas.set_active_layer(border_layer.id)
         self._mark_modified_and_redraw()
@@ -230,6 +234,7 @@ class MainWindowLayersMixin:
                 edge_shape=cfg.get("edge_shape", "straight"),  # type: ignore[arg-type]
                 edge_repeat_in=float(cfg.get("edge_repeat_in", 6.0)),  # type: ignore[arg-type]
                 edge_depth_in=float(cfg.get("edge_depth_in", 1.5)),  # type: ignore[arg-type]
+                strip_orientation=cfg.get("strip_orientation", "top_bottom_full"),  # type: ignore[arg-type]
             )
 
     def add_freeform_layer(self, name: str | None = None) -> FreeformLayer:
@@ -502,6 +507,173 @@ class MainWindowLayersMixin:
                 block, layer.border_spec.pieced_slot_fabrics
             )
         self._mark_modified_and_redraw()
+
+    def set_border_center_block(self, layer_id: str, block: Block | None) -> None:
+        """Set or clear the optional center unit block used when an odd edge mirrors at center."""
+        layer = self._document.get_layer(layer_id)
+        if not isinstance(layer, BorderLayer):
+            return
+        if block is None:
+            layer.border_spec.pieced_center_block_key = None
+        else:
+            blk_key = self._ensure_document_block_key(block)
+            layer.border_spec.pieced_center_block_key = blk_key
+            layer.border_spec.pieced_slot_fabrics = self._default_slot_fabrics(
+                block, layer.border_spec.pieced_slot_fabrics
+            )
+        self._mark_modified_and_redraw()
+
+    def set_border_corner_block(self, layer_id: str, block: Block | None) -> None:
+        """Set or clear the cornerstone / dedicated corner block on a BorderLayer."""
+        layer = self._document.get_layer(layer_id)
+        if not isinstance(layer, BorderLayer):
+            return
+        if block is None:
+            layer.border_spec.cornerstone_block_key = None
+        else:
+            blk_key = self._ensure_document_block_key(block)
+            layer.border_spec.cornerstone_block_key = blk_key
+            layer.border_spec.pieced_slot_fabrics = self._default_slot_fabrics(
+                block, layer.border_spec.pieced_slot_fabrics
+            )
+        self._mark_modified_and_redraw()
+
+    def rotate_pieced_border_unit(
+        self,
+        layer_id: str,
+        edge: str,
+        unit_index: int,
+        *,
+        step_deg: int = 90,
+        reset: bool = False,
+    ) -> bool:
+        """Apply or reset a per-unit rotation override on a pieced BorderLayer."""
+        if edge not in BORDER_EDGES or unit_index < 0:
+            return False
+        try:
+            layer = self._document.get_layer(layer_id)
+        except KeyError:
+            return False
+        if not isinstance(layer, BorderLayer) or layer.border_spec.fill_mode != "pieced":
+            return False
+        if layer.locked:
+            self.statusBar().showMessage("Target layer is locked.", 2000)
+            return False
+
+        overrides = layer.border_spec.pieced_unit_overrides
+        edge_map = overrides.setdefault(edge, {})
+        if reset:
+            if unit_index not in edge_map:
+                return False
+            del edge_map[unit_index]
+        else:
+            new_rot = (edge_map.get(unit_index, 0) + step_deg) % 360
+            if new_rot == 0:
+                edge_map.pop(unit_index, None)
+            else:
+                edge_map[unit_index] = new_rot
+        if not edge_map:
+            overrides.pop(edge, None)
+
+        self._mark_modified_and_redraw("Rotate Pieced Border Unit")
+        self._refresh_properties_panel()
+        return True
+
+    def reset_pieced_border_unit_rotations(self, layer_id: str) -> bool:
+        """Clear all per-unit rotation overrides on a pieced BorderLayer."""
+        try:
+            layer = self._document.get_layer(layer_id)
+        except KeyError:
+            return False
+        if not isinstance(layer, BorderLayer) or not layer.border_spec.pieced_unit_overrides:
+            return False
+        if layer.locked:
+            self.statusBar().showMessage("Target layer is locked.", 2000)
+            return False
+        layer.border_spec.pieced_unit_overrides.clear()
+        self._mark_modified_and_redraw("Reset Pieced Border Unit Rotations")
+        self._refresh_properties_panel()
+        return True
+
+    def fit_pieced_border_whole_units(self, layer_id: str) -> bool:
+        """Insert a spacer border (or snap unit length) so whole units fit evenly on all edges."""
+        try:
+            layer = self._document.get_layer(layer_id)
+        except KeyError:
+            return False
+        if not isinstance(layer, BorderLayer) or layer.locked:
+            return False
+        spec = layer.border_spec
+        if spec.fill_mode != "pieced":
+            return False
+
+        analysis = analyze_pieced_border_fit(spec)
+        if analysis.all_exact:
+            spec.pieced_lock_unit_size = True
+            self._mark_modified_and_redraw("Lock Pieced Border Unit Size")
+            self._refresh_properties_panel()
+            self.statusBar().showMessage(
+                "Pieced border already fits whole units on all edges.", 4000
+            )
+            return True
+
+        spacer_fab = next(iter(spec.edge_fabrics.values()), None) or spec.pieced_slot_fabrics.get(1)
+        spacer_edges = {e: spacer_fab for e in BORDER_EDGES} if spacer_fab else {}
+        spacer_id, _ = self._next_layer_id_and_name()
+        idx = self._document.layers.index(layer)
+
+        if spec.fit_to_canvas:
+            lr, tb = analysis.spacer_lr_in, analysis.spacer_tb_in
+            outer = spec.outer_bounds_in()
+            rem_w = outer.width - spec.widths_in.left - spec.widths_in.right - 2.0 * lr
+            rem_h = outer.height - spec.widths_in.top - spec.widths_in.bottom - 2.0 * tb
+            if rem_w >= 4.0 and rem_h >= 4.0 and (lr > 0.0 or tb > 0.0):
+                spacer = BorderLayer(
+                    id=spacer_id,
+                    name=f"{layer.name} Spacer",
+                    border_spec=BorderSpec(
+                        widths_in=BorderWidths(top=tb, right=lr, bottom=tb, left=lr),
+                        corner_style="butt",
+                        fill_mode="solid",
+                        edge_fabrics=spacer_edges,
+                        fit_to_canvas=True,
+                    ),
+                )
+                self._document.layers.insert(idx + 1, spacer)
+                spec.pieced_lock_unit_size = True
+                sync_document_layout(self._document)
+                msg = (
+                    f'Added "{spacer.name}" ({lr:.2f}" L/R × {tb:.2f}" T/B) '
+                    f'for whole {spec.pieced_unit_length_in:.2f}" pieced units'
+                )
+            else:
+                spec.pieced_unit_length_in = analysis.suggested_unit_length_in
+                spec.pieced_lock_unit_size = True
+                msg = f'Adjusted unit length to {spec.pieced_unit_length_in:.2f}" for whole units'
+        else:
+            lr, tb = analysis.outward_spacer_lr_in, analysis.outward_spacer_tb_in
+            ib = spec.inner_bounds_in
+            spacer_spec = BorderSpec(
+                inner_bounds_in=RectBounds(ib.x, ib.y, ib.width, ib.height),
+                widths_in=BorderWidths(top=tb, right=lr, bottom=tb, left=lr),
+                corner_style="butt",
+                fill_mode="solid",
+                edge_fabrics=spacer_edges,
+                fit_to_canvas=False,
+            )
+            spacer = BorderLayer(id=spacer_id, name=f"{layer.name} Spacer", border_spec=spacer_spec)
+            self._document.layers.insert(idx, spacer)
+            spec.inner_bounds_in = spacer_spec.outer_bounds_in()
+            spec.pieced_lock_unit_size = True
+            outer = spec.outer_bounds_in()
+            self._document.width_in = max(self._document.width_in, outer.x + outer.width)
+            self._document.height_in = max(self._document.height_in, outer.y + outer.height)
+            msg = f'Added outward "{spacer.name}" ({lr:.2f}" L/R × {tb:.2f}" T/B) for whole units'
+
+        self._mark_modified_and_redraw("Fit Whole Pieced Border Units")
+        self._refresh_layers_panel()
+        self.statusBar().showMessage(msg, 5000)
+        return True
 
     def fit_grid_units_to_inner_body(self, layer_id: str) -> bool:
         """Adjust cols/rows or piece size so whole units fit cleanly inside the inner body."""

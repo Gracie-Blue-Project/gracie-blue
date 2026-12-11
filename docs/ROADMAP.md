@@ -27,7 +27,7 @@ For completed Milestones 1–23, SQLite schema (`library.db`), and `.gracie` JSO
     - **Reusable `AppliqueMotif` Library & Palette Tab:** Store multi-piece appliqué motifs as first-class assets in SQLite alongside Blocks and FPP Patterns, with a dedicated **Motifs** tab in the Library palette, starter motifs, `.graciemotif` pack import/export, and one-click stamping & recoloring onto Freeform layers.
     - **Appliqué Motif Designer Workshop:** Focused vector workshop dialog (matching Block Designer and FPP Designer) with Bezier curve handles, `4×` / `8×` radial wreath symmetry, Grouping/Ungrouping, Boolean Weld & Punch Hole, and optional underlap bulk-trimming.
 
-26. **Milestone 26 — Pieced Border Rotation, Symmetry & Whole-Unit Fitting *(Planned)*:**
+26. **Milestone 26 — Pieced Border Rotation, Symmetry & Whole-Unit Fitting *(Done)*:**
     - **Lock Unit Size & Fit Whole Units (Spacer Border Math):** Keep every unit at the exact `pieced_unit_length_in` on all edges, show a live mismatch warning, and provide one-click **Fit Whole Units** spacer-border math so both directions take exact whole units.
     - **Unit Rotation Controls:** Base Rotation (`0°/90°/180°/270°`), Alternate Rotation (every other unit `90°` or `180°`), and per-unit click-to-rotate overrides (`pieced_unit_overrides`).
     - **Symmetry Modes:** Edge Symmetry (`None`, `Mirror at Center Inward/Outward`, optional dedicated Center Unit) and Around-Quilt Symmetry (`Rotational` vs. `Mirror`).

@@ -1,7 +1,7 @@
 # Gracie Blue — Session Handoff
 
 ## 1. Goal & Current Status
-**Gracie Blue** is a cross-platform desktop quilt design studio built with Python 3.13, PySide6, Pillow and SQLite. The repo is https://github.com/Gracie-Blue-Project/gracie-blue. Milestones 1–23 are done.
+**Gracie Blue** is a cross-platform desktop quilt design studio built with Python 3.13, PySide6, Pillow and SQLite. The repo is https://github.com/Gracie-Blue-Project/gracie-blue. Milestones 1–23 and 26 are done.
 - Latest GitHub release is **`v0.1.0-beta.6`** (tagged at `cee4648`).
 - The codebase was restructured for modular AI-agent navigation (`AGENTS.md`, `.ignore`, split packages, `src`-mirrored `tests/`), passing **254 tests** with **0 ruff errors**.
 - Older GitHub releases, tags (`beta.1`–`beta.5`) and Actions build artifacts were deleted. Only `beta.6` is available on GitHub.
@@ -27,13 +27,9 @@
 - **Before every commit:** `uv run ruff check -q .` must be clean and `QT_QPA_PLATFORM=offscreen uv run pytest -q -x` must pass.
 
 ## 4. Known Issues / Blockers
-- **Pieced borders stretch units:** `_pieced_edge_pieces()` uses `round(span / unit_len)` separately for each edge, so units stretch differently on top/bottom vs. sides. Milestone 26 fixes this.
-- **Butt-corner strip direction is fixed:** top/bottom strips always run the full width. Milestone 26 plans a Strip Orientation option.
-- **Pieced border rotation:** no per-unit rotation, alternate rotation or mirroring yet; cornerstone is the only corner option.
 - **Planned, not started:**
   - Milestone 24: laser and digital cutter cut sheets (SVG/DXF)
   - Milestone 25: appliqué motif designer workshop
-  - Milestone 26: pieced border rotation, symmetry, whole-unit fitting, strip orientation and corner behavior
   - Milestone 27: block repeat sequences, scrappy fabric cycling, multi-row borders and repeat offset
 - **Open wishlist items (not on the roadmap yet):**
   - FPP Designer: allow unlimited or many more sections (currently capped at `A`–`F`).
@@ -44,7 +40,5 @@
   - **Low priority:** Pantograph (edge-to-edge quilting stitch pattern) designer + file import/export.
 
 ## 5. Immediate Next Step
-1. Ask the user which milestone is next: **Milestone 26** (most recent discussion) or **Milestone 24** (next in roadmap order). If they pick 26, start with:
-   - The Lock Unit Size / Fit Whole Units fix in `geometry/borders.py::_pieced_edge_pieces`.
-   - Strip Orientation in `_solid_edge_polygons`, with a new `BorderSpec` field, `storage/project_io.py` save/load support, a `ui/properties_panel/border_section.py` control, yardage updates and tests.
+1. Ask the user which milestone is next: **Milestone 24** (laser/digital cutter cut sheets), **Milestone 25** (appliqué motif designer), or **Milestone 27** (pieced border sequences, scrappy cycling & multi-row borders).
 2. Also ask whether the open FPP wishlist items (more sections, block-style FPP placement, library management) should become a milestone or a quick polish pass. Pantograph designer/import-export is low priority — don't suggest it first; ask which pantograph file formats matter before starting it.

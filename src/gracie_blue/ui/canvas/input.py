@@ -724,6 +724,7 @@ class CanvasInputMixin:
                 target_item.region_kind,
                 target_item.region_name,
                 target_item.color_slot,
+                target_item.unit_index,
                 button,
                 modifiers,
             )

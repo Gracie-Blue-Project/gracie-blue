@@ -17,8 +17,11 @@ from gracie_blue.geometry.block_builder import (
 )
 from gracie_blue.geometry.borders import (
     BorderPiece,
+    PiecedBorderFitAnalysis,
+    PiecedEdgeFit,
     ShapedBorderInfo,
     add_stacked_border_layer,
+    analyze_pieced_border_fit,
     analyze_shaped_border,
     build_border_pieces,
     build_shaped_outer_silhouette,
@@ -28,6 +31,7 @@ from gracie_blue.geometry.borders import (
     outermost_shaped_border_layer,
     shift_document_layers,
     sync_document_layout,
+    transform_pieced_unit_points,
 )
 from gracie_blue.geometry.fpp import (
     FPPDesignerPiece,
@@ -110,6 +114,8 @@ __all__ = [
     "ModularGrid",
     "ModularSnapGuide",
     "OnPointGrid",
+    "PiecedBorderFitAnalysis",
+    "PiecedEdgeFit",
     "SashingPiece",
     "Segment",
     "ShapedBorderInfo",
@@ -121,6 +127,7 @@ __all__ = [
     "TumblerGrid",
     "WeddingRingGrid",
     "add_stacked_border_layer",
+    "analyze_pieced_border_fit",
     "analyze_shaped_border",
     "applique_shape_points",
     "apply_symmetry_to_curve",
@@ -165,6 +172,7 @@ __all__ = [
     "sync_document_layout",
     "transform_normalized_point",
     "transform_normalized_polygon",
+    "transform_pieced_unit_points",
     "validate_fpp_section_sewing_order",
     "wedding_ring_region_kind",
     "world_fpp_piece_polygons",

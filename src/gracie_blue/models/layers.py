@@ -22,6 +22,10 @@ BorderCorner = Literal["top_left", "top_right", "bottom_right", "bottom_left"]
 CornerStyle = Literal["butt", "mitered", "cornerstone"]
 BorderFillMode = Literal["solid", "pieced"]
 BorderEdgeShape = Literal["straight", "scalloped", "rounded", "wavy", "sawtooth"]
+BorderStripOrientation = Literal["top_bottom_full", "sides_full", "pinwheel_cw", "pinwheel_ccw"]
+PiecedEdgeSymmetry = Literal["none", "mirror_inward", "mirror_outward"]
+PiecedQuiltSymmetry = Literal["rotational", "mirror"]
+PiecedCornerMode = Literal["cornerstone", "continuous", "dedicated_corner"]
 
 BORDER_EDGES: tuple[BorderEdge, ...] = ("top", "right", "bottom", "left")
 BORDER_CORNERS: tuple[BorderCorner, ...] = (
@@ -45,6 +49,43 @@ BORDER_EDGE_SHAPE_LABELS: dict[BorderEdgeShape, str] = {
     "rounded": "Rounded Corners",
     "wavy": "Wavy / Swag",
     "sawtooth": "Sawtooth / Prairie-Point",
+}
+BORDER_STRIP_ORIENTATIONS: tuple[BorderStripOrientation, ...] = (
+    "top_bottom_full",
+    "sides_full",
+    "pinwheel_cw",
+    "pinwheel_ccw",
+)
+BORDER_STRIP_ORIENTATION_LABELS: dict[BorderStripOrientation, str] = {
+    "top_bottom_full": "Top & Bottom Full Width",
+    "sides_full": "Sides Full Length",
+    "pinwheel_cw": "Pinwheel / Partial Seam (CW)",
+    "pinwheel_ccw": "Pinwheel / Partial Seam (CCW)",
+}
+PIECED_EDGE_SYMMETRIES: tuple[PiecedEdgeSymmetry, ...] = (
+    "none",
+    "mirror_inward",
+    "mirror_outward",
+)
+PIECED_EDGE_SYMMETRY_LABELS: dict[PiecedEdgeSymmetry, str] = {
+    "none": "None (Repeat)",
+    "mirror_inward": "Mirror at Center (Inward)",
+    "mirror_outward": "Mirror at Center (Outward)",
+}
+PIECED_QUILT_SYMMETRIES: tuple[PiecedQuiltSymmetry, ...] = ("rotational", "mirror")
+PIECED_QUILT_SYMMETRY_LABELS: dict[PiecedQuiltSymmetry, str] = {
+    "rotational": "Rotational (4-Fold)",
+    "mirror": "Mirror Across Quilt",
+}
+PIECED_CORNER_MODES: tuple[PiecedCornerMode, ...] = (
+    "cornerstone",
+    "continuous",
+    "dedicated_corner",
+)
+PIECED_CORNER_MODE_LABELS: dict[PiecedCornerMode, str] = {
+    "cornerstone": "Cornerstone",
+    "continuous": "Continuous (Auto-Turn)",
+    "dedicated_corner": "Dedicated Corner Unit",
 }
 
 
@@ -232,6 +273,15 @@ class BorderSpec:
     edge_shape: BorderEdgeShape = "straight"
     edge_repeat_in: float = 6.0
     edge_depth_in: float = 1.5
+    strip_orientation: BorderStripOrientation = "top_bottom_full"
+    pieced_lock_unit_size: bool = False
+    pieced_base_rotation_deg: int = 0
+    pieced_alternate_rotation_deg: int = 0
+    pieced_edge_symmetry: PiecedEdgeSymmetry = "none"
+    pieced_center_block_key: str | None = None
+    pieced_quilt_symmetry: PiecedQuiltSymmetry = "rotational"
+    pieced_corner_mode: PiecedCornerMode = "cornerstone"
+    pieced_unit_overrides: dict[str, dict[int, int]] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
         if self.corner_style not in CORNER_STYLES:
@@ -240,12 +290,26 @@ class BorderSpec:
             raise ValueError(f"Unsupported fill_mode: {self.fill_mode!r}.")
         if self.edge_shape not in BORDER_EDGE_SHAPES:
             raise ValueError(f"Unsupported edge_shape: {self.edge_shape!r}.")
+        if self.strip_orientation not in BORDER_STRIP_ORIENTATIONS:
+            raise ValueError(f"Unsupported strip_orientation: {self.strip_orientation!r}.")
+        if self.pieced_edge_symmetry not in PIECED_EDGE_SYMMETRIES:
+            raise ValueError(f"Unsupported pieced_edge_symmetry: {self.pieced_edge_symmetry!r}.")
+        if self.pieced_quilt_symmetry not in PIECED_QUILT_SYMMETRIES:
+            raise ValueError(f"Unsupported pieced_quilt_symmetry: {self.pieced_quilt_symmetry!r}.")
+        if self.pieced_corner_mode not in PIECED_CORNER_MODES:
+            raise ValueError(f"Unsupported pieced_corner_mode: {self.pieced_corner_mode!r}.")
         if self.edge_repeat_in <= 0:
             raise ValueError("edge_repeat_in must be positive.")
         if self.edge_depth_in <= 0:
             raise ValueError("edge_depth_in must be positive.")
         if self.pieced_unit_length_in <= 0:
             raise ValueError("pieced_unit_length_in must be positive.")
+        self.pieced_base_rotation_deg = int(self.pieced_base_rotation_deg) % 360
+        if self.pieced_base_rotation_deg not in (0, 90, 180, 270):
+            raise ValueError("pieced_base_rotation_deg must be one of 0, 90, 180, 270.")
+        self.pieced_alternate_rotation_deg = int(self.pieced_alternate_rotation_deg) % 360
+        if self.pieced_alternate_rotation_deg not in (0, 90, 180, 270):
+            raise ValueError("pieced_alternate_rotation_deg must be one of 0, 90, 180, 270.")
         for edge in self.edge_fabrics:
             if edge not in BORDER_EDGES:
                 raise ValueError(f"Invalid border edge key: {edge!r}.")
@@ -253,6 +317,23 @@ class BorderSpec:
             if corner not in BORDER_CORNERS:
                 raise ValueError(f"Invalid cornerstone key: {corner!r}.")
         self.pieced_slot_fabrics = {int(k): v for k, v in self.pieced_slot_fabrics.items()}
+        normalized_overrides: dict[str, dict[int, int]] = {}
+        for edge, unit_map in self.pieced_unit_overrides.items():
+            if edge not in BORDER_EDGES:
+                raise ValueError(f"Invalid pieced_unit_overrides edge key: {edge!r}.")
+            cleaned_map: dict[int, int] = {}
+            for raw_idx, raw_rot in unit_map.items():
+                uidx = int(raw_idx)
+                if uidx < 0:
+                    raise ValueError(f"Unit index must be non-negative, got {uidx}.")
+                urot = int(raw_rot) % 360
+                if urot not in (0, 90, 180, 270):
+                    raise ValueError(f"Unit rotation override must be 0/90/180/270, got {urot}.")
+                if urot != 0:
+                    cleaned_map[uidx] = urot
+            if cleaned_map:
+                normalized_overrides[edge] = cleaned_map
+        self.pieced_unit_overrides = normalized_overrides
 
     def outer_bounds_in(self) -> RectBounds:
         return RectBounds(

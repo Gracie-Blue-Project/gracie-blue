@@ -356,8 +356,16 @@ class MainWindow(
         self.properties_panel.border_spec_changed.connect(self.update_border_layer_spec)
         self.properties_panel.border_fabric_applied.connect(self.apply_border_fabric)
         self.properties_panel.border_pieced_block_changed.connect(self.set_border_pieced_block)
+        self.properties_panel.border_center_block_changed.connect(self.set_border_center_block)
+        self.properties_panel.border_corner_block_changed.connect(self.set_border_corner_block)
         self.properties_panel.fit_quilt_bounds_requested.connect(self.fit_quilt_bounds_to_layers)
         self.properties_panel.fit_grid_units_requested.connect(self.fit_grid_units_to_inner_body)
+        self.properties_panel.fit_border_units_requested.connect(
+            self.fit_pieced_border_whole_units
+        )
+        self.properties_panel.reset_border_unit_rotations_requested.connect(
+            self.reset_pieced_border_unit_rotations
+        )
         self.properties_panel.wrap_border_requested.connect(self.wrap_border_around_lower_layers)
         self.properties_panel.freeform_item_selected.connect(
             self._on_properties_freeform_selected

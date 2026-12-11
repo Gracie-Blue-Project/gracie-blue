@@ -21,9 +21,12 @@ from PySide6.QtWidgets import (
 from gracie_blue.models import (
     BORDER_EDGE_SHAPE_LABELS,
     BORDER_EDGE_SHAPES,
+    BORDER_STRIP_ORIENTATION_LABELS,
+    BORDER_STRIP_ORIENTATIONS,
     Block,
     BorderEdgeShape,
     BorderFillMode,
+    BorderStripOrientation,
     BorderWidths,
     CornerStyle,
     Fabric,
@@ -250,6 +253,10 @@ class AddBorderDialog(QDialog):
         self.corner_style_combo.addItem("Mitered (45° Corners)", "mitered")
         self.corner_style_combo.addItem("Cornerstone (Corner Squares)", "cornerstone")
 
+        self.strip_orientation_combo = QComboBox()
+        for so in BORDER_STRIP_ORIENTATIONS:
+            self.strip_orientation_combo.addItem(BORDER_STRIP_ORIENTATION_LABELS[so], so)
+
         self.edge_shape_combo = QComboBox()
         for es in BORDER_EDGE_SHAPES:
             self.edge_shape_combo.addItem(BORDER_EDGE_SHAPE_LABELS[es], es)
@@ -331,6 +338,7 @@ class AddBorderDialog(QDialog):
         form.addRow("", self.link_widths_check)
         form.addRow("Edge Widths:", widths_row)
         form.addRow("Corner Style:", self.corner_style_combo)
+        form.addRow("Strip Orientation:", self.strip_orientation_combo)
         form.addRow("Outer Edge Shape:", self.edge_shape_combo)
         form.addRow("Edge Repeat:", self.edge_repeat_spin)
         form.addRow("Edge Depth / Radius:", self.edge_depth_spin)
@@ -429,11 +437,14 @@ class AddBorderDialog(QDialog):
 
     def _sync_mode_fields(self) -> None:
         is_pieced = self.fill_mode_combo.currentData() == "pieced"
-        is_cornerstone = self.corner_style_combo.currentData() == "cornerstone"
+        corner_style = str(self.corner_style_combo.currentData() or "butt")
+        is_butt = corner_style == "butt"
+        is_cornerstone = corner_style == "cornerstone"
         edge_shape = str(self.edge_shape_combo.currentData() or "straight")
         is_shaped = edge_shape != "straight"
         uses_repeat = edge_shape in ("scalloped", "wavy", "sawtooth")
         for field, enabled in (
+            (self.strip_orientation_combo, is_butt),
             (self.edge_repeat_spin, uses_repeat),
             (self.edge_depth_spin, is_shaped),
             (self.pieced_block_combo, is_pieced),
@@ -447,6 +458,7 @@ class AddBorderDialog(QDialog):
 
     def build_config(self) -> dict[str, object]:
         corner_style: CornerStyle = self.corner_style_combo.currentData()
+        strip_orientation: BorderStripOrientation = self.strip_orientation_combo.currentData()
         fill_mode: BorderFillMode = self.fill_mode_combo.currentData()
         edge_shape: BorderEdgeShape = self.edge_shape_combo.currentData()
         return {
@@ -458,6 +470,7 @@ class AddBorderDialog(QDialog):
                 left=self.left_spin.value(),
             ),
             "corner_style": corner_style,
+            "strip_orientation": strip_orientation,
             "fill_mode": fill_mode,
             "edge_shape": edge_shape,
             "edge_repeat_in": self.edge_repeat_spin.value(),

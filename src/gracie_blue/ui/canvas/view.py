@@ -64,8 +64,8 @@ class QuiltCanvasView(
         str, str, int, object, object
     )  # layer_id, cell_key, patch_index, button, modifiers
     border_clicked = Signal(
-        str, str, str, object, object, object
-    )  # layer_id, region_kind, region_name, color_slot, button, modifiers
+        str, str, str, object, object, object, object
+    )  # layer_id, region_kind, region_name, color_slot, unit_index, button, modifiers
     freeform_item_clicked = Signal(
         str, str, str, object, object, object
     )  # layer_id, item_kind ("polygon"|"block"), item_id, patch_index|None, button, modifiers

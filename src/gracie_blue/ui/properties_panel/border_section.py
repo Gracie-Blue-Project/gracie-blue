@@ -5,14 +5,24 @@ from PySide6.QtWidgets import (
     QComboBox,
     QFormLayout,
     QHBoxLayout,
+    QLabel,
     QPushButton,
     QVBoxLayout,
     QWidget,
 )
 
+from gracie_blue.geometry import analyze_pieced_border_fit
 from gracie_blue.models import (
     BORDER_EDGE_SHAPE_LABELS,
     BORDER_EDGE_SHAPES,
+    BORDER_STRIP_ORIENTATION_LABELS,
+    BORDER_STRIP_ORIENTATIONS,
+    PIECED_CORNER_MODE_LABELS,
+    PIECED_CORNER_MODES,
+    PIECED_EDGE_SYMMETRIES,
+    PIECED_EDGE_SYMMETRY_LABELS,
+    PIECED_QUILT_SYMMETRIES,
+    PIECED_QUILT_SYMMETRY_LABELS,
     Block,
     BorderLayer,
     BorderSpec,
@@ -57,6 +67,14 @@ class BorderSectionMixin:
         self.border_corner_combo.addItem("Mitered (45°)", "mitered")
         self.border_corner_combo.addItem("Cornerstone", "cornerstone")
 
+        self.border_strip_orient_combo = QComboBox()
+        for so in BORDER_STRIP_ORIENTATIONS:
+            self.border_strip_orient_combo.addItem(BORDER_STRIP_ORIENTATION_LABELS[so], so)
+        self.border_strip_orient_combo.setToolTip(
+            "Choose which strips run full length on Butt corners "
+            "(updates strip cutting lengths in Yardage Estimator)"
+        )
+
         self.border_fill_combo = QComboBox()
         self.border_fill_combo.addItem("Solid Strips", "solid")
         self.border_fill_combo.addItem("Pieced Border", "pieced")
@@ -80,6 +98,78 @@ class BorderSectionMixin:
 
         self.border_pieced_block_combo = QComboBox()
         self.border_pieced_unit_spin = self._make_inch_spin(0.5, 24.0, 4.0)
+        self.border_pieced_lock_check = QCheckBox("Lock exact unit size (no stretching)")
+        self.border_pieced_lock_check.setToolTip(
+            "Keep every pieced unit at the exact Unit Length across all edges instead of "
+            "stretching top/bottom vs. sides independently"
+        )
+        self.border_fit_status_label = QLabel("")
+        self.border_fit_status_label.setWordWrap(True)
+        self.fit_border_units_btn = QPushButton("Fit Whole Units")
+        self.fit_border_units_btn.setToolTip(
+            "Insert a matching solid spacer border (or adjust unit length) so whole pieced "
+            "units fit evenly on both top/bottom and side edges"
+        )
+        self.fit_border_units_btn.clicked.connect(self._on_fit_border_units_clicked)
+
+        self.border_pieced_base_rot_combo = QComboBox()
+        for deg in (0, 90, 180, 270):
+            self.border_pieced_base_rot_combo.addItem(f"{deg}°", deg)
+        self.border_pieced_base_rot_combo.setToolTip(
+            "Base block rotation applied before each edge's automatic outward turn"
+        )
+
+        self.border_pieced_alt_rot_combo = QComboBox()
+        for label, deg in (
+            ("None (0°)", 0),
+            ("90° CW", 90),
+            ("180°", 180),
+            ("270° (90° CCW)", 270),
+        ):
+            self.border_pieced_alt_rot_combo.addItem(label, deg)
+        self.border_pieced_alt_rot_combo.setToolTip(
+            "Extra rotation on every other unit (e.g. zigzag or sawtooth from a single HST)"
+        )
+
+        self.border_pieced_edge_sym_combo = QComboBox()
+        for esym in PIECED_EDGE_SYMMETRIES:
+            self.border_pieced_edge_sym_combo.addItem(PIECED_EDGE_SYMMETRY_LABELS[esym], esym)
+        self.border_pieced_edge_sym_combo.setToolTip(
+            "Mirror repeating units across the center of each border edge"
+        )
+
+        self.border_pieced_center_block_combo = QComboBox()
+        self.border_pieced_center_block_combo.setToolTip(
+            "Optional block placed in the middle slot when an edge has an odd number of units"
+        )
+
+        self.border_pieced_quilt_sym_combo = QComboBox()
+        for qsym in PIECED_QUILT_SYMMETRIES:
+            self.border_pieced_quilt_sym_combo.addItem(PIECED_QUILT_SYMMETRY_LABELS[qsym], qsym)
+        self.border_pieced_quilt_sym_combo.setToolTip(
+            "Choose 4-fold Rotational turning around the quilt or Mirror reflection across edges"
+        )
+
+        self.border_pieced_corner_mode_combo = QComboBox()
+        for cmode in PIECED_CORNER_MODES:
+            self.border_pieced_corner_mode_combo.addItem(PIECED_CORNER_MODE_LABELS[cmode], cmode)
+        self.border_pieced_corner_mode_combo.setToolTip(
+            "How Cornerstone squares behave in a pieced border: solid/cornerstone block, "
+            "continuous turned border unit, or a dedicated rotated corner block"
+        )
+
+        self.border_corner_block_combo = QComboBox()
+        self.border_corner_block_combo.setToolTip(
+            "Block used in the 4 corners for Cornerstone or Dedicated Corner Unit mode"
+        )
+
+        self.reset_border_unit_rot_btn = QPushButton("Reset Unit Rotations")
+        self.reset_border_unit_rot_btn.setToolTip(
+            "Clear per-unit click-to-rotate overrides made with the Rotate tool"
+        )
+        self.reset_border_unit_rot_btn.clicked.connect(
+            self._on_reset_border_unit_rotations_clicked
+        )
 
         self.border_edge_fabric_combo = QComboBox()
         self.border_edge_color_btn = QPushButton("Color…")
@@ -127,12 +217,24 @@ class BorderSectionMixin:
         form.addRow("Bottom Width:", self.border_bottom_spin)
         form.addRow("Left Width:", self.border_left_spin)
         form.addRow("Corners:", self.border_corner_combo)
+        form.addRow("Strip Orientation:", self.border_strip_orient_combo)
         form.addRow("Outer Edge:", self.border_edge_shape_combo)
         form.addRow("Edge Repeat:", self.border_edge_repeat_spin)
         form.addRow("Edge Depth / Radius:", self.border_edge_depth_spin)
         form.addRow("Fill Mode:", self.border_fill_combo)
         form.addRow("Pieced Unit:", self.border_pieced_block_combo)
         form.addRow("Unit Length:", self.border_pieced_unit_spin)
+        form.addRow("", self.border_pieced_lock_check)
+        form.addRow("Unit Fit:", self.border_fit_status_label)
+        form.addRow("", self.fit_border_units_btn)
+        form.addRow("Base Rotation:", self.border_pieced_base_rot_combo)
+        form.addRow("Alternate Rotation:", self.border_pieced_alt_rot_combo)
+        form.addRow("Edge Symmetry:", self.border_pieced_edge_sym_combo)
+        form.addRow("Center Unit:", self.border_pieced_center_block_combo)
+        form.addRow("Quilt Symmetry:", self.border_pieced_quilt_sym_combo)
+        form.addRow("Corner Behavior:", self.border_pieced_corner_mode_combo)
+        form.addRow("Corner Block:", self.border_corner_block_combo)
+        form.addRow("", self.reset_border_unit_rot_btn)
         form.addRow("Edge Fabric / Color:", self._border_edge_row)
         form.addRow("Corner / Alt:", self._border_secondary_row)
         form.addRow("Inner X:", self.border_inner_x_spin)
@@ -151,6 +253,9 @@ class BorderSectionMixin:
 
         self.border_fit_canvas_check.toggled.connect(self._on_border_spec_widget_changed)
         self.border_corner_combo.currentIndexChanged.connect(self._on_border_spec_widget_changed)
+        self.border_strip_orient_combo.currentIndexChanged.connect(
+            self._on_border_spec_widget_changed
+        )
         self.border_edge_shape_combo.currentIndexChanged.connect(
             self._on_border_spec_widget_changed
         )
@@ -158,6 +263,22 @@ class BorderSectionMixin:
         self.border_edge_depth_spin.valueChanged.connect(self._on_border_spec_widget_changed)
         self.border_fill_combo.currentIndexChanged.connect(self._on_border_spec_widget_changed)
         self.border_pieced_unit_spin.valueChanged.connect(self._on_border_spec_widget_changed)
+        self.border_pieced_lock_check.toggled.connect(self._on_border_spec_widget_changed)
+        self.border_pieced_base_rot_combo.currentIndexChanged.connect(
+            self._on_border_spec_widget_changed
+        )
+        self.border_pieced_alt_rot_combo.currentIndexChanged.connect(
+            self._on_border_spec_widget_changed
+        )
+        self.border_pieced_edge_sym_combo.currentIndexChanged.connect(
+            self._on_border_spec_widget_changed
+        )
+        self.border_pieced_quilt_sym_combo.currentIndexChanged.connect(
+            self._on_border_spec_widget_changed
+        )
+        self.border_pieced_corner_mode_combo.currentIndexChanged.connect(
+            self._on_border_spec_widget_changed
+        )
         for spin in (
             self.border_inner_x_spin,
             self.border_inner_y_spin,
@@ -168,6 +289,12 @@ class BorderSectionMixin:
 
         self.border_pieced_block_combo.currentIndexChanged.connect(
             self._on_border_pieced_block_changed
+        )
+        self.border_pieced_center_block_combo.currentIndexChanged.connect(
+            self._on_border_center_block_changed
+        )
+        self.border_corner_block_combo.currentIndexChanged.connect(
+            self._on_border_corner_block_changed
         )
         self.border_edge_fabric_combo.currentIndexChanged.connect(
             lambda _i: self._on_border_fabric_combo_changed("edge")
@@ -183,24 +310,32 @@ class BorderSectionMixin:
         border_layout.addStretch(1)
         self.type_stack.addWidget(border_page)
 
-    def _select_pieced_block_in_combo(
+    def _select_block_in_combo(
         self,
-        bspec: BorderSpec,
+        combo: QComboBox,
+        block_key: str | None,
         document: QuiltDocument | None,
     ) -> None:
-        if bspec.pieced_block_key is None or document is None:
-            self.border_pieced_block_combo.setCurrentIndex(0)
+        if block_key is None or document is None:
+            combo.setCurrentIndex(0)
             return
-        blk = document.blocks.get(bspec.pieced_block_key)
+        blk = document.blocks.get(block_key)
         if blk is None:
-            self.border_pieced_block_combo.setCurrentIndex(0)
+            combo.setCurrentIndex(0)
             return
-        for idx in range(1, self.border_pieced_block_combo.count()):
-            item_blk = self.border_pieced_block_combo.itemData(idx)
+        for idx in range(1, combo.count()):
+            item_blk = combo.itemData(idx)
             if isinstance(item_blk, Block) and item_blk.name == blk.name:
-                self.border_pieced_block_combo.setCurrentIndex(idx)
+                combo.setCurrentIndex(idx)
                 return
-        self.border_pieced_block_combo.setCurrentIndex(0)
+        combo.setCurrentIndex(0)
+
+    def _refresh_border_fit_status(self, bspec: BorderSpec) -> None:
+        if bspec.fill_mode != "pieced":
+            self.border_fit_status_label.setText("")
+            return
+        analysis = analyze_pieced_border_fit(bspec)
+        self.border_fit_status_label.setText(analysis.status_message)
 
     def _select_border_fabrics_in_combos(
         self,
@@ -229,12 +364,25 @@ class BorderSectionMixin:
 
     def _sync_border_enabled_fields(self) -> None:
         is_pieced = self.border_fill_combo.currentData() == "pieced"
-        is_cornerstone = self.border_corner_combo.currentData() == "cornerstone"
+        corner_style = str(self.border_corner_combo.currentData() or "butt")
+        is_butt = corner_style == "butt"
+        is_cornerstone = corner_style == "cornerstone"
         is_constrained = self.border_fit_canvas_check.isChecked()
         edge_shape = str(self.border_edge_shape_combo.currentData() or "straight")
         is_shaped = edge_shape != "straight"
         uses_repeat = edge_shape in ("scalloped", "wavy", "sawtooth")
+        edge_sym = str(self.border_pieced_edge_sym_combo.currentData() or "none")
+        corner_mode = str(self.border_pieced_corner_mode_combo.currentData() or "cornerstone")
+        has_overrides = isinstance(self._current_layer, BorderLayer) and bool(
+            self._current_layer.border_spec.pieced_unit_overrides
+        )
         bf = self._border_form
+        sync_form_row_enabled(
+            bf,
+            self.border_strip_orient_combo,
+            is_butt,
+            disabled_reason="Strip Orientation applies to Butt corners",
+        )
         sync_form_row_enabled(
             bf,
             self.border_edge_repeat_spin,
@@ -248,11 +396,42 @@ class BorderSectionMixin:
             disabled_reason="Select a non-straight Outer Edge shape to set depth or corner radius",
         )
         pieced_reason = "Switch Fill Mode to 'Pieced Border' to configure pieced border units"
+        for field in (
+            self.border_pieced_block_combo,
+            self.border_pieced_unit_spin,
+            self.border_pieced_lock_check,
+            self.border_fit_status_label,
+            self.fit_border_units_btn,
+            self.border_pieced_base_rot_combo,
+            self.border_pieced_alt_rot_combo,
+            self.border_pieced_edge_sym_combo,
+            self.border_pieced_quilt_sym_combo,
+        ):
+            sync_form_row_enabled(bf, field, is_pieced, disabled_reason=pieced_reason)
         sync_form_row_enabled(
-            bf, self.border_pieced_block_combo, is_pieced, disabled_reason=pieced_reason
+            bf,
+            self.border_pieced_center_block_combo,
+            is_pieced and edge_sym != "none",
+            disabled_reason="Enable Edge Symmetry to choose a dedicated Center Unit",
         )
         sync_form_row_enabled(
-            bf, self.border_pieced_unit_spin, is_pieced, disabled_reason=pieced_reason
+            bf,
+            self.border_pieced_corner_mode_combo,
+            is_pieced and is_cornerstone,
+            disabled_reason="Select Cornerstone corners with Pieced Border fill mode",
+        )
+        sync_form_row_enabled(
+            bf,
+            self.border_corner_block_combo,
+            is_cornerstone
+            and (not is_pieced or corner_mode in ("cornerstone", "dedicated_corner")),
+            disabled_reason="Select Cornerstone or Dedicated Corner Unit mode",
+        )
+        sync_form_row_enabled(
+            bf,
+            self.reset_border_unit_rot_btn,
+            is_pieced and has_overrides,
+            disabled_reason="No per-unit rotation overrides to reset",
         )
         sync_form_row_enabled(
             bf,
@@ -324,7 +503,19 @@ class BorderSectionMixin:
             edge_shape=self.border_edge_shape_combo.currentData(),
             edge_repeat_in=self.border_edge_repeat_spin.inches(),
             edge_depth_in=self.border_edge_depth_spin.inches(),
+            strip_orientation=self.border_strip_orient_combo.currentData(),
+            pieced_lock_unit_size=self.border_pieced_lock_check.isChecked(),
+            pieced_base_rotation_deg=int(self.border_pieced_base_rot_combo.currentData() or 0),
+            pieced_alternate_rotation_deg=int(self.border_pieced_alt_rot_combo.currentData() or 0),
+            pieced_edge_symmetry=self.border_pieced_edge_sym_combo.currentData(),
+            pieced_center_block_key=existing.pieced_center_block_key,
+            pieced_quilt_symmetry=self.border_pieced_quilt_sym_combo.currentData(),
+            pieced_corner_mode=self.border_pieced_corner_mode_combo.currentData(),
+            pieced_unit_overrides={
+                edge: dict(umap) for edge, umap in existing.pieced_unit_overrides.items()
+            },
         )
+        self._refresh_border_fit_status(updated)
         self.border_spec_changed.emit(self._current_layer_id, updated)
 
     def _on_border_pieced_block_changed(self) -> None:
@@ -332,6 +523,26 @@ class BorderSectionMixin:
             return
         block = self.border_pieced_block_combo.currentData()
         self.border_pieced_block_changed.emit(self._current_layer_id, block)
+
+    def _on_border_center_block_changed(self) -> None:
+        if self._syncing or self._current_layer_id is None:
+            return
+        block = self.border_pieced_center_block_combo.currentData()
+        self.border_center_block_changed.emit(self._current_layer_id, block)
+
+    def _on_border_corner_block_changed(self) -> None:
+        if self._syncing or self._current_layer_id is None:
+            return
+        block = self.border_corner_block_combo.currentData()
+        self.border_corner_block_changed.emit(self._current_layer_id, block)
+
+    def _on_fit_border_units_clicked(self) -> None:
+        if self._current_layer_id is not None:
+            self.fit_border_units_requested.emit(self._current_layer_id)
+
+    def _on_reset_border_unit_rotations_clicked(self) -> None:
+        if self._current_layer_id is not None:
+            self.reset_border_unit_rotations_requested.emit(self._current_layer_id)
 
     def _on_border_fabric_combo_changed(self, target_kind: str) -> None:
         if self._syncing or self._current_layer_id is None:

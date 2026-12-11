@@ -70,8 +70,12 @@ class PropertiesPanelWidget(
     border_spec_changed = Signal(str, object)  # layer_id, BorderSpec
     border_fabric_applied = Signal(str, str, object)  # layer_id, "edge"|"secondary", Fabric
     border_pieced_block_changed = Signal(str, object)  # layer_id, Block | None
+    border_center_block_changed = Signal(str, object)  # layer_id, Block | None
+    border_corner_block_changed = Signal(str, object)  # layer_id, Block | None
     fit_quilt_bounds_requested = Signal()
     fit_grid_units_requested = Signal(str)  # layer_id
+    fit_border_units_requested = Signal(str)  # layer_id
+    reset_border_unit_rotations_requested = Signal(str)  # layer_id
     wrap_border_requested = Signal(str)  # layer_id
     freeform_item_selected = Signal(str, str, str)  # layer_id, item_kind, item_id
     freeform_item_renamed = Signal(str, str, str, str)  # layer_id, item_kind, item_id, new_name
@@ -240,8 +244,14 @@ class PropertiesPanelWidget(
         try:
             self.border_pieced_block_combo.clear()
             self.border_pieced_block_combo.addItem("Piano Keys (Strips)", None)
+            self.border_pieced_center_block_combo.clear()
+            self.border_pieced_center_block_combo.addItem("Same as Border", None)
+            self.border_corner_block_combo.clear()
+            self.border_corner_block_combo.addItem("Solid Fabric", None)
             for blk in self._blocks:
                 self.border_pieced_block_combo.addItem(blk.name, blk)
+                self.border_pieced_center_block_combo.addItem(blk.name, blk)
+                self.border_corner_block_combo.addItem(blk.name, blk)
 
             capped = self._fabrics[:100]
             for combo in (
@@ -364,6 +374,8 @@ class PropertiesPanelWidget(
 
                 c_idx = self.border_corner_combo.findData(bspec.corner_style)
                 self.border_corner_combo.setCurrentIndex(c_idx if c_idx >= 0 else 0)
+                so_idx = self.border_strip_orient_combo.findData(bspec.strip_orientation)
+                self.border_strip_orient_combo.setCurrentIndex(so_idx if so_idx >= 0 else 0)
                 es_idx = self.border_edge_shape_combo.findData(bspec.edge_shape)
                 self.border_edge_shape_combo.setCurrentIndex(es_idx if es_idx >= 0 else 0)
                 self.border_edge_repeat_spin.set_inches(bspec.edge_repeat_in)
@@ -371,8 +383,32 @@ class PropertiesPanelWidget(
                 f_idx = self.border_fill_combo.findData(bspec.fill_mode)
                 self.border_fill_combo.setCurrentIndex(f_idx if f_idx >= 0 else 0)
                 self.border_pieced_unit_spin.set_inches(bspec.pieced_unit_length_in)
+                self.border_pieced_lock_check.setChecked(bspec.pieced_lock_unit_size)
 
-                self._select_pieced_block_in_combo(bspec, document)
+                br_idx = self.border_pieced_base_rot_combo.findData(bspec.pieced_base_rotation_deg)
+                self.border_pieced_base_rot_combo.setCurrentIndex(br_idx if br_idx >= 0 else 0)
+                ar_idx = self.border_pieced_alt_rot_combo.findData(
+                    bspec.pieced_alternate_rotation_deg
+                )
+                self.border_pieced_alt_rot_combo.setCurrentIndex(ar_idx if ar_idx >= 0 else 0)
+                sym_idx = self.border_pieced_edge_sym_combo.findData(bspec.pieced_edge_symmetry)
+                self.border_pieced_edge_sym_combo.setCurrentIndex(sym_idx if sym_idx >= 0 else 0)
+                qs_idx = self.border_pieced_quilt_sym_combo.findData(bspec.pieced_quilt_symmetry)
+                self.border_pieced_quilt_sym_combo.setCurrentIndex(qs_idx if qs_idx >= 0 else 0)
+                cm_idx = self.border_pieced_corner_mode_combo.findData(bspec.pieced_corner_mode)
+                self.border_pieced_corner_mode_combo.setCurrentIndex(cm_idx if cm_idx >= 0 else 0)
+
+                self._select_block_in_combo(
+                    self.border_pieced_block_combo, bspec.pieced_block_key, document
+                )
+                self._select_block_in_combo(
+                    self.border_pieced_center_block_combo,
+                    bspec.pieced_center_block_key,
+                    document,
+                )
+                self._select_block_in_combo(
+                    self.border_corner_block_combo, bspec.cornerstone_block_key, document
+                )
                 self._select_border_fabrics_in_combos(bspec, document)
 
                 ib = bspec.inner_bounds_in
@@ -380,6 +416,7 @@ class PropertiesPanelWidget(
                 self.border_inner_y_spin.set_inches(ib.y)
                 self.border_inner_w_spin.set_inches(ib.width)
                 self.border_inner_h_spin.set_inches(ib.height)
+                self._refresh_border_fit_status(bspec)
                 self._sync_border_enabled_fields()
             elif isinstance(layer, FreeformLayer):
                 self.type_stack.setCurrentIndex(PAGE_FREEFORM)

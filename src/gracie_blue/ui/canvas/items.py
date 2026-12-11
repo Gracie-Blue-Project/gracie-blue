@@ -71,12 +71,14 @@ class BorderGraphicsItem(QGraphicsPolygonItem):
         region_kind: str,
         region_name: str,
         color_slot: int | None = None,
+        unit_index: int | None = None,
     ) -> None:
         super().__init__(polygon)
         self.layer_id = layer_id
         self.region_kind = region_kind
         self.region_name = region_name
         self.color_slot = color_slot
+        self.unit_index = unit_index
 
 
 class FreeformPolygonGraphicsItem(QGraphicsPolygonItem):
