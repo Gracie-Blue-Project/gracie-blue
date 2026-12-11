@@ -48,13 +48,14 @@
   - Milestone 27: block repeat sequences, scrappy fabric cycling, multi-row borders and repeat offset
 - **Open wishlist items (not on the roadmap yet):**
   - FPP Designer: allow unlimited or many more sections (currently capped at `A`–`F`).
-  - FPP layer grid: make snapping controllable and able to line up with other grids.
+  - FPP as placeable blocks: make `FPPPattern` placeable like regular Blocks (in Grid cells, Modular layouts, Freeform layers, and Pieced Borders) so they share grid alignment, snapping, rotation, copy/paste, and multi-select, while keeping `FPPLayer` supported for backwards compatibility and whole-quilt pictorial/Photo-to-FPP layouts.
   - FPP Library: Duplicate, Save As New, and other basic library management.
-  - Stitch Pattern Designer, plus import/export of stitch pattern files. This goes beyond the preset Quilting / Stitching Preview Overlay from Milestone 12.
+  - Designers toolbar: dedicated buttons and/or a toolbar to open the Block Designer, FPP Designer and the other pop-up designers and studios. Today they are only in the Library/Pattern menus (`main_window.py`, menu setup around lines 1447–1485; toolbars are created around lines 1569–1609).
+  - **Low priority:** Pantograph (edge-to-edge quilting stitch pattern) designer, plus import/export of pantograph files. This goes beyond the preset Quilting / Stitching Preview Overlay from Milestone 12.
 
 ## 5. Immediate Next Step
 1. Commit the roadmap, wishlist and handoff changes: `git add docs/DESIGN.md docs/WISHLIST.md docs/HANDOFF.md && git commit -m "docs: add Milestones 26-27, wishlist cleanup and session handoff"`. This needs `BypassSandbox: true`. Push only if the user asks.
 2. Ask the user which milestone is next: **Milestone 26**, which was the most recent discussion, or **Milestone 24**, the next in roadmap order. If they pick 26, start with:
    - The Lock Unit Size / Fit Whole Units fix in `geometry/borders.py::_pieced_edge_pieces`.
    - Strip Orientation in `_solid_edge_polygons`, with a new `BorderSpec` field, `project_io` save/load support, a properties panel control, yardage updates and tests.
-3. Also ask whether the open FPP wishlist items (more sections, grid snapping, library management) should become a milestone or be done as a quick polish pass. Ask the same about the stitch pattern designer and stitch file import/export. Ask which stitch file formats matter before starting on those.
+3. Also ask whether the open FPP wishlist items (more sections, block-style FPP placement, library management) should become a milestone or be done as a quick polish pass. The pantograph designer and file import/export are low priority, so don't suggest them first. Before starting them, ask which pantograph file formats matter.

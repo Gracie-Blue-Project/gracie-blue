@@ -22,18 +22,19 @@ Referenced by [DESIGN.md](DESIGN.md).
 *Small quality-of-life improvements, shortcuts, labels, or layout adjustments.*
 
 - [ ] **More FPP Designer sections:** Allow unlimited (or many more) sections in the FPP Designer. Sections are currently capped at `A–F`.
-- [ ] **Controllable FPP layer grid & snapping:** Add more options for the FPP layer grid. Right now snapping can't be controlled, doesn't line up with other grids, and has no way to be aligned to them.
+- [ ] **Place FPP patterns like Blocks (instead of requiring a dedicated FPP layer):** Make `FPPPattern` placeable anywhere a regular Block can go — Grid cells, Modular layouts, Freeform/Floating blocks, and Pieced Borders — so FPP patterns share the same grid alignment, snapping, rotation, flipping, copy/paste, and multi-select tools while keeping FPP numbering, editing, and 1:1 mirrored PDF export. Keep `FPPLayer` supported under the hood for backwards compatibility and whole-quilt pictorial/Photo-to-FPP layouts.
 - [ ] **FPP Library management:** Add basic library management for FPP patterns, such as **Duplicate**, **Save As New**, and similar actions.
+- [ ] **Dedicated Designers / Studios toolbar & buttons:** Add dedicated buttons and/or a toolbar to open the Block Designer, FPP Designer, and the other pop-up designers and studios (for example Photo-to-Quilt Studio, Smart Stash Matcher & Planner, Hero Palette, and the future Appliqué Motif Designer). Right now these can only be opened from the **Library** and **Pattern** menus or with shortcuts.
 
 ---
 
 ## Feature Wishlist & Exploratory R&D
 *Bigger features and future capabilities to consider beyond Phase 5.*
 
-- [ ] **Stitch Pattern Designer:** A designer for creating quilting stitch patterns (goes beyond the preset Quilting / Stitching Preview Overlay from Milestone 12).
-- [ ] **Import / Export Stitch Pattern Files:** Load and save stitch pattern files.
+- [ ] **Pantograph Designer *(Low priority)*:** A designer for creating pantograph (edge-to-edge) quilting stitch patterns. This goes beyond the preset Quilting / Stitching Preview Overlay from Milestone 12.
+- [ ] **Import / Export Pantograph Files *(Low priority)*:** Load and save pantograph stitch pattern files.
 - [ ] *(Add new exploratory ideas here!)*
-
+Can we create a plug-in system so people can write thier own modules for gracie blue?
 ---
 
 ## Notes & Ideas Scratchpad
