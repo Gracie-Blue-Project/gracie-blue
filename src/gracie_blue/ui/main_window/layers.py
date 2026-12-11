@@ -1,0 +1,669 @@
+from __future__ import annotations
+
+import copy
+import math
+from pathlib import Path
+
+from PySide6.QtWidgets import (
+    QFileDialog,
+)
+
+from gracie_blue.geometry import (
+    add_stacked_border_layer,
+    document_content_bounds_in,
+    grid_bounds_in,
+    shift_document_layers,
+    sync_document_layout,
+)
+from gracie_blue.models import (
+    BORDER_CORNERS,
+    BORDER_EDGES,
+    Block,
+    BorderEdgeShape,
+    BorderFillMode,
+    BorderLayer,
+    BorderSpec,
+    BorderWidths,
+    CornerStyle,
+    Fabric,
+    FreeformLayer,
+    GridLayer,
+    GridSpec,
+    RectBounds,
+    ReferenceLayer,
+)
+from gracie_blue.ui.dialogs import (
+    IMAGE_FILE_FILTER,
+    AddBorderDialog,
+    AddGridLayerDialog,
+)
+from gracie_blue.ui.textures import load_swatch_pixmap
+
+
+class MainWindowLayersMixin:
+    """MainWindowLayersMixin for MainWindow."""
+
+    # ------------------------------------------------------------------
+    # Layer management
+    # ------------------------------------------------------------------
+
+    def _refresh_layers_panel(self) -> None:
+        self.layers_panel.set_layers(
+            self._document.layers,
+            active_layer_id=self.canvas.active_layer_id,
+        )
+        self._refresh_properties_panel()
+        self._refresh_place_block_coloring_bar()
+
+    def _refresh_properties_panel(self) -> None:
+        layer_id = self.canvas.active_layer_id
+        active_layer = None
+        if layer_id is not None:
+            try:
+                active_layer = self._document.get_layer(layer_id)
+            except KeyError:
+                active_layer = None
+        self.properties_panel.set_layer(active_layer, document=self._document)
+        self._sync_grid_mode_ui()
+
+    def _next_layer_id_and_name(self) -> tuple[str, str]:
+        existing_ids = {layer.id for layer in self._document.layers}
+        idx = len(self._document.layers) + 1
+        while f"layer_{idx}" in existing_ids:
+            idx += 1
+        return f"layer_{idx}", f"Grid Layer {idx}"
+
+    def add_grid_layer(self, name: str | None = None) -> GridLayer:
+        layer_id, default_name = self._next_layer_id_and_name()
+        active_grid = self.canvas.active_grid_layer()
+        if active_grid is not None:
+            spec = copy.deepcopy(active_grid.grid_spec)
+            spec.grid_line_color = None
+        else:
+            existing_grid = next(
+                (layer for layer in self._document.layers if isinstance(layer, GridLayer)),
+                None,
+            )
+            if existing_grid is not None:
+                spec = copy.deepcopy(existing_grid.grid_spec)
+                spec.grid_line_color = None
+            else:
+                spec = GridSpec(
+                    grid_type="square",
+                    cols=4,
+                    rows=4,
+                    cell_width_in=self._document.width_in / 4.0,
+                    cell_height_in=self._document.height_in / 4.0,
+                )
+
+        new_layer = GridLayer(
+            id=layer_id,
+            name=(name.strip() if name and name.strip() else default_name),
+            grid_spec=spec,
+        )
+        self._document.add_layer(new_layer)
+        sync_document_layout(self._document)
+        self.canvas.set_active_layer(new_layer.id)
+        self._mark_modified_and_redraw()
+        self._refresh_layers_panel()
+        return new_layer
+
+    def add_custom_grid_layer(self, name: str, grid_spec: GridSpec) -> GridLayer:
+        """Add a GridLayer with an explicit GridSpec (square, on_point, hex, diamond, triangle)."""
+        layer_id, default_name = self._next_layer_id_and_name()
+        spec_copy = copy.deepcopy(grid_spec)
+        new_layer = GridLayer(
+            id=layer_id,
+            name=(name.strip() if name.strip() else default_name),
+            grid_spec=spec_copy,
+        )
+        self._document.add_layer(new_layer)
+        if spec_copy.fit_to_canvas:
+            sync_document_layout(self._document)
+        else:
+            canvas_bounds = RectBounds(
+                0.0, 0.0, self._document.width_in, self._document.height_in
+            )
+            bounds = grid_bounds_in(new_layer.grid_spec, canvas_bounds=canvas_bounds)
+            self._document.width_in = max(self._document.width_in, bounds.x + bounds.width)
+            self._document.height_in = max(self._document.height_in, bounds.y + bounds.height)
+        self.canvas.set_active_layer(new_layer.id)
+        self._mark_modified_and_redraw()
+        self._refresh_layers_panel()
+        return new_layer
+
+    def add_border_layer(
+        self,
+        *,
+        name: str = "Outer Border",
+        widths_in: BorderWidths | None = None,
+        corner_style: CornerStyle = "butt",
+        fill_mode: BorderFillMode = "solid",
+        primary_fabric: Fabric | None = None,
+        secondary_fabric: Fabric | None = None,
+        pieced_block: Block | None = None,
+        pieced_unit_length_in: float = 4.0,
+        auto_expand_canvas: bool = False,
+        edge_shape: BorderEdgeShape = "straight",
+        edge_repeat_in: float = 6.0,
+        edge_depth_in: float = 1.5,
+    ) -> BorderLayer:
+        """Stack a new solid or pieced BorderLayer (fits inside quilt max dimensions by default)."""
+        layer_id, _ = self._next_layer_id_and_name()
+        primary = primary_fabric or self.palette.selected_fabric()
+        secondary = secondary_fabric or self.palette.secondary_fabric() or primary
+
+        edge_fabrics: dict[str, str] = {}
+        cornerstone_fabrics: dict[str, str] = {}
+        pieced_slot_fabrics: dict[int, str] = {}
+
+        if primary is not None:
+            primary_key = self._ensure_document_fabric_key(primary)
+            edge_fabrics = {edge: primary_key for edge in BORDER_EDGES}
+            pieced_slot_fabrics[1] = primary_key
+        if secondary is not None:
+            secondary_key = self._ensure_document_fabric_key(secondary)
+            if corner_style == "cornerstone":
+                cornerstone_fabrics = {corner: secondary_key for corner in BORDER_CORNERS}
+            pieced_slot_fabrics[2] = secondary_key
+
+        pieced_block_key: str | None = None
+        if fill_mode == "pieced" and pieced_block is not None:
+            pieced_block_key = self._ensure_document_block_key(pieced_block)
+            pieced_slot_fabrics = self._default_slot_fabrics(pieced_block, pieced_slot_fabrics)
+
+        border_layer = add_stacked_border_layer(
+            self._document,
+            layer_id=layer_id,
+            name=name.strip() or "Border",
+            widths_in=widths_in if widths_in is not None else BorderWidths.uniform(4.0),
+            corner_style=corner_style,
+            fill_mode=fill_mode,
+            edge_fabrics=edge_fabrics,
+            cornerstone_fabrics=cornerstone_fabrics,
+            pieced_block_key=pieced_block_key,
+            pieced_unit_length_in=pieced_unit_length_in,
+            pieced_slot_fabrics=pieced_slot_fabrics if fill_mode == "pieced" else None,
+            auto_expand_canvas=auto_expand_canvas,
+            fit_to_canvas=True,
+            edge_shape=edge_shape,
+            edge_repeat_in=edge_repeat_in,
+            edge_depth_in=edge_depth_in,
+        )
+        self.canvas.set_active_layer(border_layer.id)
+        self._mark_modified_and_redraw()
+        self._refresh_layers_panel()
+        return border_layer
+
+    def _on_add_custom_grid_layer(self) -> None:
+        _, default_name = self._next_layer_id_and_name()
+        dialog = AddGridLayerDialog(default_name=default_name, parent=self)
+        if dialog.exec() == AddGridLayerDialog.DialogCode.Accepted:
+            name, spec = dialog.build_name_and_spec()
+            self.add_custom_grid_layer(name, spec)
+
+    def _on_add_border_layer(self) -> None:
+        border_count = sum(1 for layer in self._document.layers if isinstance(layer, BorderLayer))
+        default_name = f"Border {border_count + 1}" if border_count > 0 else "Outer Border"
+        dialog = AddBorderDialog(
+            fabrics=self.palette.all_fabrics(),
+            blocks=self._library_repo.list_blocks(),
+            default_name=default_name,
+            initial_primary_fabric=self.palette.selected_fabric(),
+            initial_secondary_fabric=self.palette.secondary_fabric(),
+            stash_ids=self._library_repo.stash_fabric_ids(),
+            dark_mode=self.current_theme == "dark",
+            parent=self,
+        )
+        if dialog.exec() == AddBorderDialog.DialogCode.Accepted:
+            cfg = dialog.build_config()
+            self.add_border_layer(
+                name=str(cfg["name"]),
+                widths_in=cfg["widths_in"],  # type: ignore[arg-type]
+                corner_style=cfg["corner_style"],  # type: ignore[arg-type]
+                fill_mode=cfg["fill_mode"],  # type: ignore[arg-type]
+                primary_fabric=cfg["primary_fabric"],  # type: ignore[arg-type]
+                secondary_fabric=cfg["secondary_fabric"],  # type: ignore[arg-type]
+                pieced_block=cfg["pieced_block"],  # type: ignore[arg-type]
+                pieced_unit_length_in=float(cfg["pieced_unit_length_in"]),  # type: ignore[arg-type]
+                auto_expand_canvas=bool(cfg["auto_expand_canvas"]),
+                edge_shape=cfg.get("edge_shape", "straight"),  # type: ignore[arg-type]
+                edge_repeat_in=float(cfg.get("edge_repeat_in", 6.0)),  # type: ignore[arg-type]
+                edge_depth_in=float(cfg.get("edge_depth_in", 1.5)),  # type: ignore[arg-type]
+            )
+
+    def add_freeform_layer(self, name: str | None = None) -> FreeformLayer:
+        """Add a FreeformLayer for appliqué shapes and floating blocks."""
+        layer_id, _ = self._next_layer_id_and_name()
+        count = sum(1 for layer in self._document.layers if isinstance(layer, FreeformLayer))
+        default_name = f"Freeform {count + 1}" if count > 0 else "Freeform Appliqué"
+        layer = FreeformLayer(
+            id=layer_id,
+            name=(name.strip() if name and name.strip() else default_name),
+        )
+        self._document.add_layer(layer)
+        self.canvas.set_active_layer(layer.id)
+        self._mark_modified_and_redraw()
+        self._refresh_layers_panel()
+        return layer
+
+    def add_reference_layer(
+        self,
+        image_path: Path | str,
+        *,
+        name: str | None = None,
+        opacity: float = 0.45,
+        locked: bool = True,
+    ) -> ReferenceLayer:
+        """Add a locked translucent ReferenceLayer fitted inside the quilt canvas for tracing."""
+        path_obj = Path(image_path)
+        layer_id, _ = self._next_layer_id_and_name()
+        w_in, h_in = self._document.width_in, self._document.height_in
+        x_in, y_in = 0.0, 0.0
+
+        pixmap = load_swatch_pixmap(path_obj)
+        if pixmap is not None and pixmap.width() > 0 and pixmap.height() > 0:
+            scale = min(w_in / float(pixmap.width()), h_in / float(pixmap.height()))
+            w_in = pixmap.width() * scale
+            h_in = pixmap.height() * scale
+            x_in = (self._document.width_in - w_in) / 2.0
+            y_in = (self._document.height_in - h_in) / 2.0
+
+        layer = ReferenceLayer(
+            id=layer_id,
+            name=(name.strip() if name and name.strip() else f"Reference — {path_obj.stem}"),
+            locked=locked,
+            opacity=opacity,
+            image_path=str(path_obj),
+            x_in=x_in,
+            y_in=y_in,
+            width_in=max(1.0, w_in),
+            height_in=max(1.0, h_in),
+        )
+        # Insert reference tracing layer at bottom of stack so designs sit cleanly above it
+        self._document.layers.insert(0, layer)
+        self._mark_modified_and_redraw()
+        self._refresh_layers_panel()
+        return layer
+
+    def _on_add_reference_layer(self) -> None:
+        selected, _ = QFileDialog.getOpenFileName(
+            self, "Select Reference Tracing Image", "", IMAGE_FILE_FILTER
+        )
+        if selected:
+            self.add_reference_layer(selected)
+
+    def update_reference_layer(
+        self,
+        layer_id: str,
+        image_path: str,
+        x_in: float,
+        y_in: float,
+        width_in: float,
+        height_in: float,
+        rotation_deg: float,
+    ) -> None:
+        layer = self._document.get_layer(layer_id)
+        if not isinstance(layer, ReferenceLayer):
+            return
+        layer.image_path = image_path
+        layer.x_in = x_in
+        layer.y_in = y_in
+        layer.width_in = max(1.0, width_in)
+        layer.height_in = max(1.0, height_in)
+        layer.rotation_deg = rotation_deg % 360.0
+        self._mark_modified_and_redraw()
+
+    def fit_reference_layer_to_canvas(self, layer_id: str) -> None:
+        layer = self._document.get_layer(layer_id)
+        if not isinstance(layer, ReferenceLayer):
+            return
+        w_in, h_in = self._document.width_in, self._document.height_in
+        x_in, y_in = 0.0, 0.0
+        pixmap = load_swatch_pixmap(layer.image_path)
+        if pixmap is not None and pixmap.width() > 0 and pixmap.height() > 0:
+            scale = min(w_in / float(pixmap.width()), h_in / float(pixmap.height()))
+            w_in = pixmap.width() * scale
+            h_in = pixmap.height() * scale
+            x_in = (self._document.width_in - w_in) / 2.0
+            y_in = (self._document.height_in - h_in) / 2.0
+        layer.x_in = x_in
+        layer.y_in = y_in
+        layer.width_in = max(1.0, w_in)
+        layer.height_in = max(1.0, h_in)
+        layer.rotation_deg = 0.0
+        self._mark_modified_and_redraw()
+        self._refresh_properties_panel()
+
+    def delete_layer(self, layer_id: str) -> bool:
+        if len(self._document.layers) <= 1:
+            return False
+        target_index = next(
+            (i for i, layer in enumerate(self._document.layers) if layer.id == layer_id),
+            None,
+        )
+        if target_index is None:
+            return False
+
+        self._document.layers.pop(target_index)
+        sync_document_layout(self._document)
+        if self.canvas.active_layer_id == layer_id:
+            next_index = min(target_index, len(self._document.layers) - 1)
+            self.canvas.set_active_layer(self._document.layers[next_index].id)
+
+        self._mark_modified_and_redraw()
+        self._refresh_layers_panel()
+        return True
+
+    def set_quilt_size(self, width_in: float, height_in: float) -> None:
+        """Update the quilt's max dimensions and reflow all constrained borders and grids."""
+        new_w = max(1.0, float(width_in))
+        new_h = max(1.0, float(height_in))
+        if (
+            abs(self._document.width_in - new_w) < 1e-6
+            and abs(self._document.height_in - new_h) < 1e-6
+        ):
+            return
+        self._document.width_in = new_w
+        self._document.height_in = new_h
+        sync_document_layout(self._document)
+        self._mark_modified_and_redraw()
+        self._refresh_properties_panel()
+
+    def select_active_layer(self, layer_id: str) -> None:
+        self._document.get_layer(layer_id)  # validate existence
+        self.canvas.set_active_layer(layer_id)
+        if self.layers_panel.selected_layer_id() != layer_id:
+            self.layers_panel.select_layer(layer_id)
+        self._refresh_properties_panel()
+
+    def set_layer_visible(self, layer_id: str, visible: bool) -> None:
+        layer = self._document.get_layer(layer_id)
+        if layer.visible == visible:
+            return
+        layer.visible = visible
+        self._mark_modified_and_redraw()
+        self._refresh_layers_panel()
+
+    def set_layer_locked(self, layer_id: str, locked: bool) -> None:
+        layer = self._document.get_layer(layer_id)
+        if layer.locked == locked:
+            return
+        layer.locked = locked
+        self._mark_modified_and_redraw()
+        self._refresh_layers_panel()
+
+    def set_layer_opacity(self, layer_id: str, opacity: float) -> None:
+        clamped = max(0.0, min(1.0, float(opacity)))
+        layer = self._document.get_layer(layer_id)
+        if abs(layer.opacity - clamped) < 1e-6:
+            return
+        layer.opacity = clamped
+        self._mark_modified_and_redraw()
+        self._refresh_layers_panel()
+
+    def update_grid_layer_spec(self, layer_id: str, spec: GridSpec) -> None:
+        """Apply live GridSpec edits from the Properties pane."""
+        layer = self._document.get_layer(layer_id)
+        if not isinstance(layer, GridLayer):
+            return
+        if spec.sashing_width_in > 0.0 and spec.sashing_fabric_id is None:
+            default_sash = self.palette.secondary_fabric() or self.palette.selected_fabric()
+            if default_sash is not None:
+                spec.sashing_fabric_id = self._ensure_document_fabric_key(default_sash)
+        if spec.sashing_cornerstones and spec.sashing_cornerstone_fabric_id is None:
+            default_cs = self.palette.selected_fabric() or self.palette.secondary_fabric()
+            if default_cs is not None:
+                spec.sashing_cornerstone_fabric_id = self._ensure_document_fabric_key(default_cs)
+        if layer.grid_spec == spec:
+            return
+        layer.grid_spec = spec
+        if spec.fit_to_canvas:
+            sync_document_layout(self._document)
+        self._mark_modified_and_redraw("Update Grid")
+        self._refresh_layers_panel()
+        self._refresh_properties_panel()
+
+    def apply_sashing_fabric(self, layer_id: str, part: str, fabric: Fabric) -> None:
+        """Apply a fabric to sashing strips or sashing cornerstones on a GridLayer."""
+        layer = self._document.get_layer(layer_id)
+        if not isinstance(layer, GridLayer) or layer.locked:
+            return
+        fab_key = self._ensure_document_fabric_key(fabric)
+        spec = layer.grid_spec
+        if part == "cornerstone":
+            if spec.sashing_cornerstone_fabric_id == fab_key:
+                return
+            spec.sashing_cornerstone_fabric_id = fab_key
+        else:
+            if spec.sashing_fabric_id == fab_key:
+                return
+            spec.sashing_fabric_id = fab_key
+        self._mark_modified_and_redraw("Recolor Sashing")
+        self._refresh_properties_panel()
+
+    def update_border_layer_spec(self, layer_id: str, spec: BorderSpec) -> None:
+        """Apply live BorderSpec edits from the Properties pane."""
+        layer = self._document.get_layer(layer_id)
+        if not isinstance(layer, BorderLayer):
+            return
+
+        # Populate default cornerstone/pieced slot fabrics when switching modes live
+        if spec.corner_style == "cornerstone" and not spec.cornerstone_fabrics:
+            sec = self.palette.secondary_fabric() or self.palette.selected_fabric()
+            if sec is not None:
+                sec_key = self._ensure_document_fabric_key(sec)
+                spec.cornerstone_fabrics = {c: sec_key for c in BORDER_CORNERS}
+        if spec.fill_mode == "pieced":
+            if 1 not in spec.pieced_slot_fabrics:
+                edge_key = next(iter(spec.edge_fabrics.values()), None)
+                if edge_key is not None:
+                    spec.pieced_slot_fabrics[1] = edge_key
+            if 2 not in spec.pieced_slot_fabrics:
+                sec = self.palette.secondary_fabric() or self.palette.selected_fabric()
+                if sec is not None:
+                    spec.pieced_slot_fabrics[2] = self._ensure_document_fabric_key(sec)
+
+        layer.border_spec = spec
+        if spec.fit_to_canvas:
+            sync_document_layout(self._document)
+        self._mark_modified_and_redraw()
+        self._refresh_properties_panel()
+
+    def apply_border_fabric(self, layer_id: str, target_kind: str, fabric: Fabric) -> None:
+        """Apply a fabric to all edges or cornerstones/alt-slots of a BorderLayer."""
+        layer = self._document.get_layer(layer_id)
+        if not isinstance(layer, BorderLayer):
+            return
+        fab_key = self._ensure_document_fabric_key(fabric)
+        bspec = layer.border_spec
+        if target_kind == "edge":
+            bspec.edge_fabrics = {e: fab_key for e in BORDER_EDGES}
+            if bspec.fill_mode == "pieced":
+                bspec.pieced_slot_fabrics[1] = fab_key
+        else:
+            if bspec.corner_style == "cornerstone":
+                bspec.cornerstone_fabrics = {c: fab_key for c in BORDER_CORNERS}
+            if bspec.fill_mode == "pieced":
+                bspec.pieced_slot_fabrics[2] = fab_key
+        self._mark_modified_and_redraw()
+
+    def set_border_pieced_block(self, layer_id: str, block: Block | None) -> None:
+        """Change a pieced BorderLayer's repeating unit between Piano Keys and a Block."""
+        layer = self._document.get_layer(layer_id)
+        if not isinstance(layer, BorderLayer):
+            return
+        if block is None:
+            layer.border_spec.pieced_block_key = None
+        else:
+            blk_key = self._ensure_document_block_key(block)
+            layer.border_spec.pieced_block_key = blk_key
+            layer.border_spec.pieced_slot_fabrics = self._default_slot_fabrics(
+                block, layer.border_spec.pieced_slot_fabrics
+            )
+        self._mark_modified_and_redraw()
+
+    def fit_grid_units_to_inner_body(self, layer_id: str) -> bool:
+        """Adjust cols/rows or piece size so whole units fit cleanly inside the inner body."""
+        try:
+            layer = self._document.get_layer(layer_id)
+        except KeyError:
+            return False
+        if not isinstance(layer, GridLayer) or layer.locked:
+            return False
+        spec = layer.grid_spec
+        if spec.grid_type == "modular":
+            return False
+
+        body = sync_document_layout(self._document)
+        body_w = (
+            body.width if spec.fit_to_canvas else (spec.clip_width_in or self._document.width_in)
+        )
+        body_h = (
+            body.height if spec.fit_to_canvas else (spec.clip_height_in or self._document.height_in)
+        )
+        gtype = spec.grid_type
+
+        if gtype == "square":
+            target = max(1.0, (spec.cell_width_in + spec.cell_height_in) * 0.5)
+            s = max(0.0, spec.sashing_width_in)
+            best_pair: tuple[int, int] | None = None
+            best_score = float("inf")
+            base_cols = max(1, min(50, int(round(body_w / target))))
+            for c in range(max(1, base_cols - 3), min(50, base_cols + 4)):
+                v_gaps = (c + 1) if spec.sashing_outer_edges else max(0, c - 1)
+                cw = (body_w - v_gaps * s) / c
+                if cw < 0.5:
+                    continue
+                ideal_r = max(1, min(50, int(round(body_h / max(0.5, cw + s)))))
+                for r in range(max(1, ideal_r - 2), min(50, ideal_r + 3)):
+                    h_gaps = (r + 1) if spec.sashing_outer_edges else max(0, r - 1)
+                    ch = (body_h - h_gaps * s) / r
+                    if ch < 0.5:
+                        continue
+                    aspect_err = abs(cw - ch) / max(cw, ch)
+                    size_drift = abs(cw - target) / target
+                    score = aspect_err * 4.0 + size_drift * 0.35
+                    if score < best_score:
+                        best_score = score
+                        best_pair = (c, r)
+            if best_pair is None:
+                return False
+            spec.cols, spec.rows = best_pair
+            if spec.fit_to_canvas:
+                sync_document_layout(self._document)
+            else:
+                v_gaps = (spec.cols + 1) if spec.sashing_outer_edges else max(0, spec.cols - 1)
+                h_gaps = (spec.rows + 1) if spec.sashing_outer_edges else max(0, spec.rows - 1)
+                spec.cell_width_in = max(0.5, round((body_w - v_gaps * s) / spec.cols, 2))
+                spec.cell_height_in = max(0.5, round((body_h - h_gaps * s) / spec.rows, 2))
+            self._mark_modified_and_redraw("Fit Whole Square Units Inside Borders")
+            self._refresh_properties_panel()
+            self.statusBar().showMessage(
+                f'Fitted {spec.cols} × {spec.rows} square-proportioned blocks '
+                f'({spec.cell_width_in:.2f}" × {spec.cell_height_in:.2f}") inside quilt body',
+                5000,
+            )
+            return True
+
+        # Tessellation grids: snap cell_width_in so an exact integer count spans the primary axis
+        primary_span = body_w
+        if (gtype == "hex" and spec.orientation == "flat") or (
+            gtype == "triangle" and spec.orientation == "vertical"
+        ):
+            primary_span = body_h
+        count = max(1, int(round(primary_span / max(0.5, spec.cell_width_in))))
+        new_w = max(0.5, min(48.0, round(primary_span / count, 2)))
+        old_w = spec.cell_width_in
+        spec.cell_width_in = new_w
+        if gtype == "triangle":
+            expected_old_h = old_w * math.sqrt(3.0) / 2.0
+            if abs(spec.cell_height_in - expected_old_h) <= 0.15:
+                spec.cell_height_in = max(0.5, min(48.0, round(new_w * math.sqrt(3.0) / 2.0, 2)))
+            else:
+                sec_span = body_w if spec.orientation == "vertical" else body_h
+                sec_count = max(1, int(round(sec_span / max(0.5, spec.cell_height_in))))
+                spec.cell_height_in = max(0.5, min(48.0, round(sec_span / sec_count, 2)))
+        elif gtype == "diamond":
+            expected_old_h = old_w * math.sqrt(3.0)
+            if abs(spec.cell_height_in - expected_old_h) <= 0.15:
+                spec.cell_height_in = max(0.5, min(48.0, round(new_w * math.sqrt(3.0), 2)))
+            else:
+                sec_count = max(1, int(round(body_h / max(0.5, spec.cell_height_in))))
+                spec.cell_height_in = max(0.5, min(48.0, round(body_h / sec_count, 2)))
+        elif gtype == "tumbler":
+            sec_count = max(1, int(round(body_h / max(0.5, spec.cell_height_in))))
+            spec.cell_height_in = max(0.5, min(48.0, round(body_h / sec_count, 2)))
+        else:
+            spec.cell_height_in = new_w
+
+        if spec.fit_to_canvas:
+            sync_document_layout(self._document)
+        self._mark_modified_and_redraw("Fit Whole Units Inside Borders")
+        self._refresh_properties_panel()
+        self.statusBar().showMessage(
+            f'Fitted {count} whole units across inner body (piece width {new_w:.2f}")',
+            5000,
+        )
+        return True
+
+    def fit_quilt_bounds_to_layers(self) -> None:
+        """Shift all layers to origin (0, 0) and resize quilt canvas to fit all layers."""
+        bounds = document_content_bounds_in(self._document)
+        shift_document_layers(self._document, -bounds.x, -bounds.y)
+        self._document.width_in = max(1.0, bounds.width)
+        self._document.height_in = max(1.0, bounds.height)
+        self._mark_modified_and_redraw()
+        self._refresh_properties_panel()
+        self.canvas.fit_quilt_in_view()
+
+    def wrap_border_around_lower_layers(self, layer_id: str) -> None:
+        """Recompute a BorderLayer's inner_bounds_in to wrap all layers beneath it."""
+        target = self._document.get_layer(layer_id)
+        if not isinstance(target, BorderLayer):
+            return
+        lower_bounds: list[RectBounds] = []
+        for layer in self._document.layers:
+            if layer.id == layer_id:
+                break
+            if isinstance(layer, GridLayer):
+                lower_bounds.append(grid_bounds_in(layer.grid_spec))
+            elif isinstance(layer, BorderLayer):
+                lower_bounds.append(layer.border_spec.outer_bounds_in())
+        if not lower_bounds:
+            return
+        min_x = min(b.x for b in lower_bounds)
+        min_y = min(b.y for b in lower_bounds)
+        max_x = max(b.x + b.width for b in lower_bounds)
+        max_y = max(b.y + b.height for b in lower_bounds)
+        target.border_spec.inner_bounds_in = RectBounds(
+            x=min_x, y=min_y, width=max_x - min_x, height=max_y - min_y
+        )
+        self._mark_modified_and_redraw()
+        self._refresh_properties_panel()
+
+    def rename_layer(self, layer_id: str, new_name: str) -> None:
+        cleaned = new_name.strip()
+        if not cleaned:
+            return
+        layer = self._document.get_layer(layer_id)
+        if layer.name == cleaned:
+            return
+        layer.name = cleaned
+        self._is_modified = True
+        self._update_window_title()
+        self.update_live_stash_meter()
+        self._refresh_place_block_coloring_bar()
+        self._refresh_layers_panel()
+
+    def reorder_layers(self, ordered_layer_ids: list[str]) -> None:
+        """Reorder document layers according to bottom-to-top layer IDs."""
+        by_id = {layer.id: layer for layer in self._document.layers}
+        if len(ordered_layer_ids) != len(by_id) or set(ordered_layer_ids) != set(by_id):
+            return
+        if [layer.id for layer in self._document.layers] == ordered_layer_ids:
+            return
+        self._document.layers = [by_id[layer_id] for layer_id in ordered_layer_ids]
+        sync_document_layout(self._document)
+        self._mark_modified_and_redraw()
+        self._refresh_layers_panel()

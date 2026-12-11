@@ -1,0 +1,427 @@
+from __future__ import annotations
+
+from pathlib import Path
+
+from PySide6.QtWidgets import (
+    QFileDialog,
+    QMessageBox,
+)
+
+from gracie_blue.models import (
+    Block,
+    Fabric,
+    StashCutKind,
+    StashItem,
+)
+from gracie_blue.operations import (
+    PrecutQuiltPlan,
+    StashColorwayProposal,
+    apply_stash_proposal_as_colorway,
+    compare_yardage_with_stash,
+    compute_quilt_value_distribution,
+    estimate_yardage,
+    swap_fabric_in_document,
+)
+from gracie_blue.ui.color_harmony_dialog import HeroPaletteDialog
+from gracie_blue.ui.dialogs import (
+    create_new_quilt_document,
+)
+from gracie_blue.ui.fabric_color_picker import (
+    MatchClosestFabricsDialog,
+    QuiltSketchMatchDialog,
+)
+from gracie_blue.ui.stash_dialog import StashManagerDialog
+from gracie_blue.ui.stash_planner_dialog import SmartStashPlannerDialog
+from gracie_blue.ui.swatch_importer import BatchImportFabricsDialog, SwatchImportDialog
+
+
+class MainWindowFabricsStashMixin:
+    """MainWindowFabricsStashMixin for MainWindow."""
+
+    def _on_palette_block_selected(self, block: Block) -> None:
+        self.tool_options.set_selected_block_name(block.name)
+        self._sync_grid_mode_ui()
+        if self.tool_options.modular_grid_mode:
+            eff_sugg = block.effective_suggested_size_in()
+            if eff_sugg is not None:
+                self.tool_options.modular_width_spin.setValue(eff_sugg[0])
+                self.tool_options.modular_height_spin.setValue(eff_sugg[1])
+            elif block.is_rectangular or block.is_polygon_block:
+                cur_w = self.tool_options.modular_width_spin.value()
+                new_h = max(1.0, min(60.0, round((cur_w / block.aspect_ratio) * 4.0) / 4.0))
+                self.tool_options.modular_height_spin.setValue(new_h)
+        self._refresh_place_block_coloring_bar()
+
+    def _on_palette_fabric_selected(self, fabric: Fabric) -> None:
+        self.tool_options.set_selected_fabric_name(fabric.name)
+        # Keep Slot 1 live with the active fabric selection while preserving custom Slots 2..N
+        active_block = self.palette.selected_block()
+        if active_block is not None and active_block.name in self._place_slot_overrides:
+            slots = active_block.color_slots()
+            if slots:
+                self._place_slot_overrides[active_block.name][slots[0]] = fabric
+        self._refresh_place_block_coloring_bar()
+
+    def _refresh_palette(self) -> None:
+        blocks = list(self._library_repo.list_blocks())
+        known_block_ids = {
+            b.source_library_id for b in blocks if b.source_library_id is not None
+        }
+        known_block_names = {b.name for b in blocks}
+        for doc_block in self._document.blocks.values():
+            if (
+                doc_block.source_library_id not in known_block_ids
+                and doc_block.name not in known_block_names
+            ):
+                blocks.append(doc_block)
+                known_block_names.add(doc_block.name)
+
+        fabrics = list(self._library_repo.list_fabrics())
+        known_fabric_ids = {
+            f.source_library_id for f in fabrics if f.source_library_id is not None
+        }
+        known_fabric_names = {f.name for f in fabrics}
+        extra_doc_fabrics: list[Fabric] = []
+        for doc_fabric in self._document.fabrics.values():
+            if (
+                doc_fabric.source_library_id not in known_fabric_ids
+                and doc_fabric.name not in known_fabric_names
+            ):
+                fabrics.append(doc_fabric)
+                extra_doc_fabrics.append(doc_fabric)
+                known_fabric_names.add(doc_fabric.name)
+
+        doc_lib_ids = {
+            f.source_library_id
+            for f in self._document.fabrics.values()
+            if f.source_library_id is not None
+        }
+        # Use direct SQLite FTS5 queries when no detached doc-only fabrics are present
+        self.palette.set_library_context(
+            self._library_repo if not extra_doc_fabrics else None,
+            document_fabric_ids=doc_lib_ids,
+        )
+        self.palette.set_assets(blocks, fabrics)
+        self.palette.set_fpp_patterns(self._library_repo.list_fpp_patterns())
+        self.refresh_stash_indicators()
+        sel_block = self.palette.selected_block()
+        sel_fabric = self.palette.selected_fabric()
+        self.tool_options.set_assets(
+            blocks,
+            fabrics,
+            selected_block_name=sel_block.name if sel_block else None,
+            selected_fabric_name=sel_fabric.name if sel_fabric else None,
+        )
+        self.properties_panel.set_assets(blocks, fabrics)
+        self._refresh_properties_panel()
+
+    def add_fabric_to_library(self, fabric: Fabric) -> Fabric:
+        """Save a new fabric swatch into library.db and select it in the palette."""
+        saved = self._library_repo.add_fabric(fabric)
+        self._refresh_palette()
+        self.palette.select_fabric_by_name(saved.name)
+        self.statusBar().showMessage(f"Added fabric '{saved.name}'", 2500)
+        return saved
+
+    def batch_add_fabrics_to_library(self, fabrics: list[Fabric]) -> int:
+        """Bulk-insert fabrics into library.db in a single transaction and refresh palette."""
+        count = self._library_repo.add_fabrics_bulk(fabrics)
+        if count > 0:
+            self._refresh_palette()
+            self.statusBar().showMessage(f"Imported {count} fabric(s) into library", 3500)
+        return count
+
+    def refresh_stash_indicators(self) -> None:
+        """Refresh inline stash yardage badges, In-My-Stash filter, and live Stash Usage Meter."""
+        self.palette.set_stash_summary(self._library_repo.stash_summary_by_fabric())
+        self.update_live_stash_meter()
+
+    def update_live_stash_meter(self) -> None:
+        """Update the live status-bar Value Distribution Bar and Stash Usage Meter."""
+        report = estimate_yardage(
+            self._document,
+            waste_factor=1.0 + self.preferences.default_waste_buffer_pct / 100.0,
+        )
+        self.value_distribution_bar.set_distribution(
+            compute_quilt_value_distribution(self._document, report=report)
+        )
+        if not report.entries:
+            self.stash_meter_button.setText("Stash: —")
+            self.stash_meter_button.setStyleSheet(
+                "QPushButton { padding: 1px 8px; border-radius: 3px; font-weight: 600; }"
+            )
+            return
+
+        comp = compare_yardage_with_stash(self._document, report, self._library_repo)
+        total = len(comp.items)
+        covered = sum(1 for item in comp.items if item.status == "sufficient")
+        short = sum(1 for item in comp.items if item.status == "short")
+
+        if covered == total:
+            bg, fg = "#DCFCE7", "#166534"
+            label = f"Stash: {covered}/{total} covered"
+        elif covered > 0 or short > 0:
+            bg, fg = "#FEF3C7", "#92400E"
+            label = f"Stash: {covered}/{total} covered"
+        else:
+            bg, fg = "#FEE2E2", "#991B1B"
+            label = f"Stash: 0/{total} covered"
+
+        self.stash_meter_button.setText(label)
+        self.stash_meter_button.setStyleSheet(
+            f"QPushButton {{ background-color: {bg}; color: {fg}; border: none; "
+            "padding: 2px 8px; border-radius: 3px; font-weight: 600; }"
+        )
+
+    def _on_quick_stash_add(
+        self,
+        fabric: object,
+        cut_kind: str,
+        width_in: float,
+        length_in: float,
+        quantity: int,
+    ) -> None:
+        if not isinstance(fabric, Fabric) or fabric.source_library_id is None:
+            return
+        resolved_kind: StashCutKind = cut_kind  # type: ignore[assignment]
+        saved = self._library_repo.add_stash_item(
+            StashItem(
+                fabric_id=fabric.source_library_id,
+                cut_kind=resolved_kind,
+                width_in=width_in,
+                length_in=length_in,
+                quantity=max(1, quantity),
+            )
+        )
+        self.refresh_stash_indicators()
+        self.statusBar().showMessage(
+            f"Added to stash: {fabric.name} ({saved.display_summary()})", 3000
+        )
+
+    def _on_extract_hero_palette(self, fabric: object) -> None:
+        if not isinstance(fabric, Fabric):
+            self.statusBar().showMessage("Select a fabric swatch first.", 2500)
+            return
+        dialog = HeroPaletteDialog(
+            fabric,
+            self._library_repo.list_fabrics(),
+            stash_ids=self._library_repo.stash_fabric_ids(),
+            parent=self,
+        )
+        dialog.fabric_selected_for_palette.connect(self.palette.select_fabric_by_name)
+        dialog.exec()
+
+    def _on_find_closest_fabric(self, fabric: object) -> None:
+        if not isinstance(fabric, Fabric):
+            self.statusBar().showMessage("Select a color or fabric swatch first.", 2500)
+            return
+        dialog = MatchClosestFabricsDialog(
+            target_color_hex=fabric.color_hex,
+            target_label=fabric.name,
+            library_fabrics=self._library_repo.list_fabrics(),
+            stash_ids=self._library_repo.stash_fabric_ids(),
+            exclude_name=None if fabric.fabric_type == "sketch" else fabric.name,
+            accept_button_text="Select Matched Fabric",
+            dark_mode=self.current_theme == "dark",
+            parent=self,
+        )
+        if dialog.exec() != MatchClosestFabricsDialog.DialogCode.Accepted:
+            return
+        matched = dialog.selected_fabric()
+        if matched is None:
+            return
+        self.palette.select_fabric_by_name(matched.name)
+        # If the source color/fabric is currently used in the quilt, offer to swap it everywhere
+        matching_doc_ids = [
+            fid
+            for fid, existing in self._document.fabrics.items()
+            if existing.name == fabric.name
+            and existing.color_hex.upper() == fabric.color_hex.upper()
+        ]
+        if matching_doc_ids:
+            reply = QMessageBox.question(
+                self,
+                "Replace On Quilt?",
+                f"Selected '{matched.name}' in the Fabrics tab.\n\n"
+                f"Also replace all uses of '{fabric.name}' across this quilt with "
+                f"'{matched.name}'?",
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                QMessageBox.StandardButton.Yes,
+            )
+            if reply == QMessageBox.StandardButton.Yes:
+                new_key = self._ensure_document_fabric_key(matched)
+                changed = 0
+                for old_fid in matching_doc_ids:
+                    if old_fid != new_key:
+                        changed += swap_fabric_in_document(
+                            self._document, old_fid, new_key
+                        ).changed_count
+                if changed:
+                    self.canvas.rebuild()
+                    self._mark_modified(f"Match Fabric ({matched.name})")
+                    self.statusBar().showMessage(
+                        f"Swapped {changed} patch(es) from '{fabric.name}' to '{matched.name}'",
+                        3500,
+                    )
+                    return
+        self.statusBar().showMessage(f"Selected closest fabric: {matched.name}", 3000)
+
+    def _on_match_quilt_sketch_colors(self) -> None:
+        dialog = QuiltSketchMatchDialog(
+            doc=self._document,
+            library_fabrics=self._library_repo.list_fabrics(),
+            stash_ids=self._library_repo.stash_fabric_ids(),
+            dark_mode=self.current_theme == "dark",
+            parent=self,
+        )
+        if dialog.exec() != QuiltSketchMatchDialog.DialogCode.Accepted:
+            return
+        replacements = dialog.chosen_replacements()
+        if not replacements:
+            return
+        total_changed = 0
+        for old_fid, matched_fab in replacements.items():
+            new_key = self._ensure_document_fabric_key(matched_fab)
+            if new_key != old_fid:
+                total_changed += swap_fabric_in_document(
+                    self._document, old_fid, new_key
+                ).changed_count
+        if total_changed:
+            self.canvas.rebuild()
+            self._mark_modified("Match Sketch Colors to Fabrics")
+            self.statusBar().showMessage(
+                f"Matched {len(replacements)} sketch color(s) across {total_changed} patch(es)",
+                4000,
+            )
+
+    def _on_manage_stash(self, fabric: Fabric | None = None) -> None:
+        selected = fabric if isinstance(fabric, Fabric) else self.palette.selected_fabric()
+        init_id = selected.source_library_id if selected is not None else None
+        dialog = StashManagerDialog(
+            self._library_repo,
+            initial_fabric_id=init_id,
+            parent=self,
+        )
+        dialog.stash_changed.connect(self.refresh_stash_indicators)
+        dialog.exec()
+        self.refresh_stash_indicators()
+
+    def _on_add_fabric(self) -> None:
+        dialog = SwatchImportDialog(self)
+        if dialog.exec() == SwatchImportDialog.DialogCode.Accepted:
+            saved = self.add_fabric_to_library(dialog.build_fabric(self._swatch_store))
+            if saved.source_library_id is not None:
+                stash_item = dialog.build_stash_item(saved.source_library_id)
+                if stash_item is not None:
+                    self._library_repo.add_stash_item(stash_item)
+                    self.refresh_stash_indicators()
+
+    def _on_batch_import_fabrics(self, *, initial_folder: str = "") -> None:
+        dialog = BatchImportFabricsDialog(self, initial_folder=initial_folder)
+        if dialog.exec() != BatchImportFabricsDialog.DialogCode.Accepted:
+            return
+        try:
+            imported = dialog.run_import(self._swatch_store)
+        except Exception as exc:
+            QMessageBox.critical(self, "Batch Import Failed", str(exc))
+            return
+        if imported:
+            self.batch_add_fabrics_to_library(imported)
+            if dialog.also_add_stash_check.isChecked():
+                by_name = {
+                    f.name.lower(): f
+                    for f in self._library_repo.list_fabrics()
+                    if f.source_library_id is not None
+                }
+                for fab in imported:
+                    match = by_name.get(fab.name.lower())
+                    if match is not None and match.source_library_id is not None:
+                        si = dialog.build_batch_stash_item(match.source_library_id)
+                        if si is not None:
+                            self._library_repo.add_stash_item(si)
+                self.refresh_stash_indicators()
+
+    def _on_check_fabric_inbox(self) -> None:
+        inbox = self.preferences.swatch_inbox_dir.strip()
+        if not inbox or not Path(inbox).is_dir():
+            chosen = QFileDialog.getExistingDirectory(
+                self, "Choose Watched Fabric Inbox Folder", ""
+            )
+            if not chosen:
+                return
+            self.preferences.swatch_inbox_dir = chosen
+            self._settings.setValue("swatches/inbox_dir", chosen)
+            inbox = chosen
+        self._on_batch_import_fabrics(initial_folder=inbox)
+
+    def _on_open_stash_planner(self, initial_tab: int = 0) -> None:
+        dialog = SmartStashPlannerDialog(
+            self._document,
+            self._library_repo,
+            initial_tab=initial_tab,
+            waste_factor=1.0 + self.preferences.default_waste_buffer_pct / 100.0,
+            parent=self,
+        )
+        dialog.swap_fabric_requested.connect(self._on_stash_swap_fabric)
+        dialog.apply_stash_colorway_requested.connect(self._on_apply_stash_colorway)
+        dialog.save_all_stash_colorways_requested.connect(self._on_save_all_stash_colorways)
+        dialog.create_precut_quilt_requested.connect(self._on_create_precut_quilt)
+        dialog.exec()
+
+    def _on_stash_swap_fabric(self, old_doc_fabric_id: str, new_fabric: object) -> None:
+        if not isinstance(new_fabric, Fabric):
+            return
+        new_key = self._ensure_document_fabric_key(new_fabric)
+        if old_doc_fabric_id == new_key:
+            return
+        res = swap_fabric_in_document(self._document, old_doc_fabric_id, new_key)
+        if res.changed_count > 0:
+            self._mark_modified_and_redraw(f"Swap Stash Fabric ({new_fabric.name})")
+            self.statusBar().showMessage(
+                f"Swapped fabric to '{new_fabric.name}' ({res.changed_count} piece(s))", 3000
+            )
+
+    def _on_apply_stash_colorway(self, proposal: object) -> None:
+        if not isinstance(proposal, StashColorwayProposal):
+            return
+        cw = apply_stash_proposal_as_colorway(self._document, proposal)
+        self._mark_modified_and_redraw(f"Apply {cw.name}")
+        self.statusBar().showMessage(f"Applied stash colorway '{cw.name}'", 3000)
+
+    def _on_save_all_stash_colorways(self, proposals: list[object]) -> None:
+        saved_count = 0
+        for prop in proposals:
+            if isinstance(prop, StashColorwayProposal):
+                apply_stash_proposal_as_colorway(self._document, prop)
+                saved_count += 1
+        if saved_count > 0:
+            self._mark_modified_and_redraw(f"Save {saved_count} Stash Colorways")
+            self.statusBar().showMessage(
+                f"Saved {saved_count} stash colorway(s) — press Ctrl+Shift+C to flip A/B",
+                3500,
+            )
+
+    def _on_create_precut_quilt(self, plan: object) -> None:
+        if not isinstance(plan, PrecutQuiltPlan):
+            return
+        if not self._confirm_discard_changes():
+            return
+        doc = create_new_quilt_document(
+            name=plan.title,
+            width_in=plan.quilt_width_in,
+            height_in=plan.quilt_height_in,
+            cols=plan.cols,
+            rows=plan.rows,
+            grid_type="square",
+            seam_allowance_in=self.preferences.default_seam_allowance_in,
+            display_units=self.preferences.default_display_units,
+        )
+        self.load_document(doc, file_path=None)
+        self.statusBar().showMessage(f"Created precut starter quilt: {plan.title}", 3500)
+
+    def _on_toggle_fabric_favorite(self, fabric: Fabric, is_favorite: bool) -> None:
+        if fabric.source_library_id is None:
+            return
+        self._library_repo.set_fabric_favorite(fabric.source_library_id, is_favorite)
+        self._refresh_palette()
+        self.palette.select_fabric_by_name(fabric.name)
