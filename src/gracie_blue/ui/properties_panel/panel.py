@@ -1,0 +1,504 @@
+from __future__ import annotations
+
+from PySide6.QtCore import Qt, Signal
+from PySide6.QtWidgets import (
+    QCheckBox,
+    QComboBox,
+    QFormLayout,
+    QHBoxLayout,
+    QLabel,
+    QLineEdit,
+    QScrollArea,
+    QSlider,
+    QSpinBox,
+    QStackedWidget,
+    QVBoxLayout,
+    QWidget,
+)
+
+from gracie_blue.models import (
+    DEFAULT_SINGLE_GRID_LINE_COLOR,
+    Block,
+    BorderLayer,
+    DisplayUnits,
+    Fabric,
+    FPPLayer,
+    FreeformLayer,
+    GridLayer,
+    Layer,
+    QuiltDocument,
+    ReferenceLayer,
+    resolve_grid_line_color,
+)
+from gracie_blue.ui.icons import render_fabric_icon, render_ui_icon
+from gracie_blue.ui.properties_panel.border_section import BorderSectionMixin
+from gracie_blue.ui.properties_panel.fpp_section import FPPSectionMixin
+from gracie_blue.ui.properties_panel.freeform_section import FreeformSectionMixin
+from gracie_blue.ui.properties_panel.grid_section import GridSectionMixin
+from gracie_blue.ui.properties_panel.reference_section import ReferenceSectionMixin
+from gracie_blue.ui.properties_panel.widgets import (
+    PAGE_BORDER,
+    PAGE_EMPTY,
+    PAGE_FPP,
+    PAGE_FREEFORM,
+    PAGE_GRID,
+    PAGE_REFERENCE,
+    CollapsibleSection,
+    _LengthSpinBox,
+)
+from gracie_blue.ui.theme import ThemeName
+
+
+class PropertiesPanelWidget(
+    GridSectionMixin,
+    BorderSectionMixin,
+    FreeformSectionMixin,
+    ReferenceSectionMixin,
+    FPPSectionMixin,
+    QWidget,
+):
+    """Live inspector pane for adjusting GridLayer and BorderLayer properties."""
+
+    quilt_size_changed = Signal(float, float)  # width_in, height_in
+    display_units_changed = Signal(str)  # "in" | "mm" | "cm"
+    layer_renamed = Signal(str, str)
+    layer_visibility_changed = Signal(str, bool)
+    layer_lock_changed = Signal(str, bool)
+    layer_opacity_changed = Signal(str, float)
+    grid_spec_changed = Signal(str, object)  # layer_id, GridSpec
+    sashing_fabric_applied = Signal(str, str, object)  # layer_id, "strip"|"cornerstone", Fabric
+    border_spec_changed = Signal(str, object)  # layer_id, BorderSpec
+    border_fabric_applied = Signal(str, str, object)  # layer_id, "edge"|"secondary", Fabric
+    border_pieced_block_changed = Signal(str, object)  # layer_id, Block | None
+    fit_quilt_bounds_requested = Signal()
+    fit_grid_units_requested = Signal(str)  # layer_id
+    wrap_border_requested = Signal(str)  # layer_id
+    freeform_item_selected = Signal(str, str, str)  # layer_id, item_kind, item_id
+    freeform_item_renamed = Signal(str, str, str, str)  # layer_id, item_kind, item_id, new_name
+    freeform_item_transform_changed = Signal(
+        str, str, str, float, float, float, float
+    )  # layer_id, item_kind, item_id, x_in, y_in, scale, rotation_deg
+    freeform_item_deleted = Signal(str, str, str)  # layer_id, item_kind, item_id
+    freeform_item_duplicated = Signal(str, str, str)  # layer_id, item_kind, item_id
+    freeform_item_flipped = Signal(str, str, str, str)  # layer_id, item_kind, item_id, "h"|"v"
+    freeform_item_reordered = Signal(
+        str, str, str, str
+    )  # layer_id, item_kind, item_id, "back"|"backward"|"forward"|"front"
+    freeform_polygon_smoothed = Signal(str, str)  # layer_id, polygon_id
+    freeform_fabric_applied = Signal(str, str, object)  # layer_id, polygon_id, Fabric
+    reference_spec_changed = Signal(
+        str, str, float, float, float, float, float
+    )  # layer_id, image_path, x_in, y_in, width_in, height_in, rotation_deg
+    reference_fit_canvas_requested = Signal(str)  # layer_id
+    fpp_show_numbers_changed = Signal(str, bool)  # layer_id, show_numbers
+    fpp_section_updated = Signal(
+        str, str, str, float, float, float, float, float
+    )  # layer_id, section_id, label, x_in, y_in, width_in, height_in, rotation_deg
+    fpp_piece_order_swapped = Signal(str, str, int, int)  # layer_id, section_id, num_a, num_b
+    fpp_export_pdf_requested = Signal(str, str)  # layer_id, section_id
+
+    def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self._syncing: bool = False
+        self._current_layer_id: str | None = None
+        self._current_layer: Layer | None = None
+        self._current_document: QuiltDocument | None = None
+        self._blocks: list[Block] = []
+        self._fabrics: list[Fabric] = []
+        self._display_units: DisplayUnits = "in"
+        self._length_spins: list[_LengthSpinBox] = []
+        self._dark_mode: bool = False
+        self._current_grid_line_color: str | None = None
+
+        content = QWidget()
+        root = QVBoxLayout(content)
+        root.setContentsMargins(6, 6, 6, 6)
+        root.setSpacing(8)
+
+        # Quilt Canvas Size Section (collapsible, always available)
+        self.quilt_section = CollapsibleSection("Quilt Canvas", expanded=True)
+        self.quilt_group = self.quilt_section.body
+        quilt_form = QFormLayout(self.quilt_group)
+        quilt_form.setContentsMargins(6, 6, 6, 6)
+        self.display_units_combo = QComboBox()
+        self.display_units_combo.addItem("Inches (in)", "in")
+        self.display_units_combo.addItem("Millimeters (mm)", "mm")
+        self.display_units_combo.addItem("Centimeters (cm)", "cm")
+        self.display_units_combo.currentIndexChanged.connect(self._on_display_units_changed)
+        self.quilt_width_spin = self._make_inch_spin(4.0, 300.0, 48.0)
+        self.quilt_height_spin = self._make_inch_spin(4.0, 300.0, 48.0)
+        self.quilt_width_spin.valueChanged.connect(self._on_quilt_size_changed)
+        self.quilt_height_spin.valueChanged.connect(self._on_quilt_size_changed)
+        quilt_form.addRow("Display Units:", self.display_units_combo)
+        quilt_form.addRow("Max Width:", self.quilt_width_spin)
+        quilt_form.addRow("Max Height:", self.quilt_height_spin)
+        root.addWidget(self.quilt_section)
+
+        # Common Layer Section (collapsible)
+        self.common_section = CollapsibleSection("Layer", expanded=True)
+        self.common_group = self.common_section.body
+        common_form = QFormLayout(self.common_group)
+        common_form.setContentsMargins(6, 6, 6, 6)
+
+        self.name_edit = QLineEdit()
+        self.name_edit.editingFinished.connect(self._on_name_edited)
+
+        flags_row = QHBoxLayout()
+        self.visible_check = QCheckBox("Visible")
+        self.locked_check = QCheckBox("Locked")
+        self.visible_check.toggled.connect(self._on_visible_toggled)
+        self.locked_check.toggled.connect(self._on_locked_toggled)
+        flags_row.addWidget(self.visible_check)
+        flags_row.addWidget(self.locked_check)
+        flags_row.addStretch(1)
+
+        opacity_row = QHBoxLayout()
+        self.opacity_slider = QSlider(Qt.Orientation.Horizontal)
+        self.opacity_slider.setRange(0, 100)
+        self.opacity_spin = QSpinBox()
+        self.opacity_spin.setRange(0, 100)
+        self.opacity_spin.setSuffix("%")
+        self.opacity_slider.valueChanged.connect(self._on_opacity_slider_changed)
+        self.opacity_spin.valueChanged.connect(self._on_opacity_spin_changed)
+        opacity_row.addWidget(self.opacity_slider, 1)
+        opacity_row.addWidget(self.opacity_spin)
+
+        common_form.addRow("Name:", self.name_edit)
+        common_form.addRow("State:", flags_row)
+        common_form.addRow("Opacity:", opacity_row)
+        root.addWidget(self.common_section)
+
+        # Type-specific stack
+        self.type_stack = QStackedWidget()
+        self._build_empty_page()
+        self._build_grid_page()
+        self._build_border_page()
+        self._build_freeform_page()
+        self._build_reference_page()
+        self._build_fpp_page()
+        root.addWidget(self.type_stack)
+        root.addStretch(1)
+
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QScrollArea.Shape.NoFrame)
+        scroll.setWidget(content)
+
+        outer = QVBoxLayout(self)
+        outer.setContentsMargins(0, 0, 0, 0)
+        outer.addWidget(scroll)
+
+        self.set_layer(None)
+
+    # ------------------------------------------------------------------
+    # Inspector pages
+    # ------------------------------------------------------------------
+
+    def _build_empty_page(self) -> None:
+        empty = QLabel("Select a layer to edit its properties.")
+        empty.setAlignment(Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignLeft)
+        empty.setStyleSheet("color: #6B7280; padding: 6px;")
+        self.type_stack.addWidget(empty)
+
+    def _make_inch_spin(self, min_val: float, max_val: float, default: float) -> _LengthSpinBox:
+        spin = _LengthSpinBox(min_val, max_val, default)
+        spin.set_display_units(self._display_units)
+        self._length_spins.append(spin)
+        return spin
+
+    def set_display_units(self, units: DisplayUnits) -> None:
+        if self._display_units == units:
+            return
+        self._syncing = True
+        try:
+            self._display_units = units
+            idx = self.display_units_combo.findData(units)
+            if idx >= 0:
+                self.display_units_combo.setCurrentIndex(idx)
+            for spin in self._length_spins:
+                spin.set_display_units(units)
+        finally:
+            self._syncing = False
+
+    def _on_display_units_changed(self) -> None:
+        if self._syncing:
+            return
+        data = self.display_units_combo.currentData()
+        if data in ("in", "mm", "cm"):
+            self.set_display_units(data)
+            self.display_units_changed.emit(data)
+
+    # ------------------------------------------------------------------
+    # Public sync API
+    # ------------------------------------------------------------------
+
+    def set_assets(self, blocks: list[Block], fabrics: list[Fabric]) -> None:
+        self._blocks = list(blocks)
+        self._fabrics = list(fabrics)
+
+        self._syncing = True
+        try:
+            self.border_pieced_block_combo.clear()
+            self.border_pieced_block_combo.addItem("Piano Keys (Strips)", None)
+            for blk in self._blocks:
+                self.border_pieced_block_combo.addItem(blk.name, blk)
+
+            capped = self._fabrics[:100]
+            for combo in (
+                self.border_edge_fabric_combo,
+                self.border_secondary_fabric_combo,
+                self.grid_sashing_fabric_combo,
+                self.grid_sashing_corner_fabric_combo,
+                self.freeform_fabric_combo,
+            ):
+                combo.clear()
+                for fab in capped:
+                    combo.addItem(render_fabric_icon(fab, 16), fab.name, fab)
+        finally:
+            self._syncing = False
+
+    def set_layer(
+        self,
+        layer: Layer | None,
+        *,
+        document: QuiltDocument | None = None,
+    ) -> None:
+        self._syncing = True
+        try:
+            self._current_layer = layer
+            self._current_layer_id = layer.id if layer is not None else None
+            self._current_document = document
+
+            if document is not None:
+                self.quilt_group.setEnabled(True)
+                if document.display_units != self._display_units:
+                    self._display_units = document.display_units
+                    u_idx = self.display_units_combo.findData(document.display_units)
+                    if u_idx >= 0:
+                        self.display_units_combo.setCurrentIndex(u_idx)
+                    for spin in self._length_spins:
+                        spin.set_display_units(document.display_units)
+                self.quilt_width_spin.set_inches(document.width_in)
+                self.quilt_height_spin.set_inches(document.height_in)
+            else:
+                self.quilt_group.setEnabled(False)
+
+            if layer is None:
+                self.common_group.setEnabled(False)
+                self.name_edit.clear()
+                self.type_stack.setCurrentIndex(PAGE_EMPTY)
+                return
+
+            self.common_group.setEnabled(True)
+            self.name_edit.setText(layer.name)
+            self.visible_check.setChecked(layer.visible)
+            self.locked_check.setChecked(layer.locked)
+            pct = round(layer.opacity * 100)
+            self.opacity_slider.setValue(pct)
+            self.opacity_spin.setValue(pct)
+
+            if isinstance(layer, GridLayer):
+                spec = layer.grid_spec
+                self.type_stack.setCurrentIndex(PAGE_GRID)
+                self.grid_fit_canvas_check.setChecked(spec.fit_to_canvas)
+                idx = self.grid_type_combo.findData(spec.grid_type)
+                self.grid_type_combo.setCurrentIndex(idx if idx >= 0 else 0)
+                self._populate_grid_orientation_combo(spec.grid_type, spec.orientation)
+                self.grid_cols_spin.setValue(spec.cols)
+                self.grid_rows_spin.setValue(spec.rows)
+                self.grid_cell_w_spin.set_inches(spec.cell_width_in)
+                self.grid_cell_h_spin.set_inches(spec.cell_height_in)
+                if spec.grid_type in ("triangle", "diamond"):
+                    expected_h = self._exact_60_height(spec.grid_type, spec.cell_width_in)
+                    self.grid_exact_60_check.setChecked(
+                        abs(spec.cell_height_in - expected_h) <= 0.08
+                    )
+                else:
+                    self.grid_exact_60_check.setChecked(False)
+                fallback_w = (
+                    document.width_in if document is not None else spec.cols * spec.cell_width_in
+                )
+                fallback_h = (
+                    document.height_in if document is not None else spec.rows * spec.cell_height_in
+                )
+                default_w = spec.clip_width_in if spec.clip_width_in is not None else fallback_w
+                default_h = spec.clip_height_in if spec.clip_height_in is not None else fallback_h
+                self.grid_fill_w_spin.set_inches(default_w)
+                self.grid_fill_h_spin.set_inches(default_h)
+                self.grid_origin_x_spin.set_inches(spec.origin_x_in)
+                self.grid_origin_y_spin.set_inches(spec.origin_y_in)
+                self.grid_snap_together_check.setChecked(spec.snap_blocks_together)
+                self.grid_snap_inc_spin.set_inches(spec.snap_increment_in)
+                self._current_grid_line_color = spec.grid_line_color
+                resolved_grid_hex = (
+                    resolve_grid_line_color(document.layers, layer)
+                    if document is not None
+                    else (spec.grid_line_color or DEFAULT_SINGLE_GRID_LINE_COLOR)
+                )
+                self._refresh_grid_line_color_ui(resolved_grid_hex)
+                self.grid_sashing_width_spin.set_inches(spec.sashing_width_in)
+                self.grid_sashing_outer_check.setChecked(spec.sashing_outer_edges)
+                self.grid_sashing_cornerstones_check.setChecked(spec.sashing_cornerstones)
+                self._select_sashing_fabrics_in_combos(spec, document)
+                self._sync_grid_enabled_fields(
+                    spec.grid_type,
+                    spec.fit_to_canvas,
+                    sashing_width_in=spec.sashing_width_in,
+                    sashing_cornerstones=spec.sashing_cornerstones,
+                )
+            elif isinstance(layer, BorderLayer):
+                bspec = layer.border_spec
+                self.type_stack.setCurrentIndex(PAGE_BORDER)
+                self.border_fit_canvas_check.setChecked(bspec.fit_to_canvas)
+                w = bspec.widths_in
+                all_equal = (
+                    abs(w.top - w.right) < 1e-6
+                    and abs(w.top - w.bottom) < 1e-6
+                    and abs(w.top - w.left) < 1e-6
+                )
+                self.border_link_widths_check.setChecked(all_equal)
+                self.border_top_spin.set_inches(w.top)
+                self.border_right_spin.set_inches(w.right)
+                self.border_bottom_spin.set_inches(w.bottom)
+                self.border_left_spin.set_inches(w.left)
+
+                c_idx = self.border_corner_combo.findData(bspec.corner_style)
+                self.border_corner_combo.setCurrentIndex(c_idx if c_idx >= 0 else 0)
+                es_idx = self.border_edge_shape_combo.findData(bspec.edge_shape)
+                self.border_edge_shape_combo.setCurrentIndex(es_idx if es_idx >= 0 else 0)
+                self.border_edge_repeat_spin.set_inches(bspec.edge_repeat_in)
+                self.border_edge_depth_spin.set_inches(bspec.edge_depth_in)
+                f_idx = self.border_fill_combo.findData(bspec.fill_mode)
+                self.border_fill_combo.setCurrentIndex(f_idx if f_idx >= 0 else 0)
+                self.border_pieced_unit_spin.set_inches(bspec.pieced_unit_length_in)
+
+                self._select_pieced_block_in_combo(bspec, document)
+                self._select_border_fabrics_in_combos(bspec, document)
+
+                ib = bspec.inner_bounds_in
+                self.border_inner_x_spin.set_inches(ib.x)
+                self.border_inner_y_spin.set_inches(ib.y)
+                self.border_inner_w_spin.set_inches(ib.width)
+                self.border_inner_h_spin.set_inches(ib.height)
+                self._sync_border_enabled_fields()
+            elif isinstance(layer, FreeformLayer):
+                self.type_stack.setCurrentIndex(PAGE_FREEFORM)
+                self._populate_freeform_items(layer)
+            elif isinstance(layer, ReferenceLayer):
+                self.type_stack.setCurrentIndex(PAGE_REFERENCE)
+                self.ref_image_edit.setText(layer.image_path)
+                self.ref_x_spin.set_inches(layer.x_in)
+                self.ref_y_spin.set_inches(layer.y_in)
+                self.ref_w_spin.set_inches(layer.width_in)
+                self.ref_h_spin.set_inches(layer.height_in)
+                self.ref_rot_spin.setValue(layer.rotation_deg)
+                self._sync_reference_enabled_fields()
+            elif isinstance(layer, FPPLayer):
+                self.type_stack.setCurrentIndex(PAGE_FPP)
+                self.fpp_show_numbers_check.setChecked(layer.show_numbers)
+                self._populate_fpp_sections(layer)
+            else:
+                self.type_stack.setCurrentIndex(PAGE_EMPTY)
+            self._sync_locked_layer_state(layer.locked)
+        finally:
+            self._syncing = False
+
+    @staticmethod
+    def _select_or_insert_combo_fabric(combo: QComboBox, fabric: Fabric) -> None:
+        for idx in range(combo.count()):
+            existing = combo.itemData(idx)
+            if isinstance(existing, Fabric):
+                if (
+                    fabric.source_library_id is not None
+                    and existing.source_library_id == fabric.source_library_id
+                ) or (
+                    existing.name == fabric.name
+                    and existing.color_hex.upper() == fabric.color_hex.upper()
+                    and existing.fabric_type == fabric.fabric_type
+                ):
+                    combo.setCurrentIndex(idx)
+                    return
+        combo.insertItem(0, render_fabric_icon(fabric, 16), fabric.name, fabric)
+        combo.setCurrentIndex(0)
+
+    def _sync_locked_layer_state(self, locked: bool) -> None:
+        """Disable editable piecing/layout forms when locked (Reference layers stay adjustable)."""
+        editable = not locked
+        for body in (
+            self.grid_section.body,
+            self.grid_sashing_section.body,
+            self.border_section.body,
+            self.freeform_section.body,
+            self.fpp_section.body,
+            self.fpp_order_section.body,
+        ):
+            body.setEnabled(editable)
+
+    # ------------------------------------------------------------------
+    # Internal change emitters
+    # ------------------------------------------------------------------
+
+    def _on_quilt_size_changed(self) -> None:
+        if self._syncing:
+            return
+        self.quilt_size_changed.emit(
+            self.quilt_width_spin.inches(),
+            self.quilt_height_spin.inches(),
+        )
+
+    def _on_name_edited(self) -> None:
+        if self._syncing or self._current_layer_id is None:
+            return
+        text = self.name_edit.text().strip()
+        if text:
+            self.layer_renamed.emit(self._current_layer_id, text)
+
+    def _on_visible_toggled(self, checked: bool) -> None:
+        if self._syncing or self._current_layer_id is None:
+            return
+        self.layer_visibility_changed.emit(self._current_layer_id, checked)
+
+    def _on_locked_toggled(self, checked: bool) -> None:
+        if self._syncing or self._current_layer_id is None:
+            return
+        self._sync_locked_layer_state(checked)
+        self.layer_lock_changed.emit(self._current_layer_id, checked)
+
+    def _on_opacity_slider_changed(self, value: int) -> None:
+        if self._syncing or self._current_layer_id is None:
+            return
+        self._syncing = True
+        self.opacity_spin.setValue(value)
+        self._syncing = False
+        self.layer_opacity_changed.emit(self._current_layer_id, value / 100.0)
+
+    def _on_opacity_spin_changed(self, value: int) -> None:
+        if self._syncing or self._current_layer_id is None:
+            return
+        self._syncing = True
+        self.opacity_slider.setValue(value)
+        self._syncing = False
+        self.layer_opacity_changed.emit(self._current_layer_id, value / 100.0)
+
+    def set_theme(self, theme: ThemeName) -> None:
+        """Refresh vector icon colors and section dividers for Light or Dark Studio theme."""
+        self._dark_mode = theme == "dark"
+        for section in (
+            self.quilt_section,
+            self.common_section,
+            self.grid_section,
+            self.grid_sashing_section,
+            self.border_section,
+            self.freeform_section,
+            self.reference_section,
+            self.fpp_section,
+            self.fpp_order_section,
+        ):
+            section.set_dark_mode(self._dark_mode)
+        self._refresh_icons()
+
+    def _refresh_icons(self) -> None:
+        dm = self._dark_mode
+        self.ref_browse_btn.setIcon(render_ui_icon("folder", size=16, dark_mode=dm))
+        self.fpp_move_up_btn.setIcon(render_ui_icon("arrow_up", size=14, dark_mode=dm))
+        self.fpp_move_down_btn.setIcon(render_ui_icon("arrow_down", size=14, dark_mode=dm))

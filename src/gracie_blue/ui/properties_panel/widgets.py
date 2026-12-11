@@ -1,0 +1,137 @@
+from __future__ import annotations
+
+from PySide6.QtWidgets import (
+    QDoubleSpinBox,
+    QFormLayout,
+    QPushButton,
+    QVBoxLayout,
+    QWidget,
+)
+
+from gracie_blue.models import (
+    DisplayUnits,
+)
+from gracie_blue.operations.units import display_to_inches, inches_to_display, unit_suffix
+
+PAGE_EMPTY = 0
+PAGE_GRID = 1
+PAGE_BORDER = 2
+PAGE_FREEFORM = 3
+PAGE_REFERENCE = 4
+PAGE_FPP = 5
+
+
+def sync_form_row_enabled(
+    form: QFormLayout,
+    field: QWidget,
+    enabled: bool,
+    *,
+    disabled_reason: str = "",
+) -> None:
+    """Enable/disable a form field together with its QFormLayout label and helpful tooltip."""
+    field.setEnabled(enabled)
+    label = form.labelForField(field)
+    if label is not None:
+        label.setEnabled(enabled)
+    if disabled_reason:
+        if field.property("_origToolTip") is None:
+            field.setProperty("_origToolTip", field.toolTip())
+        orig = str(field.property("_origToolTip") or "")
+        tip = orig if enabled else disabled_reason
+        field.setToolTip(tip)
+        if label is not None:
+            label.setToolTip("" if enabled else disabled_reason)
+
+
+class CollapsibleSection(QWidget):
+    """Collapsible inspector section with clickable ▾/▸ disclosure header."""
+
+    def __init__(
+        self,
+        title: str,
+        *,
+        expanded: bool = True,
+        parent: QWidget | None = None,
+    ) -> None:
+        super().__init__(parent)
+        self._title = title
+        self._expanded = expanded
+
+        self.toggle_button = QPushButton()
+        self.toggle_button.setCheckable(True)
+        self.toggle_button.setChecked(expanded)
+        self.toggle_button.setFlat(True)
+        self.set_dark_mode(False)
+        self.toggle_button.toggled.connect(self.set_expanded)
+
+        self.body = QWidget()
+        self.body.setVisible(expanded)
+
+        outer = QVBoxLayout(self)
+        outer.setContentsMargins(0, 0, 0, 0)
+        outer.setSpacing(2)
+        outer.addWidget(self.toggle_button)
+        outer.addWidget(self.body)
+        self._refresh_header()
+
+    def set_dark_mode(self, dark_mode: bool) -> None:
+        border_col = "#3A4556" if dark_mode else "#D1D5DB"
+        text_col = "#F3F4F6" if dark_mode else "#111827"
+        hover_bg = "#2E3440" if dark_mode else "#F3F4F6"
+        self.toggle_button.setStyleSheet(
+            "QPushButton, QPushButton:checked, QPushButton:pressed { "
+            "text-align: left; font-weight: 600; padding: 5px 6px; "
+            f"background-color: transparent; color: {text_col}; "
+            f"border: none; border-bottom: 1px solid {border_col}; border-radius: 0px; }} "
+            f"QPushButton:hover {{ background-color: {hover_bg}; color: {text_col}; }}"
+        )
+
+    def is_expanded(self) -> bool:
+        return self._expanded
+
+    def set_expanded(self, expanded: bool) -> None:
+        self._expanded = bool(expanded)
+        self.body.setVisible(self._expanded)
+        self.toggle_button.blockSignals(True)
+        self.toggle_button.setChecked(self._expanded)
+        self.toggle_button.blockSignals(False)
+        self._refresh_header()
+
+    def _refresh_header(self) -> None:
+        arrow = "▾" if self._expanded else "▸"
+        safe_title = self._title.replace("&", "&&")
+        self.toggle_button.setText(f"{arrow}  {safe_title}")
+
+
+class _LengthSpinBox(QDoubleSpinBox):
+    """Spinbox storing internal limits in inches while displaying in in / mm / cm."""
+
+    def __init__(self, min_in: float, max_in: float, default_in: float) -> None:
+        super().__init__()
+        self._min_in = min_in
+        self._max_in = max_in
+        self._units: DisplayUnits = "in"
+        self._apply_unit_config("in", default_in)
+
+    def inches(self) -> float:
+        return display_to_inches(self.value(), self._units)
+
+    def set_inches(self, value_in: float) -> None:
+        self.setValue(inches_to_display(value_in, self._units))
+
+    def set_display_units(self, units: DisplayUnits) -> None:
+        if self._units == units:
+            return
+        cur_in = self.inches()
+        self._apply_unit_config(units, cur_in)
+
+    def _apply_unit_config(self, units: DisplayUnits, value_in: float) -> None:
+        self._units = units
+        self.setRange(
+            inches_to_display(self._min_in, units),
+            inches_to_display(self._max_in, units),
+        )
+        self.setDecimals(1 if units == "mm" else 2)
+        self.setSingleStep(5.0 if units == "mm" else (1.0 if units == "cm" else 0.5))
+        self.setSuffix(" in" if units == "in" else unit_suffix(units))
+        self.setValue(inches_to_display(value_in, units))
