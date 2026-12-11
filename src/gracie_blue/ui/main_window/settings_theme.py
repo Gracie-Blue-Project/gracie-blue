@@ -77,6 +77,11 @@ class MainWindowSettingsMixin:
             if isinstance(tool, str) and tool:
                 action.setIcon(render_tool_icon(tool, dark_mode=dark_mode))
         self.action_design_block.setIcon(render_tool_icon("design_block", dark_mode=dark_mode))
+        self.action_fpp_designer.setIcon(render_tool_icon("fpp_designer", dark_mode=dark_mode))
+        self.action_photo_to_quilt.setIcon(render_tool_icon("photo_quilt", dark_mode=dark_mode))
+        self.action_stash_planner.setIcon(render_tool_icon("stash_planner", dark_mode=dark_mode))
+        self.action_hero_palette.setIcon(render_tool_icon("hero_palette", dark_mode=dark_mode))
+        self.action_colorways.setIcon(render_tool_icon("colorways", dark_mode=dark_mode))
         self.action_add_border.setIcon(render_tool_icon("add_border", dark_mode=dark_mode))
         self.action_fussy_cut_mode.setIcon(render_tool_icon("fussy_cut", dark_mode=dark_mode))
         self.action_toggle_seams.setIcon(render_tool_icon("seams", dark_mode=dark_mode))
@@ -104,6 +109,7 @@ class MainWindowSettingsMixin:
         self.layers_dock.setVisible(True)
         self.properties_dock.setVisible(True)
         self.tools_toolbar.setVisible(True)
+        self.studios_toolbar.setVisible(True)
         self.options_toolbar.setVisible(True)
 
         if preset == "color_value":

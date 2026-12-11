@@ -14,6 +14,7 @@ from PySide6.QtWidgets import (
     QMenu,
 )
 
+from gracie_blue.geometry import block_from_fpp_pattern
 from gracie_blue.models import (
     Block,
     Fabric,
@@ -187,7 +188,8 @@ class PaletteFilterMixin:
             item.setToolTip(
                 f'{pat.name} ({pat.width_in:g}" × {pat.height_in:g}", '
                 f"{len(pat.sections)} section(s): {sec_str}, {pat.total_piece_count} pieces)\n"
-                "Double-click to place on quilt canvas."
+                "Click to place like a Block, double-click to activate Place Block tool, "
+                "or right-click for FPP options."
             )
             self.fpp_list.addItem(item)
             if preserve_name is not None and pat.name == preserve_name:
@@ -207,6 +209,7 @@ class PaletteFilterMixin:
     def _update_fpp_buttons(self) -> None:
         pat = self.selected_fpp_pattern()
         self.edit_fpp_button.setEnabled(pat is not None)
+        self.duplicate_fpp_button.setEnabled(pat is not None)
         self.place_fpp_button.setEnabled(pat is not None)
         self.delete_fpp_button.setEnabled(
             pat is not None and not pat.is_builtin and pat.source_library_id is not None
@@ -367,6 +370,14 @@ class PaletteFilterMixin:
         block = item.data(Qt.ItemDataRole.UserRole)
         return block if isinstance(block, Block) else None
 
+    def active_placeable_block(self) -> Block | None:
+        """Return the active placeable Block (either the selected Block or FPP-backed Block)."""
+        if self.upper_tabs.currentIndex() == 1:
+            pat = self.selected_fpp_pattern()
+            if pat is not None:
+                return block_from_fpp_pattern(pat)
+        return self.selected_block()
+
     def selected_fabric(self) -> Fabric | None:
         if self.lower_tabs.currentIndex() == 1:
             return self.selected_sketch_color()
@@ -499,6 +510,24 @@ class PaletteFilterMixin:
                 block = item.data(Qt.ItemDataRole.UserRole)
                 if isinstance(block, Block) and block.name == name:
                     self.block_list.setCurrentRow(row)
+                    return True
+        return False
+
+    def select_fpp_pattern_by_name(self, name: str) -> bool:
+        for row in range(self.fpp_list.count()):
+            item = self.fpp_list.item(row)
+            pat = item.data(Qt.ItemDataRole.UserRole)
+            if isinstance(pat, FPPPattern) and pat.name == name:
+                self.fpp_list.setCurrentRow(row)
+                return True
+        if self.fpp_search_edit.text() or self.fpp_filter_combo.currentIndex() != 0:
+            self.fpp_search_edit.clear()
+            self.fpp_filter_combo.setCurrentIndex(0)
+            for row in range(self.fpp_list.count()):
+                item = self.fpp_list.item(row)
+                pat = item.data(Qt.ItemDataRole.UserRole)
+                if isinstance(pat, FPPPattern) and pat.name == name:
+                    self.fpp_list.setCurrentRow(row)
                     return True
         return False
 

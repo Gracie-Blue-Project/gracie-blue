@@ -10,11 +10,16 @@ from PySide6.QtWidgets import (
 )
 
 from gracie_blue.geometry import AppliqueShapeKind
-from gracie_blue.models import Block, DisplayUnits, Fabric
+from gracie_blue.models import Block, DisplayUnits, Fabric, FPPPattern
 from gracie_blue.operations import QuiltBlockVariant, RecolorScope
 from gracie_blue.operations.units import format_length
 from gracie_blue.ui.canvas import CanvasMeasurement, CanvasTool
-from gracie_blue.ui.icons import render_block_icon, render_fabric_icon, render_ui_icon
+from gracie_blue.ui.icons import (
+    render_block_icon,
+    render_fabric_icon,
+    render_fpp_pattern_icon,
+    render_ui_icon,
+)
 from gracie_blue.ui.theme import ThemeName
 from gracie_blue.ui.tool_options.common import (
     TOOL_TITLES,
@@ -28,6 +33,7 @@ class ToolOptionsBar(ToolOptionsPagesMixin, QWidget):
     """Context-sensitive options strip displaying controls relevant to the active tool."""
 
     block_selected_by_name = Signal(str)
+    fpp_selected_by_name = Signal(str)
     fabric_selected_by_name = Signal(str)
     place_slot_pick_requested = Signal(int)  # color_slot (1..N)
     place_cycle_slots_requested = Signal()
@@ -411,15 +417,27 @@ class ToolOptionsBar(ToolOptionsPagesMixin, QWidget):
         blocks: list[Block],
         fabrics: list[Fabric],
         *,
+        fpp_patterns: list[FPPPattern] | None = None,
         selected_block_name: str | None = None,
         selected_fabric_name: str | None = None,
+        selected_fpp_name: str | None = None,
     ) -> None:
         self._syncing = True
         try:
             self.place_block_combo.clear()
             for block in blocks:
                 self.place_block_combo.addItem(render_block_icon(block, 20), block.name, block.name)
-            if selected_block_name is not None:
+            for pat in fpp_patterns or ():
+                self.place_block_combo.addItem(
+                    render_fpp_pattern_icon(pat, 20),
+                    f"{pat.name} [FPP]",
+                    f"fpp::{pat.name}",
+                )
+            if selected_fpp_name is not None:
+                idx = self.place_block_combo.findData(f"fpp::{selected_fpp_name}")
+                if idx >= 0:
+                    self.place_block_combo.setCurrentIndex(idx)
+            elif selected_block_name is not None:
                 idx = self.place_block_combo.findData(selected_block_name)
                 if idx >= 0:
                     self.place_block_combo.setCurrentIndex(idx)
@@ -450,6 +468,15 @@ class ToolOptionsBar(ToolOptionsPagesMixin, QWidget):
         self._syncing = True
         try:
             idx = self.place_block_combo.findData(name)
+            if idx >= 0:
+                self.place_block_combo.setCurrentIndex(idx)
+        finally:
+            self._syncing = False
+
+    def set_selected_fpp_name(self, name: str) -> None:
+        self._syncing = True
+        try:
+            idx = self.place_block_combo.findData(f"fpp::{name}")
             if idx >= 0:
                 self.place_block_combo.setCurrentIndex(idx)
         finally:
@@ -595,7 +622,10 @@ class ToolOptionsBar(ToolOptionsPagesMixin, QWidget):
             return
         name = self.place_block_combo.currentData()
         if isinstance(name, str):
-            self.block_selected_by_name.emit(name)
+            if name.startswith("fpp::"):
+                self.fpp_selected_by_name.emit(name[5:])
+            else:
+                self.block_selected_by_name.emit(name)
 
     def _on_place_fabric_combo_changed(self) -> None:
         if self._syncing:

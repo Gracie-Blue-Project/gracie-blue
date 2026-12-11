@@ -3,6 +3,7 @@ from __future__ import annotations
 import copy
 
 from gracie_blue.geometry import (
+    block_from_fpp_pattern,
     create_grid_geometry,
     is_fabric_only_grid,
 )
@@ -220,9 +221,12 @@ class MainWindowWorkflowMixin:
                 "Select a Square or On-Point grid layer for Alternating A/B Layout.", 2500
             )
             return
-        sel = self.palette.selected_block()
+        sel = self.palette.active_placeable_block()
+        all_blocks = self._library_repo.list_blocks() + [
+            block_from_fpp_pattern(pat) for pat in self._library_repo.list_fpp_patterns()
+        ]
         dialog = AlternatingLayoutDialog(
-            self._library_repo.list_blocks(),
+            all_blocks,
             default_block_a_name=sel.name if sel is not None else None,
             parent=self,
         )

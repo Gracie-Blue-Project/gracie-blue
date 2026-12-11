@@ -277,9 +277,16 @@ class MainWindow(
         self.palette.fill_with_block_requested.connect(self._on_fill_with_block_from_context_menu)
         self.palette.export_block_requested.connect(self._on_export_single_block)
         self.palette.design_fpp_requested.connect(self.open_fpp_designer)
+        self.palette.fpp_pattern_selected.connect(self._on_palette_fpp_selected)
+        self.palette.active_placeable_changed.connect(self._on_palette_tab_changed)
+        self.palette.use_fpp_requested.connect(self._on_use_fpp_as_block)
+        self.palette.fill_with_fpp_requested.connect(self._on_fill_with_fpp)
         self.palette.edit_fpp_requested.connect(self._on_edit_fpp_pattern)
+        self.palette.duplicate_fpp_requested.connect(self._on_duplicate_fpp_pattern)
+        self.palette.rename_fpp_requested.connect(self._on_rename_fpp_pattern)
         self.palette.delete_fpp_requested.connect(self._on_delete_fpp_pattern)
         self.palette.place_fpp_requested.connect(self.place_fpp_pattern_on_quilt)
+        self.palette.export_fpp_pack_single_requested.connect(self._on_export_single_fpp_pattern)
         self.palette.export_fpp_pdf_requested.connect(self._on_export_fpp_pattern_pdf)
 
         # Connect History palette signals
@@ -289,6 +296,7 @@ class MainWindow(
 
         # Connect context-sensitive Tool Options signals
         self.tool_options.block_selected_by_name.connect(self.palette.select_block_by_name)
+        self.tool_options.fpp_selected_by_name.connect(self._on_tool_options_fpp_selected)
         self.tool_options.fabric_selected_by_name.connect(self.palette.select_fabric_by_name)
         self.tool_options.place_slot_pick_requested.connect(
             self._on_pick_place_block_slot_fabric

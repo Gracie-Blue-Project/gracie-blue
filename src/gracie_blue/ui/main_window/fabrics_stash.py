@@ -10,6 +10,7 @@ from PySide6.QtWidgets import (
 from gracie_blue.models import (
     Block,
     Fabric,
+    FPPPattern,
     StashCutKind,
     StashItem,
 )
@@ -52,10 +53,37 @@ class MainWindowFabricsStashMixin:
                 self.tool_options.modular_height_spin.setValue(new_h)
         self._refresh_place_block_coloring_bar()
 
+    def _on_palette_fpp_selected(self, pattern: FPPPattern) -> None:
+        self.tool_options.set_selected_fpp_name(pattern.name)
+        self._sync_grid_mode_ui()
+        if self.tool_options.modular_grid_mode:
+            self.tool_options.modular_width_spin.setValue(max(1.0, pattern.width_in))
+            self.tool_options.modular_height_spin.setValue(max(1.0, pattern.height_in))
+        self._refresh_place_block_coloring_bar()
+
+    def _on_palette_tab_changed(self) -> None:
+        if self.palette.upper_tabs.currentIndex() == 1:
+            pat = self.palette.selected_fpp_pattern()
+            if pat is not None:
+                self._on_palette_fpp_selected(pat)
+                return
+        blk = self.palette.selected_block()
+        if blk is not None:
+            self._on_palette_block_selected(blk)
+        else:
+            self._refresh_place_block_coloring_bar()
+
+    def _on_tool_options_fpp_selected(self, name: str) -> None:
+        self.palette.upper_tabs.setCurrentIndex(1)
+        self.palette.select_fpp_pattern_by_name(name)
+        pat = self.palette.selected_fpp_pattern()
+        if pat is not None:
+            self._on_palette_fpp_selected(pat)
+
     def _on_palette_fabric_selected(self, fabric: Fabric) -> None:
         self.tool_options.set_selected_fabric_name(fabric.name)
         # Keep Slot 1 live with the active fabric selection while preserving custom Slots 2..N
-        active_block = self.palette.selected_block()
+        active_block = self.palette.active_placeable_block()
         if active_block is not None and active_block.name in self._place_slot_overrides:
             slots = active_block.color_slots()
             if slots:
@@ -69,6 +97,8 @@ class MainWindowFabricsStashMixin:
         }
         known_block_names = {b.name for b in blocks}
         for doc_block in self._document.blocks.values():
+            if doc_block.is_fpp:
+                continue
             if (
                 doc_block.source_library_id not in known_block_ids
                 and doc_block.name not in known_block_names
@@ -101,18 +131,26 @@ class MainWindowFabricsStashMixin:
             self._library_repo if not extra_doc_fabrics else None,
             document_fabric_ids=doc_lib_ids,
         )
+        fpp_patterns = self._library_repo.list_fpp_patterns()
         self.palette.set_assets(blocks, fabrics)
-        self.palette.set_fpp_patterns(self._library_repo.list_fpp_patterns())
+        self.palette.set_fpp_patterns(fpp_patterns)
         self.refresh_stash_indicators()
         sel_block = self.palette.selected_block()
+        sel_fpp = (
+            self.palette.selected_fpp_pattern()
+            if self.palette.upper_tabs.currentIndex() == 1
+            else None
+        )
         sel_fabric = self.palette.selected_fabric()
         self.tool_options.set_assets(
             blocks,
             fabrics,
+            fpp_patterns=fpp_patterns,
             selected_block_name=sel_block.name if sel_block else None,
             selected_fabric_name=sel_fabric.name if sel_fabric else None,
+            selected_fpp_name=sel_fpp.name if sel_fpp else None,
         )
-        self.properties_panel.set_assets(blocks, fabrics)
+        self.properties_panel.set_assets(blocks, fabrics, fpp_patterns=fpp_patterns)
         self._refresh_properties_panel()
 
     def add_fabric_to_library(self, fabric: Fabric) -> Fabric:

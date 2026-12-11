@@ -29,6 +29,7 @@ class BorderPiece:
     fabric_id: str | None
     color_slot: int | None = None
     unit_index: int | None = None
+    fpp_label: str = ""
 
 
 @dataclass(frozen=True)
@@ -454,6 +455,7 @@ def build_pieced_edge_pieces(
                             fabric_id=fab,
                             color_slot=patch.color_slot,
                             unit_index=i,
+                            fpp_label=patch.fpp_display_label(),
                         )
                     )
         else:
@@ -552,6 +554,7 @@ def build_corner_pieces(
                         points=mapped,
                         fabric_id=fab,
                         color_slot=patch.color_slot,
+                        fpp_label=patch.fpp_display_label(),
                     )
                 )
         else:

@@ -489,6 +489,101 @@ def render_tool_icon(
                 QPointF(s * 0.69, s * y_frac),
                 QPointF(s * 0.78, s * y_frac),
             )
+    elif tool_name == "fpp_designer":
+        # Foundation paper-piecing block split into angled numbered wedges
+        m = s * 0.15
+        w = s - 2 * m
+        rect = QRectF(m, m, w, w)
+        painter.setBrush(QBrush(QColor("#1E3A5F" if dark_mode else "#EFF6FF")))
+        painter.drawRoundedRect(rect, 2.0, 2.0)
+        accent_poly = QPolygonF(
+            [
+                QPointF(m, m + w),
+                QPointF(m + w * 0.55, m),
+                QPointF(m + w, m + w * 0.45),
+            ]
+        )
+        painter.setBrush(QBrush(QColor("#38BDF8" if dark_mode else "#2563EB")))
+        painter.drawPolygon(accent_poly)
+        painter.setBrush(QBrush(QColor("#F59E0B" if dark_mode else "#FBBF24")))
+        corner_tri = QPolygonF(
+            [
+                QPointF(m, m),
+                QPointF(m + w * 0.55, m),
+                QPointF(m, m + w),
+            ]
+        )
+        painter.drawPolygon(corner_tri)
+        painter.setPen(QPen(fg, 1.4))
+        painter.setBrush(Qt.BrushStyle.NoBrush)
+        painter.drawLine(QPointF(m, m + w), QPointF(m + w * 0.55, m))
+        painter.drawLine(QPointF(m + w * 0.28, m + w * 0.50), QPointF(m + w, m + w * 0.45))
+        painter.drawRoundedRect(rect, 2.0, 2.0)
+    elif tool_name == "photo_quilt":
+        # Framed photo transitioning into quilt mosaic squares
+        m = s * 0.14
+        w = s - 2 * m
+        frame = QRectF(m, m, w, w)
+        painter.setBrush(QBrush(QColor("#1F2937" if dark_mode else "#F8FAFC")))
+        painter.drawRoundedRect(frame, 2.5, 2.5)
+        half = w * 0.5
+        tiles = (
+            (m, m, "#60A5FA" if dark_mode else "#3B82F6"),
+            (m + half, m, "#34D399" if dark_mode else "#10B981"),
+            (m, m + half, "#FBBF24" if dark_mode else "#F59E0B"),
+            (m + half, m + half, "#F472B6" if dark_mode else "#EC4899"),
+        )
+        painter.setPen(QPen(fg, 1.1))
+        for tx, ty, col in tiles:
+            painter.setBrush(QBrush(QColor(col)))
+            painter.drawRect(QRectF(tx, ty, half, half))
+        # Sun/landscape motif circle on top-left
+        painter.setBrush(QBrush(QColor("#FEF08A")))
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.drawEllipse(QPointF(m + half * 0.5, m + half * 0.5), s * 0.09, s * 0.09)
+    elif tool_name == "stash_planner":
+        # Stacked colorful fabric bolts with check accent
+        colors = ("#3B82F6", "#10B981", "#F59E0B")
+        for idx, hx in enumerate(colors):
+            y = s * (0.20 + idx * 0.22)
+            bar = QRectF(s * 0.14, y, s * 0.56, s * 0.17)
+            painter.setBrush(QBrush(QColor(hx)))
+            painter.drawRoundedRect(bar, 2.0, 2.0)
+        # Checkmark badge on right
+        badge_c = QPointF(s * 0.74, s * 0.66)
+        painter.setBrush(QBrush(QColor("#22C55E" if dark_mode else "#16A34A")))
+        painter.drawEllipse(badge_c, s * 0.16, s * 0.16)
+        chk = QPen(QColor("#FFFFFF"), 1.7)
+        chk.setCapStyle(Qt.PenCapStyle.RoundCap)
+        chk.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
+        painter.setPen(chk)
+        painter.drawLine(QPointF(s * 0.67, s * 0.66), QPointF(s * 0.72, s * 0.72))
+        painter.drawLine(QPointF(s * 0.72, s * 0.72), QPointF(s * 0.81, s * 0.60))
+    elif tool_name == "hero_palette":
+        # Palette swatch wheel / 4 harmonious circles around hero swatch
+        swatch_cols = ("#EF4444", "#F59E0B", "#10B981", "#3B82F6")
+        positions = (
+            (s * 0.34, s * 0.32),
+            (s * 0.66, s * 0.32),
+            (s * 0.34, s * 0.66),
+            (s * 0.66, s * 0.66),
+        )
+        for (px, py), hx in zip(positions, swatch_cols, strict=True):
+            painter.setBrush(QBrush(QColor(hx)))
+            painter.drawEllipse(QPointF(px, py), s * 0.16, s * 0.16)
+        painter.setBrush(QBrush(QColor("#FFFFFF" if not dark_mode else "#111827")))
+        painter.drawEllipse(QPointF(s * 0.50, s * 0.50), s * 0.12, s * 0.12)
+    elif tool_name == "colorways":
+        # Overlapping fabric colorway cards
+        c1 = QRectF(s * 0.14, s * 0.16, s * 0.44, s * 0.54)
+        c2 = QRectF(s * 0.28, s * 0.24, s * 0.44, s * 0.54)
+        c3 = QRectF(s * 0.42, s * 0.32, s * 0.44, s * 0.54)
+        painter.setBrush(QBrush(QColor("#6366F1")))
+        painter.drawRoundedRect(c1, 2.0, 2.0)
+        painter.setBrush(QBrush(QColor("#EC4899")))
+        painter.drawRoundedRect(c2, 2.0, 2.0)
+        painter.setBrush(QBrush(QColor("#14B8A6")))
+        painter.drawRoundedRect(c3, 2.0, 2.0)
 
     painter.end()
     return QIcon(pixmap)

@@ -4,6 +4,13 @@ from __future__ import annotations
 
 from gracie_blue.geometry.fpp.designer_state import FPPDesignerPiece as FPPDesignerPiece
 from gracie_blue.geometry.fpp.designer_state import FPPDesignerState as FPPDesignerState
+from gracie_blue.geometry.fpp.designer_state import next_section_label as next_section_label
+from gracie_blue.geometry.fpp.designer_state import (
+    section_index_to_label as section_index_to_label,
+)
+from gracie_blue.geometry.fpp.designer_state import (
+    section_label_sort_key as section_label_sort_key,
+)
 from gracie_blue.geometry.fpp.polygon_ops import FPPSectionValidation as FPPSectionValidation
 from gracie_blue.geometry.fpp.polygon_ops import FPPTemplateGeometry as FPPTemplateGeometry
 from gracie_blue.geometry.fpp.polygon_ops import FPPTemplatePiece as FPPTemplatePiece
@@ -19,6 +26,7 @@ from gracie_blue.geometry.fpp.polygon_ops import split_polygon_by_line as split_
 from gracie_blue.geometry.fpp.polygon_ops import (
     validate_fpp_section_sewing_order as validate_fpp_section_sewing_order,
 )
+from gracie_blue.geometry.fpp.templates import block_from_fpp_pattern as block_from_fpp_pattern
 from gracie_blue.geometry.fpp.templates import build_fpp_template as build_fpp_template
 from gracie_blue.geometry.fpp.templates import convex_hull_polygon as convex_hull_polygon
 from gracie_blue.geometry.fpp.templates import fpp_section_from_block as fpp_section_from_block

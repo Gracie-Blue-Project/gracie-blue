@@ -13,13 +13,13 @@ from PySide6.QtWidgets import (
 )
 
 from gracie_blue.models import (
-    FPPLayer,
     QuiltDocument,
 )
 from gracie_blue.storage.export import (
     PdfPageSizeName,
     compute_tile_grid,
 )
+from gracie_blue.storage.export.fpp_pdf import _resolve_fpp_sections
 
 
 class ExportPdfDialog(QDialog):
@@ -37,10 +37,7 @@ class ExportPdfDialog(QDialog):
         self.setWindowTitle("Export 1:1 Tiled Printable PDF")
         self.setMinimumWidth(400)
 
-        has_fpp = any(
-            isinstance(layer, FPPLayer) and len(layer.sections) > 0
-            for layer in document.layers
-        )
+        has_fpp = bool(_resolve_fpp_sections(document))
 
         self.mode_combo = QComboBox()
         self.mode_combo.addItem("Full Quilt Pattern (1:1 Actual Size)", False)
@@ -123,17 +120,15 @@ class ExportPdfDialog(QDialog):
         if is_fpp:
             total = 0
             sa = self._document.seam_allowance_in
-            for layer in self._document.layers:
-                if isinstance(layer, FPPLayer) and layer.visible:
-                    for sec in layer.sections:
-                        cols, rows, *_ = compute_tile_grid(
-                            sec.width_in + 2.0 * sa,
-                            sec.height_in + 2.0 * sa,
-                            page_size=page_size,
-                            margin_in=margin,
-                            overlap_in=overlap,
-                        )
-                        total += cols * rows
+            for _layer, sec in _resolve_fpp_sections(self._document):
+                cols, rows, *_ = compute_tile_grid(
+                    sec.width_in + 2.0 * sa,
+                    sec.height_in + 2.0 * sa,
+                    page_size=page_size,
+                    margin_in=margin,
+                    overlap_in=overlap,
+                )
+                total += cols * rows
             self.preview_label.setText(f"Estimated output: {total} FPP template page(s)")
         else:
             cols, rows, *_ = compute_tile_grid(

@@ -65,9 +65,15 @@ class AssetPaletteWidget(PaletteFilterMixin, PaletteActionsMixin, QWidget):
     fpp_pattern_selected = Signal(object)  # FPPPattern
     design_fpp_requested = Signal()
     edit_fpp_requested = Signal(object)  # FPPPattern
+    duplicate_fpp_requested = Signal(object)  # FPPPattern
+    rename_fpp_requested = Signal(object)  # FPPPattern
     delete_fpp_requested = Signal(object)  # FPPPattern
+    use_fpp_requested = Signal(object)  # FPPPattern
+    fill_with_fpp_requested = Signal(object)  # FPPPattern
     place_fpp_requested = Signal(object)  # FPPPattern
+    export_fpp_pack_single_requested = Signal(object)  # FPPPattern
     export_fpp_pdf_requested = Signal(object)  # FPPPattern
+    active_placeable_changed = Signal()
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -199,8 +205,13 @@ class AssetPaletteWidget(PaletteFilterMixin, PaletteActionsMixin, QWidget):
         )
         self.edit_fpp_button.clicked.connect(self._on_edit_fpp_clicked)
 
+        self.duplicate_fpp_button = self._make_icon_button(
+            "Duplicate FPP Pattern — create an editable copy in your FPP Library"
+        )
+        self.duplicate_fpp_button.clicked.connect(self._on_duplicate_fpp_clicked)
+
         self.place_fpp_button = self._make_icon_button(
-            "Place on Quilt — add the selected FPP pattern as an FPP layer on the current quilt"
+            "Place as FPP Layer — add as a standalone whole-quilt or pictorial FPP layer"
         )
         self.place_fpp_button.clicked.connect(self._on_place_fpp_clicked)
 
@@ -214,6 +225,7 @@ class AssetPaletteWidget(PaletteFilterMixin, PaletteActionsMixin, QWidget):
         fpp_header_row.addWidget(self.fpp_grid_mode_button)
         fpp_header_row.addWidget(self.design_fpp_button)
         fpp_header_row.addWidget(self.edit_fpp_button)
+        fpp_header_row.addWidget(self.duplicate_fpp_button)
         fpp_header_row.addWidget(self.place_fpp_button)
         fpp_header_row.addWidget(self.delete_fpp_button)
 
@@ -255,7 +267,7 @@ class AssetPaletteWidget(PaletteFilterMixin, PaletteActionsMixin, QWidget):
         self.fpp_list.setIconSize(QSize(44, 44))
         self.fpp_list.setSpacing(2)
         self.fpp_list.setUniformItemSizes(True)
-        self.fpp_list.itemDoubleClicked.connect(lambda _it: self._on_place_fpp_clicked())
+        self.fpp_list.itemDoubleClicked.connect(lambda _it: self._on_use_fpp_clicked())
         self.fpp_list.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self.fpp_list.customContextMenuRequested.connect(self._on_fpp_context_menu)
         fpp_layout.addLayout(fpp_header_row)
@@ -267,6 +279,7 @@ class AssetPaletteWidget(PaletteFilterMixin, PaletteActionsMixin, QWidget):
         self.upper_tabs.setDocumentMode(True)
         self.upper_tabs.addTab(blocks_container, "Blocks")
         self.upper_tabs.addTab(fpp_container, "FPP")
+        self.upper_tabs.currentChanged.connect(lambda _idx: self.active_placeable_changed.emit())
 
         # Fabrics section (virtualized high-volume list/grid + instant FTS5 search & sort)
         fabrics_container = QWidget()
@@ -534,6 +547,7 @@ class AssetPaletteWidget(PaletteFilterMixin, PaletteActionsMixin, QWidget):
         self.delete_block_button.setIcon(render_ui_icon("trash", size=16, dark_mode=dm))
         self.design_fpp_button.setIcon(render_ui_icon("plus", size=16, dark_mode=dm))
         self.edit_fpp_button.setIcon(render_ui_icon("edit", size=16, dark_mode=dm))
+        self.duplicate_fpp_button.setIcon(render_ui_icon("copy", size=16, dark_mode=dm))
         self.place_fpp_button.setIcon(render_ui_icon("add_layer", size=16, dark_mode=dm))
         self.delete_fpp_button.setIcon(render_ui_icon("trash", size=16, dark_mode=dm))
         self.stash_button.setIcon(render_ui_icon("stash", size=16, dark_mode=dm))

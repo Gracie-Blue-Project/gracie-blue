@@ -3,6 +3,10 @@ from __future__ import annotations
 import colorsys
 import math
 from dataclasses import dataclass, field
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from gracie_blue.models.layers import FPPPattern
 
 Point = tuple[float, float]
 
@@ -138,6 +142,9 @@ class Patch:
     points: list[Point]
     color_slot: int = 1
     shape_type: str = "polygon"
+    fpp_section_label: str = ""
+    fpp_piece_number: int | None = None
+    fpp_label: str = ""
 
     def __post_init__(self) -> None:
         if self.patch_index < 0:
@@ -148,6 +155,16 @@ class Patch:
         if self.shape_type == "polygon" and len(normalized) < 3:
             raise ValueError("Polygon patch must have at least 3 points.")
         self.points = normalized
+        if self.fpp_piece_number is not None:
+            self.fpp_piece_number = max(1, int(self.fpp_piece_number))
+
+    def fpp_display_label(self) -> str:
+        """Return FPP sewing label (e.g. 'A1') when this patch came from an FPP pattern."""
+        if self.fpp_label:
+            return self.fpp_label
+        if self.fpp_section_label and self.fpp_piece_number is not None:
+            return f"{self.fpp_section_label}{self.fpp_piece_number}"
+        return ""
 
 
 @dataclass
@@ -164,6 +181,7 @@ class Block:
     min_size_in: float | None = None
     suggested_height_in: float | None = None
     min_height_in: float | None = None
+    fpp_pattern: FPPPattern | None = None
 
     def __post_init__(self) -> None:
         if not self.name or not self.name.strip():
@@ -189,6 +207,11 @@ class Block:
             self.min_height_in = float(self.min_height_in)
             if self.min_height_in <= 0:
                 raise ValueError("min_height_in must be positive.")
+
+    @property
+    def is_fpp(self) -> bool:
+        """Return True when this Block is backed by a multi-section FPPPattern."""
+        return self.fpp_pattern is not None
 
     @property
     def is_polygon_block(self) -> bool:

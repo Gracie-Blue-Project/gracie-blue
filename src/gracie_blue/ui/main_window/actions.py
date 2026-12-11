@@ -160,6 +160,7 @@ class MainWindowActionsMixin:
 
         self.action_yardage = QAction("&Yardage && Cutting Estimator...", self)
         self.action_yardage.setIcon(render_tool_icon("yardage"))
+        self.action_yardage.setIconText("Yardage")
         self.action_yardage.setShortcut(QKeySequence("Ctrl+Y"))
         self._set_action_help(
             self.action_yardage,
@@ -266,6 +267,8 @@ class MainWindowActionsMixin:
         self.action_alternating_layout.triggered.connect(self._on_alternating_layout)
 
         self.action_colorways = QAction("Saved &Colorways...", self)
+        self.action_colorways.setIcon(render_tool_icon("colorways"))
+        self.action_colorways.setIconText("Colorways")
         self._set_action_help(
             self.action_colorways,
             "Save, rename, duplicate, and compare alternate fabric colorways for this quilt",
@@ -341,6 +344,15 @@ class MainWindowActionsMixin:
             "Toggle dark seam lines off for a soft finished-quilt preview",
         )
         self.action_toggle_seams.toggled.connect(self.canvas.set_show_seam_lines)
+
+        self.action_toggle_fpp_numbers = QAction("Show &FPP Piece Numbers", self)
+        self.action_toggle_fpp_numbers.setCheckable(True)
+        self.action_toggle_fpp_numbers.setChecked(True)
+        self._set_action_help(
+            self.action_toggle_fpp_numbers,
+            "Show or hide FPP section and piece sewing labels (A1, A2…) on the canvas",
+        )
+        self.action_toggle_fpp_numbers.toggled.connect(self.canvas.set_show_fpp_numbers)
 
         self.action_toggle_rulers = QAction("Show &Rulers", self)
         self.action_toggle_rulers.setCheckable(True)
@@ -461,6 +473,7 @@ class MainWindowActionsMixin:
 
         self.action_design_block = QAction("&Design New Block...", self)
         self.action_design_block.setIcon(render_tool_icon("design_block"))
+        self.action_design_block.setIconText("Block Designer")
         self.action_design_block.setShortcut(QKeySequence("Ctrl+B"))
         self._set_action_help(
             self.action_design_block,
@@ -469,12 +482,21 @@ class MainWindowActionsMixin:
         self.action_design_block.triggered.connect(self._on_design_new_block)
 
         self.action_fpp_designer = QAction("&FPP Designer Workshop…", self)
+        self.action_fpp_designer.setIcon(render_tool_icon("fpp_designer"))
+        self.action_fpp_designer.setIconText("FPP Designer")
         self.action_fpp_designer.setShortcut(QKeySequence("Ctrl+Shift+F"))
         self._set_action_help(
             self.action_fpp_designer,
-            "Open the FPP Designer Workshop to draft multi-section paper-pieced patterns",
+            "FPP Designer Workshop (Ctrl+Shift+F) — draft multi-section paper-pieced patterns",
         )
         self.action_fpp_designer.triggered.connect(self.open_fpp_designer)
+
+        self.action_duplicate_fpp = QAction("&Duplicate Selected FPP Pattern", self)
+        self._set_action_help(
+            self.action_duplicate_fpp,
+            "Create an editable copy of the currently selected FPP pattern in your FPP Library",
+        )
+        self.action_duplicate_fpp.triggered.connect(self._on_duplicate_selected_fpp_pattern)
 
         self.action_import_fpp_pack = QAction("Import FPP Pack (.graciefpp)…", self)
         self._set_action_help(
@@ -548,6 +570,8 @@ class MainWindowActionsMixin:
         self.action_check_fabric_inbox.triggered.connect(self._on_check_fabric_inbox)
 
         self.action_stash_planner = QAction("Smart Stash &Matcher && Planner...", self)
+        self.action_stash_planner.setIcon(render_tool_icon("stash_planner"))
+        self.action_stash_planner.setIconText("Stash Planner")
         self.action_stash_planner.setShortcut(QKeySequence("Ctrl+Shift+M"))
         self._set_action_help(
             self.action_stash_planner,
@@ -570,6 +594,8 @@ class MainWindowActionsMixin:
         self.action_precut_calculator.triggered.connect(lambda: self._on_open_stash_planner(3))
 
         self.action_hero_palette = QAction("Extract Palette From &Hero Print...", self)
+        self.action_hero_palette.setIcon(render_tool_icon("hero_palette"))
+        self.action_hero_palette.setIconText("Hero Palette")
         self._set_action_help(
             self.action_hero_palette,
             "Extract dominant colors from the selected fabric and suggest matching solids",
@@ -586,9 +612,11 @@ class MainWindowActionsMixin:
         self.action_match_sketch_colors.triggered.connect(self._on_match_quilt_sketch_colors)
 
         self.action_photo_to_quilt = QAction("&Photo-to-Quilt Studio…", self)
+        self.action_photo_to_quilt.setIcon(render_tool_icon("photo_quilt"))
+        self.action_photo_to_quilt.setIconText("Photo-to-Quilt")
         self._set_action_help(
             self.action_photo_to_quilt,
-            "Convert any photo into a Mosaic/HST Quilt or a zero-Y-seam Geometric FPP pattern",
+            "Photo-to-Quilt Studio — convert a photo into a Mosaic/HST Quilt or FPP pattern",
         )
         self.action_photo_to_quilt.triggered.connect(self.open_photo_to_quilt_studio)
 

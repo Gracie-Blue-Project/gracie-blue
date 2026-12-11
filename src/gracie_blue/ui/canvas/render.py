@@ -246,6 +246,35 @@ class CanvasRenderMixin:
         self._scene.addItem(item)
         self._quilting_items.append(item)
 
+    def _render_fpp_patch_label(
+        self,
+        pts_in: list[Point],
+        label: str,
+        opacity: float,
+        z_value: float,
+    ) -> None:
+        if not label or len(pts_in) < 3:
+            return
+        lx, ly = polygon_interior_point(pts_in)
+        scene_pt = self.inches_to_scene(lx, ly)
+        label_font = QFont("Sans Serif", 9)
+        label_font.setBold(True)
+        txt = QGraphicsSimpleTextItem(label)
+        txt.setFont(label_font)
+        txt.setBrush(QBrush(QColor("#111827")))
+        txt.setFlag(
+            QGraphicsSimpleTextItem.GraphicsItemFlag.ItemIgnoresTransformations,
+            True,
+        )
+        bounds = txt.boundingRect()
+        txt.setPos(
+            scene_pt.x() - bounds.width() * 0.35,
+            scene_pt.y() - bounds.height() * 0.35,
+        )
+        txt.setOpacity(opacity)
+        txt.setZValue(z_value)
+        self._scene.addItem(txt)
+
     def _seam_pen(self, width: float = 1.0, color_hex: str = "#24272B") -> QPen:
         if not self._show_seam_lines:
             return QPen(Qt.PenStyle.NoPen)
@@ -371,11 +400,18 @@ class CanvasRenderMixin:
                     p_item.setZValue(z_base + 2.0 + b_idx * 0.01)
                     self._scene.addItem(p_item)
                     self._freeform_items.append(p_item)
+                    if self._show_fpp_numbers and block.is_fpp:
+                        self._render_fpp_patch_label(
+                            patch_poly,
+                            patch.fpp_display_label(),
+                            layer.opacity,
+                            z_base + 4.5,
+                        )
             return
 
         is_fast_square = layer.grid_spec.grid_type == "square" and clip_poly is None
         unit_patch_cache: dict[
-            tuple[str, int, bool, bool], list[tuple[int, list[Point]]]
+            tuple[str, int, bool, bool], list[tuple[int, list[Point], str]]
         ] = {}
         empty_outline_path = QPainterPath() if self._show_grid_lines else None
         occupied_outline_path = QPainterPath() if self._show_grid_lines else None
@@ -407,6 +443,7 @@ class CanvasRenderMixin:
                                     flip_h=placement.flip_h,
                                     flip_v=placement.flip_v,
                                 ),
+                                patch.fpp_display_label(),
                             )
                             for patch in block.patches
                         ]
@@ -421,16 +458,19 @@ class CanvasRenderMixin:
                     cw_sc = cw_in * upi
                     ch_sc = ch_in * upi
                     fussy_map = placement.fussy_cuts
+                    show_labels = self._show_fpp_numbers and block.is_fpp
 
-                    for pidx, norm_pts in transformed_patches:
+                    for pidx, norm_pts, fpp_lbl in transformed_patches:
                         if len(norm_pts) < 3:
                             continue
                         fabric_id = resolve_patch_fabric(doc, layer, cell_key, pidx)
                         fc = fussy_map.get(pidx) if fussy_map else None
-                        if fc is not None:
+                        patch_poly_in: list[Point] | None = None
+                        if fc is not None or (show_labels and fpp_lbl):
                             patch_poly_in = [
                                 (x0_in + u * cw_in, y0_in + v * ch_in) for u, v in norm_pts
                             ]
+                        if fc is not None and patch_poly_in is not None:
                             brush = self._brush_for_fabric(
                                 doc,
                                 fabric_id,
@@ -454,6 +494,13 @@ class CanvasRenderMixin:
                         item.setZValue(z_base + 1.0)
                         self._scene.addItem(item)
                         self._patch_items.append(item)
+                        if show_labels and fpp_lbl and patch_poly_in is not None:
+                            self._render_fpp_patch_label(
+                                patch_poly_in,
+                                fpp_lbl,
+                                layer.opacity,
+                                z_base + 4.5,
+                            )
                 else:
                     unclipped_poly_in = (
                         geom.unclipped_cell_polygon(cell_key)
@@ -495,6 +542,13 @@ class CanvasRenderMixin:
                         item.setZValue(z_base + 1.0)
                         self._scene.addItem(item)
                         self._patch_items.append(item)
+                        if self._show_fpp_numbers and block.is_fpp:
+                            self._render_fpp_patch_label(
+                                patch_poly_in,
+                                patch.fpp_display_label(),
+                                layer.opacity,
+                                z_base + 4.5,
+                            )
 
             if self._show_grid_lines:
                 qpoly = self._polygon_from_inches(cell_poly_in)
@@ -574,6 +628,17 @@ class CanvasRenderMixin:
                 item.setZValue(z_base + 1.0)
                 self._scene.addItem(item)
                 self._border_items.append(item)
+                if self._show_fpp_numbers and piece.fpp_label:
+                    pts_in = [
+                        (pt.x() / SCENE_UNITS_PER_INCH, pt.y() / SCENE_UNITS_PER_INCH)
+                        for pt in draw_poly
+                    ]
+                    self._render_fpp_patch_label(
+                        pts_in,
+                        piece.fpp_label,
+                        layer.opacity,
+                        z_base + 4.5,
+                    )
 
         if sil_path is not None:
             contour = QGraphicsPathItem(sil_path)
@@ -657,6 +722,13 @@ class CanvasRenderMixin:
                 p_item.setZValue(z_base + 2.0 + b_idx * 0.01)
                 self._scene.addItem(p_item)
                 self._freeform_items.append(p_item)
+                if self._show_fpp_numbers and block.is_fpp:
+                    self._render_fpp_patch_label(
+                        patch_poly,
+                        patch.fpp_display_label(),
+                        layer.opacity,
+                        z_base + 4.5,
+                    )
 
     def _render_reference_layer(self, layer: ReferenceLayer, z_base: float) -> None:
         pixmap = load_swatch_pixmap(layer.image_path)

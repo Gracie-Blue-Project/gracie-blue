@@ -153,7 +153,7 @@ class MainWindowModularFillMixin:
         elif mode == "column":
             self.modular_fill_run("vertical")
         elif mode == "options":
-            blk = self.palette.selected_block()
+            blk = self.palette.active_placeable_block()
             if blk is None:
                 return
             bw, bh = self.tool_options.modular_block_size_in()
@@ -200,7 +200,7 @@ class MainWindowModularFillMixin:
         layer = self.canvas.active_grid_layer()
         if layer is None or not is_modular_grid(layer.grid_spec.grid_type) or layer.locked:
             return 0
-        block = self.palette.selected_block()
+        block = self.palette.active_placeable_block()
         if block is None:
             return 0
         bw, bh = self.tool_options.modular_block_size_in()
@@ -267,7 +267,7 @@ class MainWindowModularFillMixin:
             ax, ay = anchor_fb.x_in, anchor_fb.y_in
             blk_name = anchor_fb.name or block_key
         else:
-            block = self.palette.selected_block()
+            block = self.palette.active_placeable_block()
             if block is None:
                 return 0
             bw, bh = self.tool_options.modular_block_size_in()
@@ -365,7 +365,7 @@ class MainWindowModularFillMixin:
         layer = self.canvas.active_grid_layer()
         if layer is None or not is_modular_grid(layer.grid_spec.grid_type) or layer.locked:
             return 0
-        block = self.palette.selected_block()
+        block = self.palette.active_placeable_block()
         if block is None:
             return 0
         bw, bh = self.tool_options.modular_block_size_in()

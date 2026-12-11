@@ -10,5 +10,9 @@ from gracie_blue.ui.fpp_designer.tools import FPP_TOOL_TITLES as FPP_TOOL_TITLES
 from gracie_blue.ui.fpp_designer.tools import MAX_FPP_ZOOM as MAX_FPP_ZOOM
 from gracie_blue.ui.fpp_designer.tools import MIN_FPP_ZOOM as MIN_FPP_ZOOM
 from gracie_blue.ui.fpp_designer.tools import SECTION_ACCENT_COLORS as SECTION_ACCENT_COLORS
+from gracie_blue.ui.fpp_designer.tools import (
+    SECTION_ACCENT_PALETTE as SECTION_ACCENT_PALETTE,
+)
 from gracie_blue.ui.fpp_designer.tools import FPPEditorTool as FPPEditorTool
+from gracie_blue.ui.fpp_designer.tools import section_accent_hex as section_accent_hex
 from gracie_blue.ui.fpp_designer.tools import section_accent_qcolor as section_accent_qcolor

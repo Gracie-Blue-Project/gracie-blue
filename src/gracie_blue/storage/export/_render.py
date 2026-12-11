@@ -140,10 +140,17 @@ def _collect_render_groups(
                     fab_id = resolve_patch_fabric(doc, layer, cell_key, patch.patch_index)
                     fab = doc.fabrics.get(fab_id) if fab_id is not None else None
                     fc = placement.fussy_cuts.get(patch.patch_index)
+                    lbl = (
+                        patch.fpp_display_label()
+                        if (show_fpp_numbers and block.is_fpp)
+                        else ""
+                    )
                     polys.append(
                         _RenderPolygon(
                             points=pts,
                             fabric=fab,
+                            label=lbl,
+                            label_pos=polygon_interior_point(pts) if lbl else None,
                             fussy_cut=fc,
                             anchor_in=_bounds_center(pts) if fc is not None else None,
                         )
@@ -166,10 +173,17 @@ def _collect_render_groups(
                     fab_id = resolve_floating_patch_fabric(doc, layer, fb.id, patch.patch_index)
                     fab = doc.fabrics.get(fab_id) if fab_id is not None else None
                     fc = fb.fussy_cuts.get(patch.patch_index)
+                    lbl = (
+                        patch.fpp_display_label()
+                        if (show_fpp_numbers and block.is_fpp)
+                        else ""
+                    )
                     polys.append(
                         _RenderPolygon(
                             points=pts,
                             fabric=fab,
+                            label=lbl,
+                            label_pos=polygon_interior_point(pts) if lbl else None,
                             fussy_cut=fc,
                             anchor_in=_bounds_center(pts) if fc is not None else None,
                         )
@@ -180,7 +194,15 @@ def _collect_render_groups(
                 if len(piece.points) < 3:
                     continue
                 fab = doc.fabrics.get(piece.fabric_id) if piece.fabric_id is not None else None
-                polys.append(_RenderPolygon(points=piece.points, fabric=fab))
+                lbl = piece.fpp_label if show_fpp_numbers else ""
+                polys.append(
+                    _RenderPolygon(
+                        points=piece.points,
+                        fabric=fab,
+                        label=lbl,
+                        label_pos=polygon_interior_point(piece.points) if lbl else None,
+                    )
+                )
 
         elif isinstance(layer, FreeformLayer):
             for poly in layer.polygons:
@@ -215,10 +237,17 @@ def _collect_render_groups(
                     fab_id = resolve_floating_patch_fabric(doc, layer, fb.id, patch.patch_index)
                     fab = doc.fabrics.get(fab_id) if fab_id is not None else None
                     fc = fb.fussy_cuts.get(patch.patch_index)
+                    lbl = (
+                        patch.fpp_display_label()
+                        if (show_fpp_numbers and block.is_fpp)
+                        else ""
+                    )
                     polys.append(
                         _RenderPolygon(
                             points=pts,
                             fabric=fab,
+                            label=lbl,
+                            label_pos=polygon_interior_point(pts) if lbl else None,
                             fussy_cut=fc,
                             anchor_in=_bounds_center(pts) if fc is not None else None,
                         )

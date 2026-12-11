@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import copy
 import math
 from collections.abc import Sequence
 
@@ -13,7 +14,7 @@ from gracie_blue.geometry.fpp.polygon_ops import (
     _clean_polygon,
 )
 from gracie_blue.geometry.grid import map_patch_to_cell
-from gracie_blue.models import Block, FPPPiece, FPPSection, Point
+from gracie_blue.models import Block, FPPPattern, FPPPiece, FPPSection, Patch, Point
 
 # ======================================================================
 # Template & Geometry Helpers
@@ -122,6 +123,62 @@ def fpp_section_from_block(
         height_in=height_in,
         rotation_deg=rotation_deg,
         pieces=pieces,
+    )
+
+
+def block_from_fpp_pattern(pattern: FPPPattern) -> Block:
+    """Convert any FPPPattern into a placeable Block carrying full FPP metadata.
+
+    Maps each piece polygon from its section's local [0, 1]^2 coordinates through
+    the section's position/size/rotation inside the pattern into unified [0, 1]^2
+    block coordinates, while retaining a deep copy of ``pattern`` on ``Block.fpp_pattern``.
+    """
+    pw = max(1e-6, float(pattern.width_in))
+    ph = max(1e-6, float(pattern.height_in))
+    patches: list[Patch] = []
+    patch_idx = 0
+
+    for sec in pattern.sections:
+        quad = sec.section_quad_in()
+        for piece in sorted(sec.pieces, key=lambda p: p.piece_number):
+            world_pts = map_patch_to_cell(piece.points, quad)
+            if len(world_pts) < 3:
+                continue
+            norm_pts = [(round(px / pw, 6), round(py / ph, 6)) for px, py in world_pts]
+            patches.append(
+                Patch(
+                    patch_index=patch_idx,
+                    points=norm_pts,
+                    color_slot=piece.color_slot,
+                    fpp_section_label=sec.label,
+                    fpp_piece_number=piece.piece_number,
+                    fpp_label=piece.label,
+                )
+            )
+            patch_idx += 1
+
+    if not patches:
+        patches.append(
+            Patch(
+                patch_index=0,
+                points=[(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0)],
+                color_slot=1,
+                fpp_section_label="A",
+                fpp_piece_number=1,
+            )
+        )
+
+    return Block(
+        name=pattern.name,
+        patches=patches,
+        geometry_family="square",
+        grid_cols=1,
+        grid_rows=1,
+        is_builtin=pattern.is_builtin,
+        source_library_id=None,
+        suggested_size_in=pattern.width_in,
+        suggested_height_in=pattern.height_in,
+        fpp_pattern=copy.deepcopy(pattern),
     )
 
 

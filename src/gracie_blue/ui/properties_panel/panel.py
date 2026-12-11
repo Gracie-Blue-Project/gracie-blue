@@ -16,6 +16,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from gracie_blue.geometry import block_from_fpp_pattern
 from gracie_blue.models import (
     DEFAULT_SINGLE_GRID_LINE_COLOR,
     Block,
@@ -23,6 +24,7 @@ from gracie_blue.models import (
     DisplayUnits,
     Fabric,
     FPPLayer,
+    FPPPattern,
     FreeformLayer,
     GridLayer,
     Layer,
@@ -30,7 +32,7 @@ from gracie_blue.models import (
     ReferenceLayer,
     resolve_grid_line_color,
 )
-from gracie_blue.ui.icons import render_fabric_icon, render_ui_icon
+from gracie_blue.ui.icons import render_fabric_icon, render_fpp_pattern_icon, render_ui_icon
 from gracie_blue.ui.properties_panel.border_section import BorderSectionMixin
 from gracie_blue.ui.properties_panel.fpp_section import FPPSectionMixin
 from gracie_blue.ui.properties_panel.freeform_section import FreeformSectionMixin
@@ -236,7 +238,13 @@ class PropertiesPanelWidget(
     # Public sync API
     # ------------------------------------------------------------------
 
-    def set_assets(self, blocks: list[Block], fabrics: list[Fabric]) -> None:
+    def set_assets(
+        self,
+        blocks: list[Block],
+        fabrics: list[Fabric],
+        *,
+        fpp_patterns: list[FPPPattern] | None = None,
+    ) -> None:
         self._blocks = list(blocks)
         self._fabrics = list(fabrics)
 
@@ -252,6 +260,13 @@ class PropertiesPanelWidget(
                 self.border_pieced_block_combo.addItem(blk.name, blk)
                 self.border_pieced_center_block_combo.addItem(blk.name, blk)
                 self.border_corner_block_combo.addItem(blk.name, blk)
+            for pat in fpp_patterns or ():
+                fpp_blk = block_from_fpp_pattern(pat)
+                ico = render_fpp_pattern_icon(pat, 16)
+                label = f"{pat.name} [FPP]"
+                self.border_pieced_block_combo.addItem(ico, label, fpp_blk)
+                self.border_pieced_center_block_combo.addItem(ico, label, fpp_blk)
+                self.border_corner_block_combo.addItem(ico, label, fpp_blk)
 
             capped = self._fabrics[:100]
             for combo in (

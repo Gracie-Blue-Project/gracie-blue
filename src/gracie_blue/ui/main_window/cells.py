@@ -98,7 +98,7 @@ class MainWindowCellsMixin:
             block = self._solid_square_block()
             rot, fh, fv = 0, False, False
         else:
-            sel_block = self.palette.selected_block()
+            sel_block = self.palette.active_placeable_block()
             if sel_block is None:
                 return 0
             block = sel_block
@@ -174,15 +174,17 @@ class MainWindowCellsMixin:
                         slots = {1: alt_fab_keys[(col_i + row_i) % len(alt_fab_keys)]}
                 elif fabric_only and primary_fab_key is not None:
                     slots = {1: primary_fab_key}
+                    p_overrides = {}
                 else:
                     slots = self._default_slot_fabrics(block)
+                    p_overrides = self._default_fpp_patch_overrides(block)
                 layer.cells[cell_key] = CellPlacement(
                     block_key=block_key,
                     rotation_deg=rot,
                     flip_h=fh,
                     flip_v=fv,
                     slot_fabrics=slots,
-                    patch_overrides={},
+                    patch_overrides=p_overrides if not fabric_only else {},
                 )
                 filled += 1
         if filled > 0:
@@ -311,7 +313,7 @@ class MainWindowCellsMixin:
         if is_fabric_only_grid(layer.grid_spec.grid_type) and poly_match is None:
             self._paint_fabric_cell(layer, cell_key, record_history=True)
             return
-        block = poly_match if poly_match is not None else self.palette.selected_block()
+        block = poly_match if poly_match is not None else self.palette.active_placeable_block()
         if block is None:
             return
 
@@ -345,7 +347,7 @@ class MainWindowCellsMixin:
             new_rot = self.tool_options.placement_rotation_deg()
             new_fh = self.tool_options.placement_flip_h()
             new_fv = self.tool_options.placement_flip_v()
-            overrides = {}
+            overrides = self._default_fpp_patch_overrides(block)
             action_label = f"Place {block.name}"
 
         if (
@@ -646,7 +648,7 @@ class MainWindowCellsMixin:
         if layer.locked:
             self.statusBar().showMessage("Active layer is locked.", 2000)
             return None
-        block = self.palette.selected_block()
+        block = self.palette.active_placeable_block()
         if block is None:
             return None
 
@@ -677,6 +679,7 @@ class MainWindowCellsMixin:
 
         block_key = self._ensure_document_block_key(block)
         slot_fabrics = self._default_slot_fabrics(block)
+        patch_overrides = self._default_fpp_patch_overrides(block)
         taken = {b.id for b in layer.modular_blocks}
         idx = len(layer.modular_blocks) + 1
         while f"mblk_{idx}" in taken:
@@ -694,6 +697,7 @@ class MainWindowCellsMixin:
             flip_h=fh,
             flip_v=fv,
             slot_fabrics=slot_fabrics,
+            patch_overrides=patch_overrides,
         )
         layer.modular_blocks.append(fb)
         self._mark_modified_and_redraw(f"Place {block.name}")
@@ -748,7 +752,11 @@ class MainWindowCellsMixin:
             and self.tool_options.eyedropper_samples_block()
         ):
             blk = self._document.blocks[block_key]
-            if self.palette.select_block_by_name(blk.name):
+            if blk.is_fpp:
+                self.palette.upper_tabs.setCurrentIndex(1)
+                if self.palette.select_fpp_pattern_by_name(blk.name):
+                    sampled_parts.append(f"FPP: {blk.name}")
+            elif self.palette.select_block_by_name(blk.name):
                 sampled_parts.append(f"Block: {blk.name}")
         if sampled_parts:
             self.statusBar().showMessage("Sampled " + " | ".join(sampled_parts), 2500)

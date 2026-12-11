@@ -325,7 +325,11 @@ class BorderSectionMixin:
             return
         for idx in range(1, combo.count()):
             item_blk = combo.itemData(idx)
-            if isinstance(item_blk, Block) and item_blk.name == blk.name:
+            if (
+                isinstance(item_blk, Block)
+                and item_blk.name == blk.name
+                and item_blk.is_fpp == blk.is_fpp
+            ):
                 combo.setCurrentIndex(idx)
                 return
         combo.setCurrentIndex(0)

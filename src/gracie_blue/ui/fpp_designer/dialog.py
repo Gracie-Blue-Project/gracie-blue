@@ -25,6 +25,7 @@ from PySide6.QtWidgets import (
 
 from gracie_blue.geometry.fpp import (
     FPPDesignerState,
+    section_label_sort_key,
 )
 from gracie_blue.models import (
     Block,
@@ -38,7 +39,6 @@ from gracie_blue.ui.fpp_designer.dialog_actions import FPPDialogActionsMixin
 from gracie_blue.ui.fpp_designer.tools import (
     FPP_TOOL_HINTS,
     FPP_TOOL_TITLES,
-    SECTION_ACCENT_COLORS,
     FPPEditorTool,
 )
 from gracie_blue.ui.icons import (
@@ -91,6 +91,7 @@ class FPPDesignerDialog(FPPDialogActionsMixin, QDialog):
             else None
         )
         self._place_after_save: bool = False
+        self._save_as_new: bool = False
 
         if initial_pattern is not None:
             self._state = FPPDesignerState.from_pattern(initial_pattern)
@@ -98,6 +99,11 @@ class FPPDesignerDialog(FPPDialogActionsMixin, QDialog):
                 self._state.name = f"{initial_pattern.name} Copy"
         else:
             self._state = FPPDesignerState()
+
+        self._available_sections: list[str] = sorted(
+            {"A", "B", "C", "D", "E", "F"} | set(self._state.section_labels()),
+            key=section_label_sort_key,
+        )
 
         self.setWindowTitle("FPP Designer Studio — Foundation Paper Piecing")
         self.resize(1060, 720)
@@ -199,30 +205,30 @@ class FPPDesignerDialog(FPPDialogActionsMixin, QDialog):
         self.grid_combo.setCurrentIndex(2)  # 8x8
         self.grid_combo.currentIndexChanged.connect(self._on_grid_changed)
 
-        # Contextual: Assign Section quick color-coded chips (A-F)
+        # Contextual: Assign Section quick color-coded chips (unlimited A-Z, AA...)
         self._lbl_quick_sec = QLabel("Section:")
         self._lbl_quick_sec.setStyleSheet("border: none;")
         self._section_chip_group = QButtonGroup(self)
         self._section_chip_group.setExclusive(True)
         self.section_chip_buttons: dict[str, QPushButton] = {}
-        for idx, ch in enumerate(("A", "B", "C", "D", "E", "F"), start=1):
-            hex_col = SECTION_ACCENT_COLORS[ch]
-            cbtn = QPushButton(ch)
-            cbtn.setCheckable(True)
-            cbtn.setFixedSize(26, 24)
-            cbtn.setToolTip(
-                f"Section {ch} (Key {idx}) — click or drag pieces to assign to Section {ch}"
-            )
-            cbtn.setStyleSheet(
-                f"QPushButton {{ background-color: {hex_col}; color: #FFFFFF; "
-                f"padding: 0px; border: 1px solid {palette.border_strong}; "
-                "border-radius: 3px; font-weight: 700; } "
-                f"QPushButton:checked {{ border: 2.5px solid {palette.text_primary}; }}"
-            )
-            cbtn.clicked.connect(lambda _c=False, sec=ch: self._select_section_chip(sec))
-            self._section_chip_group.addButton(cbtn)
-            self.section_chip_buttons[ch] = cbtn
-        self.section_chip_buttons["A"].setChecked(True)
+        self._section_chips_host = QWidget()
+        self._section_chips_host.setStyleSheet("border: none;")
+        self._section_chips_layout = QHBoxLayout(self._section_chips_host)
+        self._section_chips_layout.setContentsMargins(0, 0, 0, 0)
+        self._section_chips_layout.setSpacing(4)
+
+        self.quick_section_combo = QComboBox()
+        self.quick_section_combo.setToolTip(
+            "Select any FPP section (useful when a pattern has many sections)"
+        )
+        self.quick_section_combo.currentIndexChanged.connect(self._on_quick_section_combo_changed)
+
+        self.quick_add_section_btn = QPushButton("+")
+        self.quick_add_section_btn.setFixedSize(26, 24)
+        self.quick_add_section_btn.setToolTip(
+            "Add Next Section (G, H, … Z, AA…) — unlimited FPP sections"
+        )
+        self.quick_add_section_btn.clicked.connect(self._on_add_section_from_bar)
 
         # Contextual: Paint Fabric quick color slot chips (1-6)
         self._lbl_quick_slot = QLabel("Slot:")
@@ -274,8 +280,9 @@ class FPPDesignerDialog(FPPDialogActionsMixin, QDialog):
         opt_layout.addWidget(self.snap_check)
         opt_layout.addWidget(self.grid_combo)
         opt_layout.addWidget(self._lbl_quick_sec)
-        for cbtn in self.section_chip_buttons.values():
-            opt_layout.addWidget(cbtn)
+        opt_layout.addWidget(self._section_chips_host)
+        opt_layout.addWidget(self.quick_section_combo)
+        opt_layout.addWidget(self.quick_add_section_btn)
         opt_layout.addWidget(self._lbl_quick_slot)
         for sbtn in self.slot_chip_buttons:
             opt_layout.addWidget(sbtn)
@@ -389,15 +396,19 @@ class FPPDesignerDialog(FPPDialogActionsMixin, QDialog):
         sec_row = QHBoxLayout()
         sec_row.addWidget(QLabel("Active:"))
         self.section_combo = QComboBox()
-        for ch in ("A", "B", "C", "D", "E", "F"):
-            self.section_combo.addItem(f"Section {ch}", ch)
         self.section_combo.currentIndexChanged.connect(self._on_section_combo_changed)
+        self.add_section_btn = QPushButton("+ Section")
+        self.add_section_btn.setToolTip(
+            "Add a new FPP section (unlimited: A–Z, AA, AB…)"
+        )
+        self.add_section_btn.clicked.connect(self._on_add_section)
         self.auto_number_btn = QPushButton("Auto-Number")
         self.auto_number_btn.setToolTip(
             "Recompute guaranteed straight-line FPP sewing order (1..N) for every valid section"
         )
         self.auto_number_btn.clicked.connect(self._on_auto_number)
         sec_row.addWidget(self.section_combo, 1)
+        sec_row.addWidget(self.add_section_btn)
         sec_row.addWidget(self.auto_number_btn)
         sec_layout.addLayout(sec_row)
 
@@ -607,11 +618,19 @@ class FPPDesignerDialog(FPPDialogActionsMixin, QDialog):
         self.save_btn = QPushButton("Save to FPP Library")
         self.save_btn.setDefault(True)
         self.save_btn.clicked.connect(self._on_save_only)
+        self.save_as_new_btn = QPushButton("Save As New")
+        self.save_as_new_btn.setToolTip(
+            "Save as a brand-new pattern in your FPP Library without overwriting the original"
+        )
+        self.save_as_new_btn.setVisible(self._editing_library_id is not None)
+        self.save_as_new_btn.setEnabled(self._editing_library_id is not None)
+        self.save_as_new_btn.clicked.connect(self._on_save_as_new)
         self.save_place_btn = QPushButton("Save && Place on Quilt")
         self.save_place_btn.clicked.connect(self._on_save_and_place)
         self.cancel_btn = QPushButton("Close")
         self.cancel_btn.clicked.connect(self.reject)
         btn_row.addWidget(self.save_btn)
+        btn_row.addWidget(self.save_as_new_btn)
         btn_row.addWidget(self.save_place_btn)
         btn_row.addWidget(self.cancel_btn)
         footer_layout.addLayout(btn_row)
@@ -653,7 +672,7 @@ class FPPDesignerDialog(FPPDialogActionsMixin, QDialog):
                 else None
             ),
         )
-        for num in range(1, 7):
+        for num in range(1, 10):
             QShortcut(
                 QKeySequence(str(num)),
                 self,
@@ -666,6 +685,7 @@ class FPPDesignerDialog(FPPDialogActionsMixin, QDialog):
         QShortcut(QKeySequence.StandardKey.Undo, self, activated=self._on_undo)
         QShortcut(QKeySequence.StandardKey.Redo, self, activated=self._on_redo)
 
+        self._rebuild_section_controls(active_label="A")
         self._sync_paint_ui()
         self._update_contextual_options(FPPEditorTool.SPLIT_LINE)
         self._sync_ui_from_state()
@@ -710,10 +730,9 @@ class FPPDesignerDialog(FPPDialogActionsMixin, QDialog):
         if self._is_typing_in_input():
             return
         if self.canvas._tool == FPPEditorTool.ASSIGN_SECTION:
-            letters = ("A", "B", "C", "D", "E", "F")
-            if 1 <= num <= len(letters):
-                self._select_section_chip(letters[num - 1])
-        else:
+            if 1 <= num <= len(self._available_sections):
+                self._select_section_chip(self._available_sections[num - 1])
+        elif 1 <= num <= len(self.slot_chip_buttons):
             self._select_slot_chip(num)
 
     def _on_zoom_changed(self, factor: float) -> None:
@@ -731,8 +750,9 @@ class FPPDesignerDialog(FPPDialogActionsMixin, QDialog):
         self.grid_combo.setVisible(show_split)
 
         self._lbl_quick_sec.setVisible(show_sec)
-        for cbtn in self.section_chip_buttons.values():
-            cbtn.setVisible(show_sec)
+        self._section_chips_host.setVisible(show_sec)
+        self.quick_section_combo.setVisible(show_sec and len(self._available_sections) > 10)
+        self.quick_add_section_btn.setVisible(show_sec)
 
         self._lbl_quick_slot.setVisible(show_paint)
         for sbtn in self.slot_chip_buttons:
@@ -797,6 +817,10 @@ class FPPDesignerDialog(FPPDialogActionsMixin, QDialog):
     @property
     def place_after_save(self) -> bool:
         return self._place_after_save
+
+    @property
+    def save_as_new(self) -> bool:
+        return self._save_as_new
 
     def build_pattern(self) -> FPPPattern:
         self._state.name = self.name_edit.text().strip() or "Custom FPP Pattern"
@@ -868,6 +892,7 @@ class FPPDesignerDialog(FPPDialogActionsMixin, QDialog):
             self.canvas.set_step_preview(None, 0)
 
     def _sync_ui_from_state(self) -> None:
+        self._sync_available_sections()
         self.undo_btn.setEnabled(self._state.can_undo)
         self.redo_btn.setEnabled(self._state.can_redo)
         validations = self._state.validate_all_sections()

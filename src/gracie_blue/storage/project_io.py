@@ -35,6 +35,10 @@ from gracie_blue.models.layers import (
     RectBounds,
     ReferenceLayer,
 )
+from gracie_blue.storage.fpp_io import (
+    _deserialize_fpp_pattern,
+    _serialize_fpp_pattern,
+)
 
 
 def _serialize_fabric(fabric: Fabric) -> dict[str, Any]:
@@ -67,20 +71,31 @@ def _deserialize_fabric(data: dict[str, Any]) -> Fabric:
 
 
 def _serialize_patch(patch: Patch) -> dict[str, Any]:
-    return {
+    out: dict[str, Any] = {
         "patch_index": patch.patch_index,
         "shape_type": patch.shape_type,
         "points": [[pt[0], pt[1]] for pt in patch.points],
         "color_slot": patch.color_slot,
     }
+    if patch.fpp_section_label:
+        out["fpp_section_label"] = patch.fpp_section_label
+    if patch.fpp_piece_number is not None:
+        out["fpp_piece_number"] = patch.fpp_piece_number
+    if patch.fpp_label:
+        out["fpp_label"] = patch.fpp_label
+    return out
 
 
 def _deserialize_patch(data: dict[str, Any]) -> Patch:
+    raw_num = data.get("fpp_piece_number")
     return Patch(
         patch_index=int(data["patch_index"]),
         shape_type=str(data.get("shape_type", "polygon")),
         points=[(float(pt[0]), float(pt[1])) for pt in data["points"]],
         color_slot=int(data.get("color_slot", 1)),
+        fpp_section_label=str(data.get("fpp_section_label", "")),
+        fpp_piece_number=int(raw_num) if raw_num is not None else None,
+        fpp_label=str(data.get("fpp_label", "")),
     )
 
 
@@ -101,6 +116,11 @@ def _serialize_block(block: Block) -> dict[str, Any]:
         out["suggested_height_in"] = block.suggested_height_in
     if block.min_height_in is not None:
         out["min_height_in"] = block.min_height_in
+    if block.fpp_pattern is not None:
+        pat_dict = _serialize_fpp_pattern(block.fpp_pattern)
+        pat_dict["is_builtin"] = block.fpp_pattern.is_builtin
+        pat_dict["source_library_id"] = block.fpp_pattern.source_library_id
+        out["fpp_pattern"] = pat_dict
     return out
 
 
@@ -109,6 +129,12 @@ def _deserialize_block(data: dict[str, Any]) -> Block:
     raw_min = data.get("min_size_in")
     raw_sugg_h = data.get("suggested_height_in")
     raw_min_h = data.get("min_height_in")
+    raw_fpp = data.get("fpp_pattern")
+    fpp_pat = None
+    if isinstance(raw_fpp, dict):
+        fpp_pat = _deserialize_fpp_pattern(raw_fpp)
+        fpp_pat.is_builtin = bool(raw_fpp.get("is_builtin", False))
+        fpp_pat.source_library_id = raw_fpp.get("source_library_id")
     return Block(
         source_library_id=data.get("source_library_id"),
         name=str(data["name"]),
@@ -120,6 +146,7 @@ def _deserialize_block(data: dict[str, Any]) -> Block:
         suggested_height_in=float(raw_sugg_h) if raw_sugg_h is not None else None,
         min_height_in=float(raw_min_h) if raw_min_h is not None else None,
         patches=[_deserialize_patch(patch) for patch in data.get("patches", [])],
+        fpp_pattern=fpp_pat,
     )
 
 

@@ -1,24 +1,31 @@
 from __future__ import annotations
 
+import copy
 from pathlib import Path
 
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
     QFileDialog,
+    QInputDialog,
     QMessageBox,
 )
 
 from gracie_blue.geometry import (
+    block_from_fpp_pattern,
     fpp_section_from_block,
+    is_modular_grid,
     swap_fpp_piece_order,
 )
 from gracie_blue.models import (
     Block,
+    CellPlacement,
     Fabric,
     FPPLayer,
     FPPPattern,
     FPPPiece,
     FPPSection,
+    FreeformLayer,
+    GridLayer,
 )
 from gracie_blue.operations import (
     FPPPieceTarget,
@@ -147,12 +154,64 @@ class MainWindowFPPMixin:
             return None
         built = dialog.build_pattern()
         saved = self._save_fpp_pattern_to_library(
-            built, existing_id=dialog.editing_library_id
+            built,
+            existing_id=None if dialog.save_as_new else dialog.editing_library_id,
         )
         self._refresh_palette()
         self.palette.upper_tabs.setCurrentIndex(1)
+        self.palette.select_fpp_pattern_by_name(saved.name)
         if dialog.place_after_save:
-            self.place_fpp_pattern_on_quilt(saved)
+            active_id = self.canvas.active_layer_id
+            active_layer = None
+            if active_id is not None:
+                try:
+                    active_layer = self._document.get_layer(active_id)
+                except KeyError:
+                    active_layer = None
+            if isinstance(active_layer, GridLayer) and is_modular_grid(
+                active_layer.grid_spec.grid_type
+            ):
+                self.place_modular_block(
+                    self._document.width_in / 2.0,
+                    self._document.height_in / 2.0,
+                    width_in=saved.width_in,
+                    height_in=saved.height_in,
+                )
+            elif isinstance(active_layer, FreeformLayer):
+                self.place_floating_block(
+                    self._document.width_in / 2.0,
+                    self._document.height_in / 2.0,
+                    block=block_from_fpp_pattern(saved),
+                    size_in=saved.width_in,
+                )
+            elif isinstance(active_layer, GridLayer):
+                selected_cells = list(self.canvas.selected_cells)
+                if selected_cells and not active_layer.locked and active_layer.visible:
+                    blk = block_from_fpp_pattern(saved)
+                    bkey = self._ensure_document_block_key(blk)
+                    slots = self._default_slot_fabrics(blk)
+                    overrides = self._default_fpp_patch_overrides(blk)
+                    rot = self.tool_options.placement_rotation_deg()
+                    fh = self.tool_options.placement_flip_h()
+                    fv = self.tool_options.placement_flip_v()
+                    for ckey in selected_cells:
+                        active_layer.cells[ckey] = CellPlacement(
+                            block_key=bkey,
+                            rotation_deg=rot,
+                            flip_h=fh,
+                            flip_v=fv,
+                            slot_fabrics=dict(slots),
+                            patch_overrides=dict(overrides),
+                        )
+                    self._mark_modified_and_redraw(f"Place FPP '{saved.name}'")
+                else:
+                    self.set_tool(CanvasTool.PLACE_BLOCK)
+                    self.statusBar().showMessage(
+                        f"Selected FPP '{saved.name}' — click any grid cell to place it.",
+                        3500,
+                    )
+            else:
+                self.place_fpp_pattern_on_quilt(saved)
         return saved
 
     def _save_fpp_pattern_to_library(
@@ -177,6 +236,209 @@ class MainWindowFPPMixin:
     def _on_edit_fpp_pattern(self, pattern: object) -> None:
         if isinstance(pattern, FPPPattern):
             self.open_fpp_designer(pattern)
+
+    def duplicate_fpp_pattern(self, pattern: FPPPattern) -> FPPPattern | None:
+        """Create an editable duplicate copy of ``pattern`` in the FPP Library."""
+        dup = copy.deepcopy(pattern)
+        dup.source_library_id = None
+        dup.is_builtin = False
+        dup.name = f"{pattern.name.strip() or 'Custom FPP Pattern'} Copy"
+        saved = self._save_fpp_pattern_to_library(dup, existing_id=None)
+        self._refresh_palette()
+        self.palette.upper_tabs.setCurrentIndex(1)
+        self.palette.select_fpp_pattern_by_name(saved.name)
+        self.statusBar().showMessage(f"Duplicated FPP pattern as '{saved.name}'.", 3000)
+        return saved
+
+    def _on_duplicate_fpp_pattern(self, pattern: object) -> None:
+        if isinstance(pattern, FPPPattern):
+            self.duplicate_fpp_pattern(pattern)
+
+    def _on_duplicate_selected_fpp_pattern(self) -> None:
+        pat = self.palette.selected_fpp_pattern()
+        if pat is None:
+            self.statusBar().showMessage("Select an FPP pattern in the FPP tab first.", 2500)
+            return
+        self.duplicate_fpp_pattern(pat)
+
+    def rename_fpp_pattern(self, pattern: FPPPattern, new_name: str) -> FPPPattern | None:
+        """Rename a custom FPPPattern in the FPP Library (and any matching document blocks)."""
+        if pattern.is_builtin or pattern.source_library_id is None:
+            return None
+        cleaned = new_name.strip()
+        if not cleaned or cleaned == pattern.name:
+            return None
+        candidate = cleaned
+        suffix = 2
+        while True:
+            conflict = self._library_repo.get_fpp_pattern_by_name(candidate)
+            if conflict is None or conflict.source_library_id == pattern.source_library_id:
+                break
+            candidate = f"{cleaned} ({suffix})"
+            suffix += 1
+        updated = copy.deepcopy(pattern)
+        updated.name = candidate
+        saved = self._library_repo.update_fpp_pattern(pattern.source_library_id, updated)
+        for doc_blk in self._document.blocks.values():
+            if (
+                doc_blk.is_fpp
+                and doc_blk.fpp_pattern is not None
+                and doc_blk.fpp_pattern.source_library_id == pattern.source_library_id
+            ):
+                doc_blk.name = saved.name
+                doc_blk.fpp_pattern.name = saved.name
+        self._refresh_palette()
+        self.palette.upper_tabs.setCurrentIndex(1)
+        self.palette.select_fpp_pattern_by_name(saved.name)
+        self.statusBar().showMessage(f"Renamed FPP pattern to '{saved.name}'.", 3000)
+        return saved
+
+    def _on_rename_fpp_pattern(self, pattern: object) -> None:
+        if (
+            not isinstance(pattern, FPPPattern)
+            or pattern.is_builtin
+            or pattern.source_library_id is None
+        ):
+            return
+        new_name, ok = QInputDialog.getText(
+            self,
+            "Rename FPP Pattern",
+            "New FPP pattern name:",
+            text=pattern.name,
+        )
+        if ok and new_name.strip():
+            self.rename_fpp_pattern(pattern, new_name)
+
+    def _on_export_single_fpp_pattern(self, pattern: object) -> None:
+        if not isinstance(pattern, FPPPattern):
+            return
+        safe = "".join(
+            ch if ch.isalnum() or ch in ("-", "_") else "_" for ch in pattern.name
+        ).strip("_")
+        selected, _ = QFileDialog.getSaveFileName(
+            self,
+            f"Export '{pattern.name}' FPP Pattern Pack",
+            f"{safe or 'fpp_pattern'}.graciefpp",
+            FPP_PACK_FILE_FILTER,
+        )
+        if not selected:
+            return
+        target = Path(selected)
+        if target.suffix.lower() not in (".graciefpp", ".json"):
+            target = target.with_suffix(".graciefpp")
+        export_fpp_pack([pattern], target)
+        self.statusBar().showMessage(f"Exported '{pattern.name}' to {target.name}.", 3000)
+
+    def _on_use_fpp_as_block(self, pattern: object) -> None:
+        if not isinstance(pattern, FPPPattern):
+            return
+        self.palette.upper_tabs.setCurrentIndex(1)
+        self.palette.select_fpp_pattern_by_name(pattern.name)
+        self.set_tool(CanvasTool.PLACE_BLOCK)
+        self.statusBar().showMessage(
+            f"Selected FPP '{pattern.name}' as placeable block — click canvas cells to place.",
+            3000,
+        )
+
+    def _on_fill_with_fpp(self, pattern: object) -> None:
+        if not isinstance(pattern, FPPPattern):
+            return
+        self.palette.upper_tabs.setCurrentIndex(1)
+        self.palette.select_fpp_pattern_by_name(pattern.name)
+        layer = self.canvas.active_grid_layer()
+        if layer is not None and is_modular_grid(layer.grid_spec.grid_type):
+            self.modular_fill_quilt()
+        else:
+            self.fill_empty_cells_on_active_layer()
+
+    def edit_placed_fpp_block(self, block_key: str) -> FPPPattern | None:
+        """Open FPP Designer for an FPP-backed Block already placed in the quilt."""
+        blk = self._document.blocks.get(block_key)
+        if blk is None or not blk.is_fpp or blk.fpp_pattern is None:
+            return None
+        dialog = FPPDesignerDialog(
+            initial_pattern=blk.fpp_pattern,
+            fabrics=self._library_repo.list_fabrics(),
+            blocks=self._library_repo.list_blocks(),
+            stash_ids=self._library_repo.stash_fabric_ids(),
+            dark_mode=(self.current_theme == "dark"),
+            parent=self,
+        )
+        if dialog.exec() != FPPDesignerDialog.DialogCode.Accepted:
+            return None
+        built = dialog.build_pattern()
+        save_as_new = dialog.save_as_new or dialog.editing_library_id is None
+        saved = self._save_fpp_pattern_to_library(
+            built,
+            existing_id=None if save_as_new else dialog.editing_library_id,
+        )
+        if not dialog.save_as_new:
+            self._document.blocks[block_key] = block_from_fpp_pattern(saved)
+            self._mark_modified_and_redraw(f"Edit FPP Pattern '{saved.name}'")
+        self._refresh_palette()
+        return saved
+
+    def export_placed_fpp_block_pdf(
+        self,
+        block_key: str,
+        *,
+        width_in: float,
+        height_in: float,
+        slot_fabrics: dict[int, str] | None = None,
+        patch_overrides: dict[int, str] | None = None,
+        path: Path | str | None = None,
+    ) -> int:
+        """Export a 1:1 mirrored FPP PDF scaled to a placed FPP block's dimensions."""
+        from gracie_blue.storage.export import export_fpp_pattern_pdf
+        from gracie_blue.storage.export.fpp_pdf import fpp_sections_from_placed_block
+
+        blk = self._document.blocks.get(block_key)
+        if blk is None or not blk.is_fpp or blk.fpp_pattern is None:
+            return 0
+        sections = fpp_sections_from_placed_block(
+            blk,
+            width_in,
+            height_in,
+            slot_fabrics=slot_fabrics,
+            patch_overrides=patch_overrides,
+        )
+        if not sections:
+            return 0
+        scaled_pat = FPPPattern(
+            name=blk.name,
+            width_in=max(0.25, float(width_in)),
+            height_in=max(0.25, float(height_in)),
+            sections=sections,
+            notes=blk.fpp_pattern.notes,
+        )
+        if path is None:
+            selected, _ = QFileDialog.getSaveFileName(
+                self,
+                "Export 1:1 Mirrored FPP PDF",
+                f"{blk.name}_fpp.pdf",
+                "PDF Documents (*.pdf);;All Files (*)",
+            )
+            if not selected:
+                return 0
+            target_path = selected if selected.lower().endswith(".pdf") else f"{selected}.pdf"
+        else:
+            target_path = str(path)
+
+        fab_map = dict(self._document.fabrics)
+        for f in self._library_repo.list_fabrics():
+            fab_map.setdefault(f.name, f)
+        pages = export_fpp_pattern_pdf(
+            scaled_pat,
+            target_path,
+            seam_allowance_in=self._document.seam_allowance_in,
+            fabrics_by_name=fab_map,
+        )
+        self.statusBar().showMessage(
+            f"Exported {pages}-page 1:1 mirrored FPP PDF for '{blk.name}' to "
+            f"{Path(target_path).name}.",
+            4000,
+        )
+        return pages
 
     def _on_delete_fpp_pattern(self, pattern: object) -> None:
         if (

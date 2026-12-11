@@ -96,6 +96,16 @@ class PaletteActionsMixin:
         if pat is not None:
             self.edit_fpp_requested.emit(pat)
 
+    def _on_duplicate_fpp_clicked(self) -> None:
+        pat = self.selected_fpp_pattern()
+        if pat is not None:
+            self.duplicate_fpp_requested.emit(pat)
+
+    def _on_use_fpp_clicked(self) -> None:
+        pat = self.selected_fpp_pattern()
+        if pat is not None:
+            self.use_fpp_requested.emit(pat)
+
     def _on_place_fpp_clicked(self) -> None:
         pat = self.selected_fpp_pattern()
         if pat is not None:
@@ -149,6 +159,58 @@ class PaletteActionsMixin:
         menu = self.build_block_context_menu(block)
         menu.exec(self.block_list.viewport().mapToGlobal(pos))
 
+    def build_fpp_context_menu(self, pat: FPPPattern) -> QMenu:
+        """Build the right-click context menu for an FPPPattern item in the FPP palette."""
+        menu = QMenu(self)
+        menu.setToolTipsVisible(True)
+        use_act = QAction("Place / Select as Block", menu)
+        use_act.setToolTip("Select this FPP pattern to place in Grid cells, Modular, or Freeform")
+        use_act.triggered.connect(lambda: self.use_fpp_requested.emit(pat))
+        menu.addAction(use_act)
+
+        fill_act = QAction("Fill Quilt / Empty Cells with FPP Pattern", menu)
+        fill_act.triggered.connect(lambda: self.fill_with_fpp_requested.emit(pat))
+        menu.addAction(fill_act)
+
+        place_act = QAction("Place as Standalone FPP Layer (Pictorial)", menu)
+        place_act.setToolTip("Add as a dedicated FPPLayer for whole-quilt/pictorial layouts")
+        place_act.triggered.connect(lambda: self.place_fpp_requested.emit(pat))
+        menu.addAction(place_act)
+
+        menu.addSeparator()
+        edit_label = (
+            "Customize Copy in FPP Designer…"
+            if pat.is_builtin
+            else "Edit in FPP Designer…"
+        )
+        edit_act = QAction(edit_label, menu)
+        edit_act.triggered.connect(lambda: self.edit_fpp_requested.emit(pat))
+        menu.addAction(edit_act)
+
+        dup_act = QAction("Duplicate FPP Pattern", menu)
+        dup_act.triggered.connect(lambda: self.duplicate_fpp_requested.emit(pat))
+        menu.addAction(dup_act)
+
+        if not pat.is_builtin and pat.source_library_id is not None:
+            ren_act = QAction("Rename Custom FPP Pattern…", menu)
+            ren_act.triggered.connect(lambda: self.rename_fpp_requested.emit(pat))
+            menu.addAction(ren_act)
+
+        exp_pack_act = QAction("Export FPP Pattern (.graciefpp)…", menu)
+        exp_pack_act.triggered.connect(lambda: self.export_fpp_pack_single_requested.emit(pat))
+        menu.addAction(exp_pack_act)
+
+        pdf_act = QAction("Export FPP PDF (Assembly Key + Tiled Templates)…", menu)
+        pdf_act.triggered.connect(lambda: self.export_fpp_pdf_requested.emit(pat))
+        menu.addAction(pdf_act)
+
+        if not pat.is_builtin and pat.source_library_id is not None:
+            menu.addSeparator()
+            del_act = QAction("Delete Custom FPP Pattern", menu)
+            del_act.triggered.connect(lambda: self.delete_fpp_requested.emit(pat))
+            menu.addAction(del_act)
+        return menu
+
     def _on_fpp_context_menu(self, pos: QPoint) -> None:
         item = self.fpp_list.itemAt(pos)
         if item is not None:
@@ -156,22 +218,7 @@ class PaletteActionsMixin:
         pat = self.selected_fpp_pattern()
         if pat is None:
             return
-        menu = QMenu(self)
-        menu.setToolTipsVisible(True)
-        place_act = QAction("Place on Quilt Canvas", menu)
-        place_act.triggered.connect(lambda: self.place_fpp_requested.emit(pat))
-        menu.addAction(place_act)
-        edit_act = QAction("Open in FPP Designer…", menu)
-        edit_act.triggered.connect(lambda: self.edit_fpp_requested.emit(pat))
-        menu.addAction(edit_act)
-        pdf_act = QAction("Export FPP PDF (Assembly Key + Tiled Templates)…", menu)
-        pdf_act.triggered.connect(lambda: self.export_fpp_pdf_requested.emit(pat))
-        menu.addAction(pdf_act)
-        if not pat.is_builtin and pat.source_library_id is not None:
-            menu.addSeparator()
-            del_act = QAction("Delete Custom FPP Pattern", menu)
-            del_act.triggered.connect(lambda: self.delete_fpp_requested.emit(pat))
-            menu.addAction(del_act)
+        menu = self.build_fpp_context_menu(pat)
         menu.exec(self.fpp_list.viewport().mapToGlobal(pos))
 
     def _on_fpp_changed(

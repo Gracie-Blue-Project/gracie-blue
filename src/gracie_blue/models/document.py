@@ -200,9 +200,23 @@ class QuiltDocument:
 
     def ensure_library_block(self, block: Block) -> str:
         """Return existing key for a library block if already snapshotted, else snapshot it."""
+        if block.is_fpp and block.fpp_pattern is not None:
+            lib_fpp_id = block.fpp_pattern.source_library_id
+            for key, existing in self.blocks.items():
+                if not existing.is_fpp or existing.fpp_pattern is None:
+                    continue
+                if lib_fpp_id is not None and existing.fpp_pattern.source_library_id == lib_fpp_id:
+                    return key
+                if (
+                    lib_fpp_id is None
+                    and existing.name == block.name
+                    and existing.patches == block.patches
+                ):
+                    return key
+            return self.add_block(block)
         if block.source_library_id is not None:
             for key, existing in self.blocks.items():
-                if existing.source_library_id == block.source_library_id:
+                if not existing.is_fpp and existing.source_library_id == block.source_library_id:
                     return key
         return self.add_block(block)
 

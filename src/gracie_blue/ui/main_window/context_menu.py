@@ -215,6 +215,31 @@ class MainWindowContextMenuMixin:
                     "Fill Vertically (Column Run)", lambda: self.modular_fill_run("vertical")
                 )
                 col_act.setEnabled(not locked)
+                if item_id:
+                    try:
+                        mod_fb = target_layer.get_modular_block(item_id)
+                        mod_blk = self._document.blocks.get(mod_fb.block_key)
+                    except KeyError:
+                        mod_fb, mod_blk = None, None
+                    if mod_fb is not None and mod_blk is not None and mod_blk.is_fpp:
+                        menu.addSeparator()
+                        efpp_act = menu.addAction(
+                            "Edit FPP Pattern in FPP Designer…",
+                            lambda bk=mod_fb.block_key: self.edit_placed_fpp_block(bk),
+                        )
+                        efpp_act.setEnabled(not locked)
+                        menu.addAction(
+                            "Export 1:1 Mirrored FPP PDF…",
+                            lambda bk=mod_fb.block_key, w=mod_fb.width_in * mod_fb.scale,
+                            h=mod_fb.height_in * mod_fb.scale, sf=mod_fb.slot_fabrics,
+                            po=mod_fb.patch_overrides: self.export_placed_fpp_block_pdf(
+                                bk,
+                                width_in=w,
+                                height_in=h,
+                                slot_fabrics=sf,
+                                patch_overrides=po,
+                            ),
+                        )
                 if isinstance(patch_idx, int) and item_id:
                     fc_act = menu.addAction(
                         "Fussy Cut This Patch…",
@@ -285,14 +310,38 @@ class MainWindowContextMenuMixin:
                         ),
                     )
                     fc_act.setEnabled(not locked)
-                elif kind == "block" and isinstance(patch_idx, int) and item_id:
-                    fc_act = menu.addAction(
-                        "Fussy Cut This Patch…",
-                        lambda lid=layer_id, iid=item_id, pi=patch_idx: (
-                            self.open_fussy_cut_for_floating_patch(lid, iid, pi)
-                        ),
-                    )
-                    fc_act.setEnabled(not locked)
+                elif kind == "block" and item_id:
+                    try:
+                        ff_fb = target_layer.get_block(item_id)
+                        ff_blk = self._document.blocks.get(ff_fb.block_key)
+                    except KeyError:
+                        ff_fb, ff_blk = None, None
+                    if ff_fb is not None and ff_blk is not None and ff_blk.is_fpp:
+                        efpp_act = menu.addAction(
+                            "Edit FPP Pattern in FPP Designer…",
+                            lambda bk=ff_fb.block_key: self.edit_placed_fpp_block(bk),
+                        )
+                        efpp_act.setEnabled(not locked)
+                        menu.addAction(
+                            "Export 1:1 Mirrored FPP PDF…",
+                            lambda bk=ff_fb.block_key, w=ff_fb.width_in * ff_fb.scale,
+                            h=ff_fb.height_in * ff_fb.scale, sf=ff_fb.slot_fabrics,
+                            po=ff_fb.patch_overrides: self.export_placed_fpp_block_pdf(
+                                bk,
+                                width_in=w,
+                                height_in=h,
+                                slot_fabrics=sf,
+                                patch_overrides=po,
+                            ),
+                        )
+                    if isinstance(patch_idx, int):
+                        fc_act = menu.addAction(
+                            "Fussy Cut This Patch…",
+                            lambda lid=layer_id, iid=item_id, pi=patch_idx: (
+                                self.open_fussy_cut_for_floating_patch(lid, iid, pi)
+                            ),
+                        )
+                        fc_act.setEnabled(not locked)
             else:
                 align_m = self._add_align_submenu(menu)
                 align_m.setEnabled(not locked)
@@ -326,6 +375,31 @@ class MainWindowContextMenuMixin:
             paste_act = menu.addAction("Paste Cells (Ctrl+V)", self.paste_cells)
             paste_act.setEnabled(self._cell_clipboard is not None and not locked)
             if has_block:
+                cell_pl = target_layer.cells.get(cell_key)
+                cell_blk = (
+                    self._document.blocks.get(cell_pl.block_key)
+                    if cell_pl is not None
+                    else None
+                )
+                if cell_pl is not None and cell_blk is not None and cell_blk.is_fpp:
+                    efpp_act = menu.addAction(
+                        "Edit FPP Pattern in FPP Designer…",
+                        lambda bk=cell_pl.block_key: self.edit_placed_fpp_block(bk),
+                    )
+                    efpp_act.setEnabled(not locked)
+                    menu.addAction(
+                        "Export 1:1 Mirrored FPP PDF…",
+                        lambda bk=cell_pl.block_key, w=target_layer.grid_spec.cell_width_in,
+                        h=target_layer.grid_spec.cell_height_in, sf=cell_pl.slot_fabrics,
+                        po=cell_pl.patch_overrides: self.export_placed_fpp_block_pdf(
+                            bk,
+                            width_in=w,
+                            height_in=h,
+                            slot_fabrics=sf,
+                            patch_overrides=po,
+                        ),
+                    )
+                    menu.addSeparator()
                 save_blk = menu.addAction(
                     "Save Selection as Block…", self._on_save_selection_as_block
                 )
@@ -356,6 +430,37 @@ class MainWindowContextMenuMixin:
                 f"Select Border Layer ({target_layer.name})",
                 lambda lid=layer_id: self.select_active_layer(lid),
             )
+            bspec = target_layer.border_spec
+            if bspec.fill_mode == "pieced" and bspec.pieced_block_key:
+                bblk = self._document.blocks.get(bspec.pieced_block_key)
+                if bblk is not None and bblk.is_fpp:
+                    active_w = [
+                        w
+                        for w in (
+                            bspec.widths_in.top,
+                            bspec.widths_in.right,
+                            bspec.widths_in.bottom,
+                            bspec.widths_in.left,
+                        )
+                        if w > 0
+                    ]
+                    bh = active_w[0] if active_w else bspec.pieced_unit_length_in
+                    menu.addSeparator()
+                    efpp_act = menu.addAction(
+                        "Edit Border FPP Pattern in FPP Designer…",
+                        lambda bk=bspec.pieced_block_key: self.edit_placed_fpp_block(bk),
+                    )
+                    efpp_act.setEnabled(not locked)
+                    menu.addAction(
+                        "Export Border Unit 1:1 Mirrored FPP PDF…",
+                        lambda bk=bspec.pieced_block_key, w=bspec.pieced_unit_length_in,
+                        h=bh, sf=bspec.pieced_slot_fabrics: self.export_placed_fpp_block_pdf(
+                            bk,
+                            width_in=w,
+                            height_in=h,
+                            slot_fabrics=sf,
+                        ),
+                    )
             menu.addSeparator()
             menu.addAction("Fit Quilt in View", self.canvas.fit_quilt_in_view)
             return menu

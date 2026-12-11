@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import copy
 import math
+from collections.abc import Iterable
 from dataclasses import dataclass
 
 from gracie_blue.geometry.block_builder import (
@@ -15,6 +16,40 @@ from gracie_blue.geometry.fpp.polygon_ops import (
 )
 from gracie_blue.geometry.fpp.templates import fpp_section_from_block
 from gracie_blue.models import Block, FPPPattern, FPPPiece, FPPSection, Point
+
+# ======================================================================
+# FPP Section Label Helpers (unlimited A..Z, AA..AZ, BA...)
+# ======================================================================
+
+
+def section_index_to_label(index: int) -> str:
+    """Convert 0-based section index to A..Z, AA..AZ, BA.. (unlimited sections)."""
+    idx = max(0, int(index))
+    chars: list[str] = []
+    while True:
+        chars.append(chr(ord("A") + (idx % 26)))
+        idx = idx // 26 - 1
+        if idx < 0:
+            break
+    return "".join(reversed(chars))
+
+
+def section_label_sort_key(label: str) -> tuple[int, str]:
+    """Natural sort key for section labels so A..Z precede AA..AZ."""
+    cleaned = label.strip().upper()
+    return (len(cleaned), cleaned)
+
+
+def next_section_label(existing: Iterable[str]) -> str:
+    """Return the first unused Excel-style section label (A..Z, AA..)."""
+    taken = {str(s).strip().upper() for s in existing if str(s).strip()}
+    idx = 0
+    while True:
+        candidate = section_index_to_label(idx)
+        if candidate not in taken:
+            return candidate
+        idx += 1
+
 
 # ======================================================================
 # FPP Designer Workshop Drafting State (with Undo/Redo)
@@ -161,7 +196,7 @@ class FPPDesignerState:
         return cls.from_pattern(pat)
 
     def section_labels(self) -> list[str]:
-        return sorted({p.section_label for p in self.pieces})
+        return sorted({p.section_label for p in self.pieces}, key=section_label_sort_key)
 
     def pieces_in_section(self, section_label: str) -> list[FPPDesignerPiece]:
         return sorted(

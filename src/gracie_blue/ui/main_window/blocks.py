@@ -262,12 +262,40 @@ class MainWindowBlocksMixin:
         return self._document.add_fabric(fabric)
 
     def _ensure_document_block_key(self, block: Block) -> str:
-        if block.source_library_id is not None:
+        if block.is_fpp or block.source_library_id is not None:
             return self._document.ensure_library_block(block)
         for key, existing in self._document.blocks.items():
-            if existing.name == block.name and existing.patches == block.patches:
+            if (
+                not existing.is_fpp
+                and existing.name == block.name
+                and existing.patches == block.patches
+            ):
                 return key
         return self._document.add_block(block)
+
+    def _default_fpp_patch_overrides(self, block: Block) -> dict[int, str]:
+        """Resolve per-piece fabrics painted in FPP Designer into ``patch_overrides``."""
+        if not block.is_fpp or block.fpp_pattern is None:
+            return {}
+        lib_by_name = {f.name: f for f in self._library_repo.list_fabrics()}
+        patch_by_key: dict[tuple[str, int], int] = {
+            (p.fpp_section_label, p.fpp_piece_number): p.patch_index
+            for p in block.patches
+            if p.fpp_section_label and p.fpp_piece_number is not None
+        }
+        overrides: dict[int, str] = {}
+        for sec in block.fpp_pattern.sections:
+            for piece in sec.pieces:
+                if not piece.fabric_id:
+                    continue
+                pidx = patch_by_key.get((sec.label, piece.piece_number))
+                if pidx is None:
+                    continue
+                if piece.fabric_id in self._document.fabrics:
+                    overrides[pidx] = piece.fabric_id
+                elif piece.fabric_id in lib_by_name:
+                    overrides[pidx] = self._ensure_document_fabric_key(lib_by_name[piece.fabric_id])
+        return overrides
 
     def _active_place_slot_fabrics(self, block: Block) -> dict[int, Fabric]:
         """Resolve the live ``slot -> Fabric`` recipe used when placing ``block``."""
@@ -295,7 +323,7 @@ class MainWindowBlocksMixin:
         return resolved
 
     def _refresh_place_block_coloring_bar(self) -> None:
-        block = self.palette.selected_block()
+        block = self.palette.active_placeable_block()
         if block is None:
             self.tool_options.set_place_block_coloring(None, {}, [])
             return
@@ -304,7 +332,7 @@ class MainWindowBlocksMixin:
         self.tool_options.set_place_block_coloring(block, slot_fabrics, variants)
 
     def _on_pick_place_block_slot_fabric(self, slot: int) -> None:
-        block = self.palette.selected_block()
+        block = self.palette.active_placeable_block()
         if block is None:
             return
         current_map = self._active_place_slot_fabrics(block)
@@ -332,7 +360,7 @@ class MainWindowBlocksMixin:
         )
 
     def _on_cycle_place_block_slots(self) -> None:
-        block = self.palette.selected_block()
+        block = self.palette.active_placeable_block()
         if block is None:
             return
         slots = block.color_slots()
@@ -346,7 +374,7 @@ class MainWindowBlocksMixin:
         self.statusBar().showMessage(f"Cycled {block.name} slots: {summary}", 2500)
 
     def _on_select_place_block_variant(self, slot_fabrics: object) -> None:
-        block = self.palette.selected_block()
+        block = self.palette.active_placeable_block()
         if block is None or not isinstance(slot_fabrics, dict):
             return
         recipe: dict[int, Fabric] = {

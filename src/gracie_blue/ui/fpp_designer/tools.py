@@ -21,6 +21,25 @@ SECTION_ACCENT_COLORS: dict[str, str] = {
     "H": "#4F46E5",
 }
 
+SECTION_ACCENT_PALETTE: tuple[str, ...] = (
+    "#2563EB",  # A - Blue
+    "#059669",  # B - Emerald
+    "#D97706",  # C - Amber
+    "#7C3AED",  # D - Violet
+    "#DB2777",  # E - Pink
+    "#0891B2",  # F - Cyan
+    "#EA580C",  # G - Orange
+    "#4F46E5",  # H - Indigo
+    "#16A34A",  # I - Green
+    "#DC2626",  # J - Red
+    "#0D9488",  # K - Teal
+    "#9333EA",  # L - Purple
+    "#CA8A04",  # M - Gold
+    "#E11D48",  # N - Rose
+    "#0284C7",  # O - Sky
+    "#65A30D",  # P - Lime
+)
+
 
 class FPPEditorTool(StrEnum):
     SPLIT_LINE = "split_line"
@@ -45,7 +64,7 @@ FPP_TOOL_HINTS: dict[FPPEditorTool, str] = {
     ),
     FPPEditorTool.ASSIGN_SECTION: (
         "Assign Section (A): Click or drag across pieces to group into the active section "
-        "(keys 1–6 pick A–F)."
+        "(keys 1–9 pick sections; + Section adds unlimited sections A–Z, AA…)."
     ),
     FPPEditorTool.PAINT_FABRIC: (
         "Paint Fabric (P): Click or drag across pieces to paint with the active color slot / "
@@ -64,10 +83,25 @@ FPP_TOOL_HINTS: dict[FPPEditorTool, str] = {
 
 
 
-def section_accent_qcolor(label: str) -> QColor:
-    code = SECTION_ACCENT_COLORS.get(label.strip().upper())
+def _section_label_index(label: str) -> int:
+    cleaned = label.strip().upper()
+    if not cleaned or not cleaned.isalpha():
+        return sum(ord(ch) for ch in cleaned)
+    val = 0
+    for ch in cleaned:
+        val = val * 26 + (ord(ch) - ord("A") + 1)
+    return max(0, val - 1)
+
+
+def section_accent_hex(label: str) -> str:
+    """Return a deterministic high-contrast accent hex color for any section label."""
+    cleaned = label.strip().upper()
+    code = SECTION_ACCENT_COLORS.get(cleaned)
     if code is not None:
-        return QColor(code)
-    palette = list(SECTION_ACCENT_COLORS.values())
-    idx = abs(hash(label)) % len(palette)
-    return QColor(palette[idx])
+        return code
+    idx = _section_label_index(cleaned)
+    return SECTION_ACCENT_PALETTE[idx % len(SECTION_ACCENT_PALETTE)]
+
+
+def section_accent_qcolor(label: str) -> QColor:
+    return QColor(section_accent_hex(label))

@@ -113,6 +113,7 @@ class QuiltCanvasView(
         self._show_grid_lines: bool = True
         self._grayscale_mode: bool = False
         self._show_seam_lines: bool = True
+        self._show_fpp_numbers: bool = True
 
         self._space_pressed: bool = False
         self._is_panning: bool = False
@@ -212,6 +213,10 @@ class QuiltCanvasView(
     def show_seam_lines(self) -> bool:
         return self._show_seam_lines
 
+    @property
+    def show_fpp_numbers(self) -> bool:
+        return self._show_fpp_numbers
+
     def set_grayscale_mode(self, enabled: bool) -> None:
         if self._grayscale_mode != enabled:
             self._grayscale_mode = enabled
@@ -220,6 +225,11 @@ class QuiltCanvasView(
     def set_show_seam_lines(self, visible: bool) -> None:
         if self._show_seam_lines != visible:
             self._show_seam_lines = visible
+            self.rebuild_scene()
+
+    def set_show_fpp_numbers(self, visible: bool) -> None:
+        if self._show_fpp_numbers != visible:
+            self._show_fpp_numbers = visible
             self.rebuild_scene()
 
     def set_canvas_surround_color(self, color_hex: str) -> None:

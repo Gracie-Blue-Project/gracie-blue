@@ -6,10 +6,13 @@ from PySide6.QtWidgets import (
     QDialog,
     QFileDialog,
     QMessageBox,
+    QPushButton,
 )
 
 from gracie_blue.geometry.fpp import (
     FPPDesignerState,
+    next_section_label,
+    section_label_sort_key,
 )
 from gracie_blue.models import (
     Block,
@@ -20,22 +23,131 @@ from gracie_blue.ui.dialogs import IMAGE_FILE_FILTER
 from gracie_blue.ui.fabric_color_picker import FabricColorPickerDialog, MatchClosestFabricsDialog
 from gracie_blue.ui.fpp_designer.tools import (
     FPPEditorTool,
+    section_accent_hex,
 )
 from gracie_blue.ui.icons import (
     DEFAULT_SLOT_COLORS,
 )
+from gracie_blue.ui.theme import get_studio_palette
+
+_MAX_QUICK_SECTION_CHIPS = 10
 
 
 class FPPDialogActionsMixin:
     """Slot, paint, reference photo, undo/redo, and export/save actions for FPPDesignerDialog."""
 
+    def _make_section_chip_button(self, sec: str, *, shortcut_index: int | None) -> QPushButton:
+        palette = get_studio_palette("dark" if self._dark_mode else "light")
+        hex_col = section_accent_hex(sec)
+        cbtn = QPushButton(sec)
+        cbtn.setCheckable(True)
+        cbtn.setFixedSize(30 if len(sec) > 1 else 26, 24)
+        key_hint = f" (Key {shortcut_index})" if shortcut_index is not None else ""
+        cbtn.setToolTip(
+            f"Section {sec}{key_hint} — click or drag pieces to assign to Section {sec}"
+        )
+        cbtn.setStyleSheet(
+            f"QPushButton {{ background-color: {hex_col}; color: #FFFFFF; "
+            f"padding: 0px 2px; border: 1px solid {palette.border_strong}; "
+            "border-radius: 3px; font-weight: 700; } "
+            f"QPushButton:checked {{ border: 2.5px solid {palette.text_primary}; }}"
+        )
+        cbtn.clicked.connect(lambda _c=False, s=sec: self._select_section_chip(s))
+        return cbtn
+
+    def _rebuild_section_controls(self, *, active_label: str | None = None) -> None:
+        current = (
+            active_label
+            or str(self.section_combo.currentData() or "A")
+        ).strip().upper()
+        if current not in self._available_sections and self._available_sections:
+            current = self._available_sections[0]
+
+        # Rebuild inspector & quick section combos cleanly
+        for combo in (self.section_combo, self.quick_section_combo):
+            combo.blockSignals(True)
+            combo.clear()
+            for lbl in self._available_sections:
+                combo.addItem(f"Section {lbl}", lbl)
+            idx = combo.findData(current)
+            if idx >= 0:
+                combo.setCurrentIndex(idx)
+            combo.blockSignals(False)
+
+        # Rebuild quick section chips (first up to 10; ensure active section is represented)
+        for btn in list(self.section_chip_buttons.values()):
+            self._section_chip_group.removeButton(btn)
+            self._section_chips_layout.removeWidget(btn)
+            btn.deleteLater()
+        self.section_chip_buttons.clear()
+
+        chip_labels = list(self._available_sections[:_MAX_QUICK_SECTION_CHIPS])
+        if current in self._available_sections and current not in chip_labels:
+            chip_labels[-1] = current
+        for idx, lbl in enumerate(chip_labels, start=1):
+            shortcut_idx = idx if idx <= 9 else None
+            cbtn = self._make_section_chip_button(lbl, shortcut_index=shortcut_idx)
+            self._section_chip_group.addButton(cbtn)
+            self._section_chips_layout.addWidget(cbtn)
+            self.section_chip_buttons[lbl] = cbtn
+            if lbl == current:
+                cbtn.setChecked(True)
+
+        show_sec = self.canvas._tool == FPPEditorTool.ASSIGN_SECTION
+        self.quick_section_combo.setVisible(
+            show_sec and len(self._available_sections) > _MAX_QUICK_SECTION_CHIPS
+        )
+        self.canvas.set_active_section(current)
+
+    def _sync_available_sections(self) -> None:
+        needed = set(self._available_sections) | set(self._state.section_labels())
+        ordered = sorted(needed, key=section_label_sort_key)
+        if ordered != self._available_sections:
+            self._available_sections = ordered
+            self._rebuild_section_controls()
+
+    def add_section(self, label: str | None = None, *, switch_tool: bool = False) -> str:
+        """Add a new FPP section (unlimited A..Z, AA..AB..) and select it."""
+        new_lbl = (
+            label.strip().upper()
+            if label and label.strip()
+            else next_section_label(self._available_sections)
+        )
+        if new_lbl not in self._available_sections:
+            self._available_sections = sorted(
+                set(self._available_sections) | {new_lbl},
+                key=section_label_sort_key,
+            )
+        self._rebuild_section_controls(active_label=new_lbl)
+        self._sync_step_preview()
+        if switch_tool:
+            self.set_tool(FPPEditorTool.ASSIGN_SECTION)
+        return new_lbl
+
+    def _on_add_section(self) -> None:
+        self.add_section(switch_tool=False)
+
+    def _on_add_section_from_bar(self) -> None:
+        self.add_section(switch_tool=True)
+
     def _select_section_chip(self, sec_label: str) -> None:
-        idx = self.section_combo.findData(sec_label)
-        if idx >= 0:
-            self.section_combo.setCurrentIndex(idx)
-        btn = self.section_chip_buttons.get(sec_label)
+        cleaned = sec_label.strip().upper()
+        if cleaned not in self._available_sections:
+            self.add_section(cleaned, switch_tool=True)
+            return
+        if cleaned not in self.section_chip_buttons:
+            self._rebuild_section_controls(active_label=cleaned)
+        for combo in (self.section_combo, self.quick_section_combo):
+            combo.blockSignals(True)
+            idx = combo.findData(cleaned)
+            if idx >= 0:
+                combo.setCurrentIndex(idx)
+            combo.blockSignals(False)
+        btn = self.section_chip_buttons.get(cleaned)
         if btn is not None and not btn.isChecked():
             btn.setChecked(True)
+        self.canvas.set_active_section(cleaned)
+        self._sync_step_preview()
         self.set_tool(FPPEditorTool.ASSIGN_SECTION)
 
     def _select_slot_chip(self, slot: int) -> None:
@@ -149,11 +261,23 @@ class FPPDialogActionsMixin:
 
     def _on_section_combo_changed(self) -> None:
         lbl = str(self.section_combo.currentData() or "A")
-        chip = self.section_chip_buttons.get(lbl)
-        if chip is not None and not chip.isChecked():
-            chip.setChecked(True)
+        if lbl not in self.section_chip_buttons:
+            self._rebuild_section_controls(active_label=lbl)
+        else:
+            self.quick_section_combo.blockSignals(True)
+            q_idx = self.quick_section_combo.findData(lbl)
+            if q_idx >= 0:
+                self.quick_section_combo.setCurrentIndex(q_idx)
+            self.quick_section_combo.blockSignals(False)
+            chip = self.section_chip_buttons.get(lbl)
+            if chip is not None and not chip.isChecked():
+                chip.setChecked(True)
         self.canvas.set_active_section(lbl)
         self._sync_step_preview()
+
+    def _on_quick_section_combo_changed(self) -> None:
+        lbl = str(self.quick_section_combo.currentData() or "A")
+        self._select_section_chip(lbl)
 
     def _on_paint_choice_changed(self) -> None:
         slot = int(self.slot_combo.currentData() or 1)
@@ -279,9 +403,16 @@ class FPPDialogActionsMixin:
             )
 
     def _on_save_only(self) -> None:
+        self._save_as_new = False
+        self._place_after_save = False
+        self.accept()
+
+    def _on_save_as_new(self) -> None:
+        self._save_as_new = True
         self._place_after_save = False
         self.accept()
 
     def _on_save_and_place(self) -> None:
+        self._save_as_new = False
         self._place_after_save = True
         self.accept()

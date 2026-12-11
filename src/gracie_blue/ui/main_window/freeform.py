@@ -143,23 +143,33 @@ class MainWindowFreeformMixin:
         rotation_deg: float = 0.0,
     ) -> FloatingBlock | None:
         """Place a freely positioned, rotated reusable block on a FreeformLayer."""
-        chosen_block = block or self.palette.selected_block()
+        chosen_block = block or self.palette.active_placeable_block()
         if chosen_block is None:
             return None
         target_layer = self._ensure_editable_freeform_layer()
         block_key = self._ensure_document_block_key(chosen_block)
+        eff_sugg = chosen_block.effective_suggested_size_in()
+        if chosen_block.is_fpp and eff_sugg is not None:
+            w_in = max(1.0, float(size_in))
+            h_in = max(1.0, round((w_in / max(1e-6, chosen_block.aspect_ratio)) * 4.0) / 4.0)
+        elif chosen_block.is_rectangular or chosen_block.is_polygon_block:
+            w_in = max(1.0, float(size_in))
+            h_in = max(1.0, round((w_in / max(1e-6, chosen_block.aspect_ratio)) * 4.0) / 4.0)
+        else:
+            w_in = max(1.0, float(size_in))
+            h_in = w_in
         fb = FloatingBlock(
             id=self._next_freeform_item_id(target_layer, "fblk"),
             name=chosen_block.name,
             block_key=block_key,
             x_in=x_in,
             y_in=y_in,
-            width_in=size_in,
-            height_in=size_in,
+            width_in=w_in,
+            height_in=h_in,
             scale=1.0,
             rotation_deg=rotation_deg,
             slot_fabrics=self._default_slot_fabrics(chosen_block),
-            patch_overrides={},
+            patch_overrides=self._default_fpp_patch_overrides(chosen_block),
         )
         target_layer.blocks.append(fb)
         self.canvas.set_selected_freeform_item(target_layer.id, "block", fb.id)

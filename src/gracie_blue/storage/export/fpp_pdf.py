@@ -21,9 +21,15 @@ from gracie_blue.geometry.fpp import (
     build_fpp_template,
 )
 from gracie_blue.models import (
+    Block,
+    BorderLayer,
     Fabric,
     FPPLayer,
+    FPPPiece,
     FPPSection,
+    FreeformLayer,
+    GridLayer,
+    Layer,
     QuiltDocument,
 )
 from gracie_blue.storage.export._render import (
@@ -107,13 +113,75 @@ def _paint_fpp_template(
     painter.restore()
 
 
+def fpp_sections_from_placed_block(
+    block: Block,
+    width_in: float,
+    height_in: float,
+    *,
+    slot_fabrics: dict[int, str] | None = None,
+    patch_overrides: dict[int, str] | None = None,
+    id_prefix: str = "fppblk",
+    label_prefix: str = "",
+) -> list[FPPSection]:
+    """Build scaled ``FPPSection``s for a placed FPP ``Block`` at ``width_in × height_in``."""
+    if not block.is_fpp or block.fpp_pattern is None:
+        return []
+    pat = block.fpp_pattern
+    sx = max(0.25, float(width_in)) / max(1e-6, float(pat.width_in))
+    sy = max(0.25, float(height_in)) / max(1e-6, float(pat.height_in))
+    slots = slot_fabrics or {}
+    overrides = patch_overrides or {}
+
+    # Map (section_label, piece_number) -> patch_index for resolving patch_overrides
+    patch_idx_lookup: dict[tuple[str, int], int] = {
+        (p.fpp_section_label, p.fpp_piece_number): p.patch_index
+        for p in block.patches
+        if p.fpp_section_label and p.fpp_piece_number is not None
+    }
+
+    out_sections: list[FPPSection] = []
+    for s_idx, src_sec in enumerate(pat.sections, start=1):
+        new_pieces: list[FPPPiece] = []
+        for p in src_sec.pieces:
+            pidx = patch_idx_lookup.get((src_sec.label, p.piece_number))
+            fab_id = p.fabric_id
+            if pidx is not None and pidx in overrides:
+                fab_id = overrides[pidx]
+            elif p.color_slot in slots:
+                fab_id = slots[p.color_slot]
+            new_pieces.append(
+                FPPPiece(
+                    piece_number=p.piece_number,
+                    points=list(p.points),
+                    color_slot=p.color_slot,
+                    fabric_id=fab_id,
+                    label=p.label,
+                    fussy_cut=p.fussy_cut,
+                )
+            )
+        sec_label = f"{label_prefix}{src_sec.label}" if label_prefix else src_sec.label
+        out_sections.append(
+            FPPSection(
+                id=f"{id_prefix}_{s_idx}_{src_sec.id}",
+                label=sec_label,
+                x_in=src_sec.x_in * sx,
+                y_in=src_sec.y_in * sy,
+                width_in=max(0.25, src_sec.width_in * sx),
+                height_in=max(0.25, src_sec.height_in * sy),
+                rotation_deg=src_sec.rotation_deg,
+                pieces=new_pieces,
+            )
+        )
+    return out_sections
+
+
 def _resolve_fpp_sections(
     doc: QuiltDocument,
     *,
     fpp_layer_id: str | None = None,
     fpp_section_id: str | None = None,
-) -> list[tuple[FPPLayer, FPPSection]]:
-    sections: list[tuple[FPPLayer, FPPSection]] = []
+) -> list[tuple[Layer, FPPSection]]:
+    sections: list[tuple[Layer, FPPSection]] = []
     for layer in doc.layers:
         if not isinstance(layer, FPPLayer):
             continue
@@ -125,6 +193,118 @@ def _resolve_fpp_sections(
             if fpp_section_id is not None and sec.id != fpp_section_id:
                 continue
             sections.append((layer, sec))
+
+    if fpp_layer_id is not None or fpp_section_id is not None:
+        return sections
+
+    # Also include deduplicated FPP Blocks placed on Grid, Modular, Freeform, and Border layers
+    seen_specs: set[tuple[str, float, float]] = set()
+    placed_entries: list[
+        tuple[Layer, Block, float, float, dict[int, str], dict[int, str]]
+    ] = []
+
+    def _record_block(
+        layer: Layer,
+        block_key: str | None,
+        w_in: float,
+        h_in: float,
+        slot_fabrics: dict[int, str] | None = None,
+        patch_overrides: dict[int, str] | None = None,
+    ) -> None:
+        if not block_key:
+            return
+        blk = doc.blocks.get(block_key)
+        if blk is None or not blk.is_fpp or blk.fpp_pattern is None:
+            return
+        sig = (block_key, round(w_in, 3), round(h_in, 3))
+        if sig in seen_specs:
+            return
+        seen_specs.add(sig)
+        placed_entries.append(
+            (layer, blk, w_in, h_in, slot_fabrics or {}, patch_overrides or {})
+        )
+
+    for layer in doc.layers:
+        if not layer.visible:
+            continue
+        if isinstance(layer, GridLayer):
+            for cell in layer.cells.values():
+                _record_block(
+                    layer,
+                    cell.block_key,
+                    layer.grid_spec.cell_width_in,
+                    layer.grid_spec.cell_height_in,
+                    cell.slot_fabrics,
+                    cell.patch_overrides,
+                )
+            for fb in layer.modular_blocks:
+                _record_block(
+                    layer,
+                    fb.block_key,
+                    fb.width_in * fb.scale,
+                    fb.height_in * fb.scale,
+                    fb.slot_fabrics,
+                    fb.patch_overrides,
+                )
+        elif isinstance(layer, FreeformLayer):
+            for fb in layer.blocks:
+                _record_block(
+                    layer,
+                    fb.block_key,
+                    fb.width_in * fb.scale,
+                    fb.height_in * fb.scale,
+                    fb.slot_fabrics,
+                    fb.patch_overrides,
+                )
+        elif isinstance(layer, BorderLayer) and layer.border_spec.fill_mode == "pieced":
+            spec = layer.border_spec
+            active_widths = [
+                w
+                for w in (
+                    spec.widths_in.top,
+                    spec.widths_in.right,
+                    spec.widths_in.bottom,
+                    spec.widths_in.left,
+                )
+                if w > 0
+            ]
+            bh = active_widths[0] if active_widths else spec.pieced_unit_length_in
+            _record_block(
+                layer,
+                spec.pieced_block_key,
+                spec.pieced_unit_length_in,
+                bh,
+                spec.pieced_slot_fabrics,
+            )
+            _record_block(
+                layer,
+                spec.pieced_center_block_key,
+                spec.pieced_unit_length_in,
+                bh,
+                spec.pieced_slot_fabrics,
+            )
+            _record_block(
+                layer,
+                spec.cornerstone_block_key,
+                bh,
+                bh,
+                spec.pieced_slot_fabrics,
+            )
+
+    multi_distinct = (len(sections) > 0 and len(placed_entries) > 0) or len(placed_entries) > 1
+    for idx, (layer, blk, w_in, h_in, slots, overrides) in enumerate(placed_entries, start=1):
+        prefix = f"{blk.name} — " if multi_distinct else ""
+        for sec in fpp_sections_from_placed_block(
+            blk,
+            w_in,
+            h_in,
+            slot_fabrics=slots,
+            patch_overrides=overrides,
+            id_prefix=f"placed_{idx}",
+            label_prefix=prefix,
+        ):
+            sections.append((layer, sec))
+
     return sections
 
 
