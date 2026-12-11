@@ -6,7 +6,7 @@ from gracie_blue.models import BorderLayer, GridLayer
 from gracie_blue.operations.yardage import estimate_yardage
 from gracie_blue.storage import load_project
 
-EXAMPLES_DIR = Path(__file__).resolve().parent.parent / "examples"
+EXAMPLES_DIR = Path(__file__).resolve().parent.parent.parent / "examples"
 
 EXPECTED_EXAMPLES = ("simple_sampler.gracie",)
 

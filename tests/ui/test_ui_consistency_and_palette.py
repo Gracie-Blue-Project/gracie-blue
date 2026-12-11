@@ -259,7 +259,7 @@ def test_help_menu_user_guide_about_and_markdown_doc(
             about.close()
 
         # Standalone docs/USER_GUIDE.md stays in sync with USER_GUIDE_SECTIONS
-        doc_path = Path(__file__).resolve().parent.parent / "docs" / "USER_GUIDE.md"
+        doc_path = Path(__file__).resolve().parent.parent.parent / "docs" / "USER_GUIDE.md"
         assert doc_path.is_file()
         md_text = doc_path.read_text(encoding="utf-8")
         for sec in USER_GUIDE_SECTIONS:
