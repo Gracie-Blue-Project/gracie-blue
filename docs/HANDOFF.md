@@ -2,9 +2,9 @@
 
 ## 1. Goal & Current Status
 **Gracie Blue** is a cross-platform desktop quilt design studio built with Python 3.13, PySide6, Pillow and SQLite. The repo is https://github.com/Gracie-Blue-Project/gracie-blue. Milestones 1–23 and 26 are done.
-- Latest GitHub release is **`v0.1.0-beta.6`** (tagged at `cee4648`).
-- The codebase was restructured for modular AI-agent navigation (`AGENTS.md`, `.ignore`, split packages, `src`-mirrored `tests/`), passing **254 tests** with **0 ruff errors**.
-- Older GitHub releases, tags (`beta.1`–`beta.5`) and Actions build artifacts were deleted. Only `beta.6` is available on GitHub.
+- Latest GitHub release is **`v0.1.0-beta.7`** (includes Milestone 26 pieced border rotation/symmetry/whole-unit fitting and the modular codebase refactor).
+- The codebase was restructured for modular AI-agent navigation (`AGENTS.md`, `.ignore`, split packages, `src`-mirrored `tests/`), passing **263 tests** with **0 ruff errors**.
+- Older GitHub releases, tags (`beta.1`–`beta.5`) and Actions build artifacts were deleted.
 
 ## 2. Architecture & Key Files
 - `AGENTS.md`: concise directory map, quiet test/lint commands, and ignore rules.

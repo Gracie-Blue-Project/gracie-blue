@@ -327,6 +327,9 @@ def test_fit_whole_units_constrained_and_unconstrained_with_undo(tmp_path: Path)
         # Undo removes spacer and restores state
         win.undo()
         assert not any("Spacer" in lay.name for lay in win.document.layers)
+        restored = win.document.get_layer(layer.id)
+        assert isinstance(restored, BorderLayer)
+        layer = restored
         assert layer.border_spec.pieced_lock_unit_size is False
 
         # Unconstrained fit expands outward
@@ -336,6 +339,7 @@ def test_fit_whole_units_constrained_and_unconstrained_with_undo(tmp_path: Path)
         assert analyze_pieced_border_fit(layer.border_spec).all_exact is True
         assert layer.border_spec.inner_bounds_in.width == pytest.approx(44.0)
     finally:
+        win._is_modified = False
         win.close()
         repo.close()
 
@@ -497,5 +501,6 @@ def test_corner_modes_and_click_to_rotate_with_properties_panel(tmp_path: Path) 
         win.properties_panel.border_pieced_alt_rot_combo.setCurrentIndex(alt_idx)
         assert layer.border_spec.pieced_alternate_rotation_deg == 90
     finally:
+        win._is_modified = False
         win.close()
         repo.close()
