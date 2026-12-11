@@ -14,8 +14,11 @@ from gracie_blue.geometry.grid import (
 from gracie_blue.models import (
     BORDER_CORNERS,
     BorderSpec,
+    Patch,
+    PiecedBorderStyle,
     Point,
     QuiltDocument,
+    border_patch_override_key,
 )
 
 
@@ -30,6 +33,7 @@ class BorderPiece:
     color_slot: int | None = None
     unit_index: int | None = None
     fpp_label: str = ""
+    patch_index: int | None = None
 
 
 @dataclass(frozen=True)
@@ -268,6 +272,108 @@ def analyze_pieced_border_fit(spec: BorderSpec) -> PiecedBorderFitAnalysis:
     )
 
 
+def pieced_border_style_slot_count(style: PiecedBorderStyle) -> int:
+    """Return how many fabric color slots a built-in pieced border style uses."""
+    if style in ("rail_fence", "braid"):
+        return 3
+    if style == "block":
+        return 0
+    return 2
+
+
+def builtin_pieced_border_unit_patches(
+    style: PiecedBorderStyle,
+    unit_index: int = 0,
+) -> list[Patch]:
+    """Return normalized [0, 1]^2 patches for a border-specific pieced border style.
+
+    Canonical orientation matches top-edge travel: ``u`` runs along the border edge
+    and ``v=0`` is the outer quilt edge while ``v=1`` is the inner edge.
+    """
+    parity = abs(int(unit_index)) % 2
+    if style == "checkerboard":
+        return [
+            Patch(0, [(0.0, 0.0), (0.5, 0.0), (0.5, 0.5), (0.0, 0.5)], color_slot=1),
+            Patch(1, [(0.5, 0.0), (1.0, 0.0), (1.0, 0.5), (0.5, 0.5)], color_slot=2),
+            Patch(2, [(0.5, 0.5), (1.0, 0.5), (1.0, 1.0), (0.5, 1.0)], color_slot=1),
+            Patch(3, [(0.0, 0.5), (0.5, 0.5), (0.5, 1.0), (0.0, 1.0)], color_slot=2),
+        ]
+    if style == "sawtooth":
+        return [
+            Patch(0, [(0.0, 0.0), (1.0, 0.0), (0.0, 1.0)], color_slot=1),
+            Patch(1, [(1.0, 0.0), (1.0, 1.0), (0.0, 1.0)], color_slot=2),
+        ]
+    if style == "flying_geese":
+        return [
+            Patch(0, [(0.5, 0.0), (1.0, 1.0), (0.0, 1.0)], color_slot=1),
+            Patch(1, [(0.0, 0.0), (0.5, 0.0), (0.0, 1.0)], color_slot=2),
+            Patch(2, [(0.5, 0.0), (1.0, 0.0), (1.0, 1.0)], color_slot=2),
+        ]
+    if style == "chevron":
+        if parity == 0:
+            return [
+                Patch(0, [(0.0, 0.0), (1.0, 0.0), (0.0, 1.0)], color_slot=1),
+                Patch(1, [(1.0, 0.0), (1.0, 1.0), (0.0, 1.0)], color_slot=2),
+            ]
+        return [
+            Patch(0, [(0.0, 0.0), (1.0, 0.0), (1.0, 1.0)], color_slot=1),
+            Patch(1, [(0.0, 0.0), (1.0, 1.0), (0.0, 1.0)], color_slot=2),
+        ]
+    if style == "diamond_chain":
+        return [
+            Patch(0, [(0.5, 0.0), (1.0, 0.5), (0.5, 1.0), (0.0, 0.5)], color_slot=1),
+            Patch(1, [(0.0, 0.0), (0.5, 0.0), (0.0, 0.5)], color_slot=2),
+            Patch(2, [(0.5, 0.0), (1.0, 0.0), (1.0, 0.5)], color_slot=2),
+            Patch(3, [(1.0, 0.5), (1.0, 1.0), (0.5, 1.0)], color_slot=2),
+            Patch(4, [(0.0, 0.5), (0.5, 1.0), (0.0, 1.0)], color_slot=2),
+        ]
+    if style == "hourglass":
+        return [
+            Patch(0, [(0.0, 0.0), (1.0, 0.0), (0.5, 0.5)], color_slot=1),
+            Patch(1, [(1.0, 1.0), (0.0, 1.0), (0.5, 0.5)], color_slot=1),
+            Patch(2, [(0.0, 0.0), (0.5, 0.5), (0.0, 1.0)], color_slot=2),
+            Patch(3, [(1.0, 0.0), (1.0, 1.0), (0.5, 0.5)], color_slot=2),
+        ]
+    if style == "rail_fence":
+        t1, t2 = 1.0 / 3.0, 2.0 / 3.0
+        if parity == 0:
+            return [
+                Patch(0, [(0.0, 0.0), (1.0, 0.0), (1.0, t1), (0.0, t1)], color_slot=1),
+                Patch(1, [(0.0, t1), (1.0, t1), (1.0, t2), (0.0, t2)], color_slot=2),
+                Patch(2, [(0.0, t2), (1.0, t2), (1.0, 1.0), (0.0, 1.0)], color_slot=3),
+            ]
+        return [
+            Patch(0, [(0.0, 0.0), (t1, 0.0), (t1, 1.0), (0.0, 1.0)], color_slot=1),
+            Patch(1, [(t1, 0.0), (t2, 0.0), (t2, 1.0), (t1, 1.0)], color_slot=2),
+            Patch(2, [(t2, 0.0), (1.0, 0.0), (1.0, 1.0), (t2, 1.0)], color_slot=3),
+        ]
+    if style == "braid":
+        return [
+            Patch(0, [(0.0, 0.0), (0.5, 0.0), (0.0, 0.5)], color_slot=3),
+            Patch(1, [(0.0, 0.5), (0.5, 1.0), (0.0, 1.0)], color_slot=3),
+            Patch(2, [(0.0, 0.5), (0.5, 0.0), (1.0, 0.0), (0.5, 0.5)], color_slot=1),
+            Patch(3, [(0.0, 0.5), (0.5, 0.5), (1.0, 1.0), (0.5, 1.0)], color_slot=2),
+            Patch(4, [(1.0, 0.0), (1.0, 1.0), (0.5, 0.5)], color_slot=3),
+        ]
+    return []
+
+
+def _resolve_border_slot_fabric(
+    spec: BorderSpec,
+    color_slot: int,
+    fallback_fab: str | None,
+) -> str | None:
+    if color_slot in spec.pieced_slot_fabrics:
+        return spec.pieced_slot_fabrics[color_slot]
+    if color_slot == 3:
+        corner_fab = next(iter(spec.cornerstone_fabrics.values()), None)
+        if corner_fab is not None:
+            return corner_fab
+        if 2 in spec.pieced_slot_fabrics:
+            return spec.pieced_slot_fabrics[2]
+    return fallback_fab
+
+
 def _edge_travel_index(
     edge: str,
     unit_index: int,
@@ -372,7 +478,7 @@ def build_pieced_edge_pieces(
 
     pieced_block = (
         doc.blocks.get(spec.pieced_block_key)
-        if (doc is not None and spec.pieced_block_key is not None)
+        if (doc is not None and spec.pieced_block_key is not None and spec.pieced_style == "block")
         else None
     )
     center_block = (
@@ -411,42 +517,114 @@ def build_pieced_edge_pieces(
     if offset > 1e-4:
         _emit_spacer(0.0, offset)
 
-    for i in range(count):
-        u0 = offset + i * step
-        u1 = offset + (i + 1) * step
+    raw_offset = max(0.0, float(spec.pieced_start_offset_in))
+    whole_shift = int(math.floor((raw_offset + 1e-9) / step))
+    frac_shift = raw_offset - whole_shift * step
+    if frac_shift >= step - 1e-6:
+        whole_shift += 1
+        frac_shift = 0.0
+    has_frac_offset = frac_shift > 1e-4
+
+    if offset > 1e-4:
+        p_start, p_end = offset, offset + count * step
+        if is_horizontal:
+            pieced_region_poly = [
+                (x0 + p_start, y0),
+                (x0 + p_end, y0),
+                (x0 + p_end, y1),
+                (x0 + p_start, y1),
+            ]
+        else:
+            pieced_region_poly = [
+                (x0, y0 + p_start),
+                (x1, y0 + p_start),
+                (x1, y0 + p_end),
+                (x0, y0 + p_end),
+            ]
+    else:
+        pieced_region_poly = clip_poly
+
+    if has_frac_offset:
+        unit_slots = [
+            (
+                emit_idx,
+                offset + frac_shift + (emit_idx - 1) * step,
+                offset + frac_shift + emit_idx * step,
+                (emit_idx - 1) + whole_shift,
+                False,
+            )
+            for emit_idx in range(count + 1)
+        ]
+    else:
+        unit_slots = [
+            (
+                i,
+                offset + i * step,
+                offset + (i + 1) * step,
+                i + whole_shift,
+                True,
+            )
+            for i in range(count)
+        ]
+
+    for emit_idx, u0, u1, phase_idx, is_exact_grid in unit_slots:
         if is_horizontal:
             unit_rect = [(x0 + u0, y0), (x0 + u1, y0), (x0 + u1, y1), (x0 + u0, y1)]
         else:
             unit_rect = [(x0, y0 + u0), (x1, y0 + u0), (x1, y0 + u1), (x0, y0 + u1)]
 
-        edge_pos = _edge_travel_index(edge, i, count, spec.pieced_quilt_symmetry)
-        alt_pos = (
-            min(edge_pos, (count - 1) - edge_pos)
-            if spec.pieced_edge_symmetry != "none"
-            else edge_pos
-        )
+        edge_pos = _edge_travel_index(edge, emit_idx, count, spec.pieced_quilt_symmetry)
+        if spec.pieced_edge_symmetry != "none":
+            alt_pos = min(edge_pos, (count - 1) - edge_pos)
+            parity_idx = alt_pos
+        else:
+            alt_pos = edge_pos + whole_shift
+            parity_idx = phase_idx
         is_center = (
-            spec.pieced_edge_symmetry != "none" and count % 2 == 1 and edge_pos == count // 2
+            is_exact_grid
+            and spec.pieced_edge_symmetry != "none"
+            and count % 2 == 1
+            and edge_pos == count // 2
         )
         unit_block = center_block if (is_center and center_block is not None) else pieced_block
 
-        if unit_block is not None:
-            for patch in unit_block.patches:
+        def _clip_piece(poly: list[Point]) -> list[Point]:
+            clipped = poly
+            if has_frac_offset:
+                clipped = clip_polygon_to_convex(clipped, pieced_region_poly)
+                if len(clipped) < 3:
+                    return []
+            if spec.corner_style == "mitered" or has_frac_offset:
+                clipped = clip_polygon_to_convex(clipped, clip_poly)
+            return clipped
+
+        use_builtin_style = (
+            not (is_center and center_block is not None)
+            and spec.pieced_style not in ("block", "piano_keys")
+        )
+        style_patches = (
+            builtin_pieced_border_unit_patches(spec.pieced_style, parity_idx)
+            if use_builtin_style
+            else []
+        )
+
+        if unit_block is not None or style_patches:
+            src_patches = unit_block.patches if unit_block is not None else style_patches
+            for patch in src_patches:
                 transformed = transform_pieced_unit_points(
                     patch.points,
                     edge=edge,
-                    unit_index=i,
+                    unit_index=emit_idx,
                     unit_count=count,
                     spec=spec,
                 )
                 mapped = map_patch_to_cell(transformed, unit_rect, rotation_deg=0)
-                clipped = (
-                    clip_polygon_to_convex(mapped, clip_poly)
-                    if spec.corner_style == "mitered"
-                    else mapped
-                )
+                clipped = _clip_piece(mapped)
                 if len(clipped) >= 3:
-                    fab = spec.pieced_slot_fabrics.get(patch.color_slot, fallback_fab)
+                    ov_key = border_patch_override_key("edge", edge, emit_idx, patch.patch_index)
+                    fab = spec.pieced_patch_overrides.get(ov_key) or _resolve_border_slot_fabric(
+                        spec, patch.color_slot, fallback_fab
+                    )
                     pieces.append(
                         BorderPiece(
                             region_kind="edge",
@@ -454,20 +632,20 @@ def build_pieced_edge_pieces(
                             points=clipped,
                             fabric_id=fab,
                             color_slot=patch.color_slot,
-                            unit_index=i,
+                            unit_index=emit_idx,
                             fpp_label=patch.fpp_display_label(),
+                            patch_index=patch.patch_index,
                         )
                     )
         else:
             # Classic Piano Keys / alternating strip units
-            clipped = (
-                clip_polygon_to_convex(unit_rect, clip_poly)
-                if spec.corner_style == "mitered"
-                else unit_rect
-            )
+            clipped = _clip_piece(unit_rect)
             if len(clipped) >= 3:
                 slot = 1 if alt_pos % 2 == 0 else 2
-                fab = slot1_fab if slot == 1 else slot2_fab
+                ov_key = border_patch_override_key("edge", edge, emit_idx, 0)
+                fab = spec.pieced_patch_overrides.get(ov_key) or (
+                    slot1_fab if slot == 1 else slot2_fab
+                )
                 pieces.append(
                     BorderPiece(
                         region_kind="edge",
@@ -475,7 +653,8 @@ def build_pieced_edge_pieces(
                         points=clipped,
                         fabric_id=fab,
                         color_slot=slot,
-                        unit_index=i,
+                        unit_index=emit_idx,
+                        patch_index=0,
                     )
                 )
 
@@ -502,20 +681,36 @@ def build_corner_pieces(
         corner_block = None
     elif mode == "continuous":
         corner_block = (
-            doc.blocks.get(spec.pieced_block_key) if spec.pieced_block_key is not None else None
+            doc.blocks.get(spec.pieced_block_key)
+            if (spec.pieced_block_key is not None and spec.pieced_style == "block")
+            else None
         )
     elif mode == "dedicated_corner":
         corner_block = (
             doc.blocks.get(spec.cornerstone_block_key)
             if spec.cornerstone_block_key is not None
             else None
-        ) or (doc.blocks.get(spec.pieced_block_key) if spec.pieced_block_key is not None else None)
+        ) or (
+            doc.blocks.get(spec.pieced_block_key)
+            if (spec.pieced_block_key is not None and spec.pieced_style == "block")
+            else None
+        )
     else:
         corner_block = (
             doc.blocks.get(spec.cornerstone_block_key)
             if spec.cornerstone_block_key is not None
             else None
         )
+
+    corner_style_patches = (
+        builtin_pieced_border_unit_patches(spec.pieced_style, 0)
+        if (
+            corner_block is None
+            and mode in ("continuous", "dedicated_corner")
+            and spec.pieced_style not in ("block", "piano_keys")
+        )
+        else []
+    )
 
     corner_rots = {"top_left": 0, "top_right": 90, "bottom_right": 180, "bottom_left": 270}
     default_fab = spec.pieced_slot_fabrics.get(1) or next(iter(spec.edge_fabrics.values()), None)
@@ -528,8 +723,11 @@ def build_corner_pieces(
         if fallback_corner is None and mode in ("continuous", "dedicated_corner"):
             fallback_corner = default_fab
 
-        if corner_block is not None:
-            for patch in corner_block.patches:
+        active_corner_patches = (
+            corner_block.patches if corner_block is not None else corner_style_patches
+        )
+        if active_corner_patches:
+            for patch in active_corner_patches:
                 pts = list(patch.points)
                 if mode in ("continuous", "dedicated_corner"):
                     if mode == "continuous" and spec.pieced_base_rotation_deg:
@@ -546,7 +744,10 @@ def build_corner_pieces(
                         elif corner == "bottom_left":
                             pts = [(x, 1.0 - y) for x, y in pts]
                 mapped = map_patch_to_cell(pts, poly)
-                fab = spec.pieced_slot_fabrics.get(patch.color_slot, fallback_corner)
+                ov_key = border_patch_override_key("cornerstone", corner, None, patch.patch_index)
+                fab = spec.pieced_patch_overrides.get(ov_key) or _resolve_border_slot_fabric(
+                    spec, patch.color_slot, fallback_corner
+                )
                 pieces.append(
                     BorderPiece(
                         region_kind="cornerstone",
@@ -555,15 +756,18 @@ def build_corner_pieces(
                         fabric_id=fab,
                         color_slot=patch.color_slot,
                         fpp_label=patch.fpp_display_label(),
+                        patch_index=patch.patch_index,
                     )
                 )
         else:
+            ov_key = border_patch_override_key("cornerstone", corner, None, 0)
+            fab = spec.pieced_patch_overrides.get(ov_key) or fallback_corner
             pieces.append(
                 BorderPiece(
                     region_kind="cornerstone",
                     region_name=corner,
                     points=poly,
-                    fabric_id=fallback_corner,
+                    fabric_id=fab,
                 )
             )
 

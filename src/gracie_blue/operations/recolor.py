@@ -4,6 +4,7 @@ from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import Literal
 
+from gracie_blue.geometry.borders import build_border_pieces
 from gracie_blue.geometry.grid import wedding_ring_region_kind
 from gracie_blue.models.document import QuiltDocument
 from gracie_blue.models.layers import (
@@ -16,6 +17,7 @@ from gracie_blue.models.layers import (
     FreeformLayer,
     GridLayer,
     Layer,
+    border_patch_override_key,
 )
 
 
@@ -54,6 +56,26 @@ class BorderCornerstoneTarget:
 
 
 @dataclass(frozen=True)
+class BorderPiecedPatchTarget:
+    layer_id: str
+    region_kind: Literal["edge", "cornerstone"]
+    region_name: str
+    patch_index: int
+    unit_index: int | None = None
+    color_slot: int | None = None
+
+    def __post_init__(self) -> None:
+        if self.region_kind == "cornerstone":
+            if self.region_name not in BORDER_CORNERS:
+                raise ValueError(f"Invalid border corner: {self.region_name!r}.")
+        elif self.region_kind == "edge":
+            if self.region_name not in BORDER_EDGES:
+                raise ValueError(f"Invalid border edge: {self.region_name!r}.")
+        else:
+            raise ValueError(f"Invalid border region_kind: {self.region_kind!r}.")
+
+
+@dataclass(frozen=True)
 class FreeformPolygonTarget:
     layer_id: str
     item_id: str
@@ -88,6 +110,7 @@ RecolorTarget = (
     | GridSashingTarget
     | BorderEdgeTarget
     | BorderCornerstoneTarget
+    | BorderPiecedPatchTarget
     | FreeformPolygonTarget
     | FloatingBlockPatchTarget
     | FPPPieceTarget
@@ -191,6 +214,27 @@ def resolve_target_fabric(
             raise TypeError(f"Layer '{layer.id}' is not a BorderLayer.")
         return layer.border_spec.cornerstone_fabrics.get(target.corner, fallback_fabric_id)
 
+    if isinstance(target, BorderPiecedPatchTarget):
+        if not isinstance(layer, BorderLayer):
+            raise TypeError(f"Layer '{layer.id}' is not a BorderLayer.")
+        spec = layer.border_spec
+        ov_key = border_patch_override_key(
+            target.region_kind,
+            target.region_name,
+            target.unit_index,
+            target.patch_index,
+        )
+        if ov_key in spec.pieced_patch_overrides:
+            return spec.pieced_patch_overrides[ov_key]
+        if target.color_slot is not None and target.color_slot in spec.pieced_slot_fabrics:
+            return spec.pieced_slot_fabrics[target.color_slot]
+        if target.region_kind == "cornerstone":
+            return spec.cornerstone_fabrics.get(
+                target.region_name,
+                spec.edge_fabrics.get("top", fallback_fabric_id),
+            )
+        return spec.edge_fabrics.get(target.region_name, fallback_fabric_id)
+
     if isinstance(target, FreeformPolygonTarget):
         if not isinstance(layer, FreeformLayer):
             raise TypeError(f"Layer '{layer.id}' is not a FreeformLayer.")
@@ -273,6 +317,10 @@ def swap_fabric_in_layer(
         for slot, fab_id in list(spec.pieced_slot_fabrics.items()):
             if fab_id == old_fabric_id:
                 spec.pieced_slot_fabrics[slot] = new_fabric_id
+                changed += 1
+        for ov_key, fab_id in list(spec.pieced_patch_overrides.items()):
+            if fab_id == old_fabric_id:
+                spec.pieced_patch_overrides[ov_key] = new_fabric_id
                 changed += 1
     elif isinstance(layer, FreeformLayer):
         for poly in layer.polygons:
@@ -417,6 +465,19 @@ def _recolor_patch(
         layer.border_spec.cornerstone_fabrics[target.corner] = new_fabric_id
         return RecolorResult(changed_count=1, affected_layer_ids=[layer.id])
 
+    if isinstance(target, BorderPiecedPatchTarget):
+        assert isinstance(layer, BorderLayer)
+        ov_key = border_patch_override_key(
+            target.region_kind,
+            target.region_name,
+            target.unit_index,
+            target.patch_index,
+        )
+        if layer.border_spec.pieced_patch_overrides.get(ov_key) == new_fabric_id:
+            return RecolorResult()
+        layer.border_spec.pieced_patch_overrides[ov_key] = new_fabric_id
+        return RecolorResult(changed_count=1, affected_layer_ids=[layer.id])
+
     if isinstance(target, FreeformPolygonTarget):
         assert isinstance(layer, FreeformLayer)
         poly = layer.get_polygon(target.item_id)
@@ -531,6 +592,40 @@ def _recolor_block(
             if layer.border_spec.cornerstone_fabrics.get(corner) != new_fabric_id:
                 layer.border_spec.cornerstone_fabrics[corner] = new_fabric_id
                 changed += 1
+        if changed > 0:
+            return RecolorResult(changed_count=changed, affected_layer_ids=[layer.id])
+        return RecolorResult()
+
+    if isinstance(target, BorderPiecedPatchTarget):
+        assert isinstance(layer, BorderLayer)
+        spec = layer.border_spec
+        if target.color_slot is None:
+            ov_key = border_patch_override_key(
+                target.region_kind,
+                target.region_name,
+                target.unit_index,
+                target.patch_index,
+            )
+            if spec.pieced_patch_overrides.get(ov_key) == new_fabric_id:
+                return RecolorResult()
+            spec.pieced_patch_overrides[ov_key] = new_fabric_id
+            return RecolorResult(changed_count=1, affected_layer_ids=[layer.id])
+
+        changed = 0
+        if spec.pieced_slot_fabrics.get(target.color_slot) != new_fabric_id:
+            spec.pieced_slot_fabrics[target.color_slot] = new_fabric_id
+            changed += 1
+        for piece in build_border_pieces(spec, doc):
+            if piece.color_slot == target.color_slot and piece.patch_index is not None:
+                ov_key = border_patch_override_key(
+                    piece.region_kind,
+                    piece.region_name,
+                    piece.unit_index,
+                    piece.patch_index,
+                )
+                if ov_key in spec.pieced_patch_overrides:
+                    del spec.pieced_patch_overrides[ov_key]
+                    changed += 1
         if changed > 0:
             return RecolorResult(changed_count=changed, affected_layer_ids=[layer.id])
         return RecolorResult()

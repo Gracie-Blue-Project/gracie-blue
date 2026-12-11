@@ -342,6 +342,12 @@ def _serialize_layer(layer: Layer) -> dict[str, Any]:
                 edge: {str(idx): rot for idx, rot in unit_map.items()}
                 for edge, unit_map in bspec.pieced_unit_overrides.items()
             }
+        if bspec.pieced_style != "block":
+            border_dict["pieced_style"] = bspec.pieced_style
+        if bspec.pieced_start_offset_in > 0.0:
+            border_dict["pieced_start_offset_in"] = bspec.pieced_start_offset_in
+        if bspec.pieced_patch_overrides:
+            border_dict["pieced_patch_overrides"] = dict(bspec.pieced_patch_overrides)
         base["border_spec"] = border_dict
         return base
 
@@ -549,6 +555,11 @@ def _deserialize_layer(data: dict[str, Any]) -> Layer:
             pieced_unit_overrides={
                 str(edge): {int(k): int(v) for k, v in unit_map.items()}
                 for edge, unit_map in raw_spec.get("pieced_unit_overrides", {}).items()
+            },
+            pieced_style=raw_spec.get("pieced_style", "block"),
+            pieced_start_offset_in=float(raw_spec.get("pieced_start_offset_in", 0.0)),
+            pieced_patch_overrides={
+                str(k): str(v) for k, v in raw_spec.get("pieced_patch_overrides", {}).items()
             },
         )
         return BorderLayer(**common, border_spec=border_spec)

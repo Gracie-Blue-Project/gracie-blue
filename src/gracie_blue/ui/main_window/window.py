@@ -229,6 +229,7 @@ class MainWindow(
         self.canvas.paint_stroke_finished.connect(self._on_paint_stroke_finished)
         self.canvas.patch_clicked.connect(self._on_patch_clicked)
         self.canvas.border_clicked.connect(self._on_border_clicked)
+        self.canvas.border_patch_clicked.connect(self._on_border_patch_clicked)
         self.canvas.freeform_item_clicked.connect(self._on_freeform_item_clicked)
         self.canvas.fpp_piece_clicked.connect(self._on_fpp_piece_clicked)
         self.canvas.sashing_clicked.connect(self._on_sashing_clicked)
@@ -373,6 +374,9 @@ class MainWindow(
         )
         self.properties_panel.reset_border_unit_rotations_requested.connect(
             self.reset_pieced_border_unit_rotations
+        )
+        self.properties_panel.reset_border_patch_colors_requested.connect(
+            self.reset_pieced_border_patch_colors
         )
         self.properties_panel.wrap_border_requested.connect(self.wrap_border_around_lower_layers)
         self.properties_panel.freeform_item_selected.connect(

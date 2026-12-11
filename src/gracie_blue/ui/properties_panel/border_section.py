@@ -17,6 +17,8 @@ from gracie_blue.models import (
     BORDER_EDGE_SHAPES,
     BORDER_STRIP_ORIENTATION_LABELS,
     BORDER_STRIP_ORIENTATIONS,
+    PIECED_BORDER_STYLE_LABELS,
+    PIECED_BORDER_STYLES,
     PIECED_CORNER_MODE_LABELS,
     PIECED_CORNER_MODES,
     PIECED_EDGE_SYMMETRIES,
@@ -96,8 +98,33 @@ class BorderSectionMixin:
             "Scallop/wave/point depth or corner radius (automatically stays inside border width)"
         )
 
+        self.border_pieced_style_combo = QComboBox()
+        for pstyle in PIECED_BORDER_STYLES:
+            self.border_pieced_style_combo.addItem(PIECED_BORDER_STYLE_LABELS[pstyle], pstyle)
+        self.border_pieced_style_combo.setToolTip(
+            "Choose a border-specific pieced pattern (Piano Keys, Flying Geese, Sawtooth, "
+            "Chevron, French Braid, etc.) or 'Custom Block / FPP' to repeat a Library Block"
+        )
+
         self.border_pieced_block_combo = QComboBox()
         self.border_pieced_unit_spin = self._make_inch_spin(0.5, 24.0, 4.0)
+        self.border_pieced_offset_spin = self._make_inch_spin(0.0, 48.0, 0.0)
+        self.border_pieced_offset_spin.setToolTip(
+            "Shift where pieced units begin along each border edge — ideal for offsetting "
+            "multiple stacked pieced borders relative to each other"
+        )
+        self.border_pieced_half_offset_btn = QPushButton("½ Unit")
+        self.border_pieced_half_offset_btn.setToolTip(
+            "Toggle Start Offset between ½ Unit Length (staggered brick alignment) and 0"
+        )
+        self.border_pieced_half_offset_btn.clicked.connect(self._on_half_offset_clicked)
+        self._border_offset_row = QWidget()
+        offset_row = QHBoxLayout(self._border_offset_row)
+        offset_row.setContentsMargins(0, 0, 0, 0)
+        offset_row.setSpacing(4)
+        offset_row.addWidget(self.border_pieced_offset_spin, 1)
+        offset_row.addWidget(self.border_pieced_half_offset_btn)
+
         self.border_pieced_lock_check = QCheckBox("Lock exact unit size (no stretching)")
         self.border_pieced_lock_check.setToolTip(
             "Keep every pieced unit at the exact Unit Length across all edges instead of "
@@ -171,6 +198,14 @@ class BorderSectionMixin:
             self._on_reset_border_unit_rotations_clicked
         )
 
+        self.reset_border_patch_colors_btn = QPushButton("Reset Patch Colors")
+        self.reset_border_patch_colors_btn.setToolTip(
+            "Clear individual border & corner patch color overrides made with the Recolor tool"
+        )
+        self.reset_border_patch_colors_btn.clicked.connect(
+            self._on_reset_border_patch_colors_clicked
+        )
+
         self.border_edge_fabric_combo = QComboBox()
         self.border_edge_color_btn = QPushButton("Color…")
         self.border_edge_color_btn.setToolTip(
@@ -222,8 +257,10 @@ class BorderSectionMixin:
         form.addRow("Edge Repeat:", self.border_edge_repeat_spin)
         form.addRow("Edge Depth / Radius:", self.border_edge_depth_spin)
         form.addRow("Fill Mode:", self.border_fill_combo)
+        form.addRow("Border Style:", self.border_pieced_style_combo)
         form.addRow("Pieced Unit:", self.border_pieced_block_combo)
         form.addRow("Unit Length:", self.border_pieced_unit_spin)
+        form.addRow("Start Offset:", self._border_offset_row)
         form.addRow("", self.border_pieced_lock_check)
         form.addRow("Unit Fit:", self.border_fit_status_label)
         form.addRow("", self.fit_border_units_btn)
@@ -235,6 +272,7 @@ class BorderSectionMixin:
         form.addRow("Corner Behavior:", self.border_pieced_corner_mode_combo)
         form.addRow("Corner Block:", self.border_corner_block_combo)
         form.addRow("", self.reset_border_unit_rot_btn)
+        form.addRow("", self.reset_border_patch_colors_btn)
         form.addRow("Edge Fabric / Color:", self._border_edge_row)
         form.addRow("Corner / Alt:", self._border_secondary_row)
         form.addRow("Inner X:", self.border_inner_x_spin)
@@ -262,7 +300,11 @@ class BorderSectionMixin:
         self.border_edge_repeat_spin.valueChanged.connect(self._on_border_spec_widget_changed)
         self.border_edge_depth_spin.valueChanged.connect(self._on_border_spec_widget_changed)
         self.border_fill_combo.currentIndexChanged.connect(self._on_border_spec_widget_changed)
+        self.border_pieced_style_combo.currentIndexChanged.connect(
+            self._on_border_spec_widget_changed
+        )
         self.border_pieced_unit_spin.valueChanged.connect(self._on_border_spec_widget_changed)
+        self.border_pieced_offset_spin.valueChanged.connect(self._on_border_spec_widget_changed)
         self.border_pieced_lock_check.toggled.connect(self._on_border_spec_widget_changed)
         self.border_pieced_base_rot_combo.currentIndexChanged.connect(
             self._on_border_spec_widget_changed
@@ -377,8 +419,12 @@ class BorderSectionMixin:
         uses_repeat = edge_shape in ("scalloped", "wavy", "sawtooth")
         edge_sym = str(self.border_pieced_edge_sym_combo.currentData() or "none")
         corner_mode = str(self.border_pieced_corner_mode_combo.currentData() or "cornerstone")
+        pieced_style = str(self.border_pieced_style_combo.currentData() or "block")
         has_overrides = isinstance(self._current_layer, BorderLayer) and bool(
             self._current_layer.border_spec.pieced_unit_overrides
+        )
+        has_patch_overrides = isinstance(self._current_layer, BorderLayer) and bool(
+            self._current_layer.border_spec.pieced_patch_overrides
         )
         bf = self._border_form
         sync_form_row_enabled(
@@ -401,8 +447,9 @@ class BorderSectionMixin:
         )
         pieced_reason = "Switch Fill Mode to 'Pieced Border' to configure pieced border units"
         for field in (
-            self.border_pieced_block_combo,
+            self.border_pieced_style_combo,
             self.border_pieced_unit_spin,
+            self._border_offset_row,
             self.border_pieced_lock_check,
             self.border_fit_status_label,
             self.fit_border_units_btn,
@@ -412,6 +459,16 @@ class BorderSectionMixin:
             self.border_pieced_quilt_sym_combo,
         ):
             sync_form_row_enabled(bf, field, is_pieced, disabled_reason=pieced_reason)
+        sync_form_row_enabled(
+            bf,
+            self.border_pieced_block_combo,
+            is_pieced and pieced_style == "block",
+            disabled_reason=(
+                "Select 'Custom Block / FPP' Border Style to pick a Library Block"
+                if is_pieced
+                else pieced_reason
+            ),
+        )
         sync_form_row_enabled(
             bf,
             self.border_pieced_center_block_combo,
@@ -436,6 +493,12 @@ class BorderSectionMixin:
             self.reset_border_unit_rot_btn,
             is_pieced and has_overrides,
             disabled_reason="No per-unit rotation overrides to reset",
+        )
+        sync_form_row_enabled(
+            bf,
+            self.reset_border_patch_colors_btn,
+            has_patch_overrides,
+            disabled_reason="No individual border or corner patch color overrides to reset",
         )
         sync_form_row_enabled(
             bf,
@@ -518,6 +581,9 @@ class BorderSectionMixin:
             pieced_unit_overrides={
                 edge: dict(umap) for edge, umap in existing.pieced_unit_overrides.items()
             },
+            pieced_style=self.border_pieced_style_combo.currentData() or "block",
+            pieced_start_offset_in=self.border_pieced_offset_spin.inches(),
+            pieced_patch_overrides=dict(existing.pieced_patch_overrides),
         )
         self._refresh_border_fit_status(updated)
         self.border_spec_changed.emit(self._current_layer_id, updated)
@@ -544,9 +610,20 @@ class BorderSectionMixin:
         if self._current_layer_id is not None:
             self.fit_border_units_requested.emit(self._current_layer_id)
 
+    def _on_half_offset_clicked(self) -> None:
+        if self._current_layer_id is None:
+            return
+        cur = self.border_pieced_offset_spin.inches()
+        half = round((self.border_pieced_unit_spin.inches() * 0.5) * 8.0) / 8.0
+        self.border_pieced_offset_spin.set_inches(0.0 if cur > 1e-4 else half)
+
     def _on_reset_border_unit_rotations_clicked(self) -> None:
         if self._current_layer_id is not None:
             self.reset_border_unit_rotations_requested.emit(self._current_layer_id)
+
+    def _on_reset_border_patch_colors_clicked(self) -> None:
+        if self._current_layer_id is not None:
+            self.reset_border_patch_colors_requested.emit(self._current_layer_id)
 
     def _on_border_fabric_combo_changed(self, target_kind: str) -> None:
         if self._syncing or self._current_layer_id is None:

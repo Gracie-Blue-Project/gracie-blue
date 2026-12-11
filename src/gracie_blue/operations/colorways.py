@@ -55,6 +55,7 @@ def capture_colorway(
                 "edge_fabrics": dict(bs.edge_fabrics),
                 "cornerstone_fabrics": dict(bs.cornerstone_fabrics),
                 "pieced_slot_fabrics": dict(bs.pieced_slot_fabrics),
+                "pieced_patch_overrides": dict(bs.pieced_patch_overrides),
             }
         elif isinstance(layer, FreeformLayer):
             layer_state[layer.id] = {
@@ -163,6 +164,12 @@ def apply_colorway(doc: QuiltDocument, colorway_id: str) -> ColorwayVariation:
                 bs.pieced_slot_fabrics = {
                     int(k): str(v) for k, v in state["pieced_slot_fabrics"].items()
                 }
+            if isinstance(state.get("pieced_patch_overrides"), dict):
+                bs.pieced_patch_overrides = {
+                    str(k): str(v) for k, v in state["pieced_patch_overrides"].items() if k and v
+                }
+            else:
+                bs.pieced_patch_overrides = {}
         elif isinstance(layer, FreeformLayer):
             saved_polys = state.get("polygons", {})
             if isinstance(saved_polys, dict):

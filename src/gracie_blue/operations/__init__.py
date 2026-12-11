@@ -61,6 +61,7 @@ from gracie_blue.operations.photo_quilt import (
 from gracie_blue.operations.recolor import (
     BorderCornerstoneTarget,
     BorderEdgeTarget,
+    BorderPiecedPatchTarget,
     FloatingBlockPatchTarget,
     FPPPieceTarget,
     FreeformPolygonTarget,
@@ -130,6 +131,7 @@ __all__ = [
     "BackingStashCandidate",
     "BorderCornerstoneTarget",
     "BorderEdgeTarget",
+    "BorderPiecedPatchTarget",
     "CanvasItemClipboard",
     "CellClipboard",
     "ClosestFabricMatch",

@@ -13,6 +13,7 @@ from gracie_blue.geometry import (
     analyze_pieced_border_fit,
     document_content_bounds_in,
     grid_bounds_in,
+    pieced_border_style_slot_count,
     shift_document_layers,
     sync_document_layout,
 )
@@ -468,6 +469,25 @@ class MainWindowLayersMixin:
                 sec = self.palette.secondary_fabric() or self.palette.selected_fabric()
                 if sec is not None:
                     spec.pieced_slot_fabrics[2] = self._ensure_document_fabric_key(sec)
+            if (
+                pieced_border_style_slot_count(spec.pieced_style) >= 3
+                and 3 not in spec.pieced_slot_fabrics
+            ):
+                taken_keys = {
+                    spec.pieced_slot_fabrics.get(1),
+                    spec.pieced_slot_fabrics.get(2),
+                }
+                pool = self.palette.all_fabrics()
+                third_key: str | None = None
+                for fab in pool:
+                    cand_key = self._ensure_document_fabric_key(fab)
+                    if cand_key not in taken_keys:
+                        third_key = cand_key
+                        break
+                if third_key is None and pool:
+                    third_key = self._ensure_document_fabric_key(pool[0])
+                if third_key is not None:
+                    spec.pieced_slot_fabrics[3] = third_key
 
         layer.border_spec = spec
         if spec.fit_to_canvas:
@@ -502,11 +522,13 @@ class MainWindowLayersMixin:
             layer.border_spec.pieced_block_key = None
         else:
             blk_key = self._ensure_document_block_key(block)
+            layer.border_spec.pieced_style = "block"
             layer.border_spec.pieced_block_key = blk_key
             layer.border_spec.pieced_slot_fabrics = self._default_slot_fabrics(
                 block, layer.border_spec.pieced_slot_fabrics
             )
         self._mark_modified_and_redraw()
+        self._refresh_properties_panel()
 
     def set_border_center_block(self, layer_id: str, block: Block | None) -> None:
         """Set or clear the optional center unit block used when an odd edge mirrors at center."""
@@ -592,6 +614,22 @@ class MainWindowLayersMixin:
             return False
         layer.border_spec.pieced_unit_overrides.clear()
         self._mark_modified_and_redraw("Reset Pieced Border Unit Rotations")
+        self._refresh_properties_panel()
+        return True
+
+    def reset_pieced_border_patch_colors(self, layer_id: str) -> bool:
+        """Clear all per-patch color overrides on a pieced BorderLayer."""
+        try:
+            layer = self._document.get_layer(layer_id)
+        except KeyError:
+            return False
+        if not isinstance(layer, BorderLayer) or not layer.border_spec.pieced_patch_overrides:
+            return False
+        if layer.locked:
+            self.statusBar().showMessage("Target layer is locked.", 2000)
+            return False
+        layer.border_spec.pieced_patch_overrides.clear()
+        self._mark_modified_and_redraw("Reset Pieced Border Patch Colors")
         self._refresh_properties_panel()
         return True
 

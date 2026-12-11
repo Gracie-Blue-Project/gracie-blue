@@ -27,6 +27,7 @@ from gracie_blue.models import (
     GridLayer,
     Point,
     RectBounds,
+    border_patch_override_key,
 )
 from gracie_blue.operations import (
     resolve_floating_patch_fabric,
@@ -574,9 +575,34 @@ class CanvasInputMixin:
             layer = doc.get_layer(target.layer_id)
             if isinstance(layer, BorderLayer):
                 spec = layer.border_spec
-                if target.color_slot is not None and spec.fill_mode == "pieced":
+                if target.patch_index is not None:
+                    ov_key = border_patch_override_key(
+                        target.region_kind,
+                        target.region_name,
+                        target.unit_index,
+                        target.patch_index,
+                    )
+                    if ov_key in spec.pieced_patch_overrides:
+                        blk_key = (
+                            spec.cornerstone_block_key
+                            if target.region_kind == "cornerstone"
+                            and spec.pieced_corner_mode != "continuous"
+                            else spec.pieced_block_key
+                        )
+                        return (spec.pieced_patch_overrides[ov_key], blk_key or "")
+                if target.color_slot is not None and (
+                    spec.fill_mode == "pieced" or target.region_kind == "cornerstone"
+                ):
                     fab = spec.pieced_slot_fabrics.get(target.color_slot, "")
-                    return (fab, spec.pieced_block_key or "")
+                    if not fab and target.region_kind == "cornerstone":
+                        fab = spec.cornerstone_fabrics.get(target.region_name, "")
+                    blk_key = (
+                        spec.cornerstone_block_key
+                        if target.region_kind == "cornerstone"
+                        and spec.pieced_corner_mode != "continuous"
+                        else spec.pieced_block_key
+                    )
+                    return (fab, blk_key or "")
                 if target.region_kind == "edge":
                     return (spec.edge_fabrics.get(target.region_name, ""), "")
                 return (spec.cornerstone_fabrics.get(target.region_name, ""), "")
@@ -719,15 +745,27 @@ class CanvasInputMixin:
                 modifiers,
             )
         elif isinstance(target_item, BorderGraphicsItem):
-            self.border_clicked.emit(
-                target_item.layer_id,
-                target_item.region_kind,
-                target_item.region_name,
-                target_item.color_slot,
-                target_item.unit_index,
-                button,
-                modifiers,
-            )
+            if target_item.patch_index is not None:
+                self.border_patch_clicked.emit(
+                    target_item.layer_id,
+                    target_item.region_kind,
+                    target_item.region_name,
+                    target_item.color_slot,
+                    target_item.unit_index,
+                    target_item.patch_index,
+                    button,
+                    modifiers,
+                )
+            else:
+                self.border_clicked.emit(
+                    target_item.layer_id,
+                    target_item.region_kind,
+                    target_item.region_name,
+                    target_item.color_slot,
+                    target_item.unit_index,
+                    button,
+                    modifiers,
+                )
         elif isinstance(target_item, FreeformPolygonGraphicsItem):
             self.freeform_item_clicked.emit(
                 target_item.layer_id,

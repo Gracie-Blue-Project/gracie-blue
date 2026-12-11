@@ -26,6 +26,7 @@ Referenced by [ROADMAP.md](ROADMAP.md).
 - [x] **FPP Library management:** Add basic library management for FPP patterns, such as **Duplicate**, **Save As New**, and similar actions.
 - [x] **Dedicated Designers / Studios toolbar & buttons:** Add dedicated buttons and/or a toolbar to open the Block Designer, FPP Designer, and the other pop-up designers and studios (for example Photo-to-Quilt Studio, Smart Stash Matcher & Planner, Hero Palette, and the future Appliqué Motif Designer). Right now these can only be opened from the **Library** and **Pattern** menus or with shortcuts.
 
+
 ---
 
 ## Feature Wishlist & Exploratory R&D

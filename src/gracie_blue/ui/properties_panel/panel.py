@@ -78,6 +78,7 @@ class PropertiesPanelWidget(
     fit_grid_units_requested = Signal(str)  # layer_id
     fit_border_units_requested = Signal(str)  # layer_id
     reset_border_unit_rotations_requested = Signal(str)  # layer_id
+    reset_border_patch_colors_requested = Signal(str)  # layer_id
     wrap_border_requested = Signal(str)  # layer_id
     freeform_item_selected = Signal(str, str, str)  # layer_id, item_kind, item_id
     freeform_item_renamed = Signal(str, str, str, str)  # layer_id, item_kind, item_id, new_name
@@ -397,7 +398,10 @@ class PropertiesPanelWidget(
                 self.border_edge_depth_spin.set_inches(bspec.edge_depth_in)
                 f_idx = self.border_fill_combo.findData(bspec.fill_mode)
                 self.border_fill_combo.setCurrentIndex(f_idx if f_idx >= 0 else 0)
+                ps_idx = self.border_pieced_style_combo.findData(bspec.pieced_style)
+                self.border_pieced_style_combo.setCurrentIndex(ps_idx if ps_idx >= 0 else 0)
                 self.border_pieced_unit_spin.set_inches(bspec.pieced_unit_length_in)
+                self.border_pieced_offset_spin.set_inches(bspec.pieced_start_offset_in)
                 self.border_pieced_lock_check.setChecked(bspec.pieced_lock_unit_size)
 
                 br_idx = self.border_pieced_base_rot_combo.findData(bspec.pieced_base_rotation_deg)

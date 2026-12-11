@@ -621,6 +621,7 @@ class CanvasRenderMixin:
                     region_name=piece.region_name,
                     color_slot=piece.color_slot,
                     unit_index=piece.unit_index,
+                    patch_index=piece.patch_index,
                 )
                 item.setBrush(brush)
                 item.setPen(seam_pen)

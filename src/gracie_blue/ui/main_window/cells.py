@@ -21,6 +21,7 @@ from gracie_blue.models import (
 from gracie_blue.operations import (
     BorderCornerstoneTarget,
     BorderEdgeTarget,
+    BorderPiecedPatchTarget,
     GridPatchTarget,
     GridSashingTarget,
     RecolorScope,
@@ -557,6 +558,28 @@ class MainWindowCellsMixin:
         elif result.skipped_locked_layer_ids:
             self.statusBar().showMessage("Target layer is locked.", 2000)
 
+    def _on_border_patch_clicked(
+        self,
+        layer_id: str,
+        region_kind: str,
+        region_name: str,
+        color_slot: object,
+        unit_index: object,
+        patch_index: object,
+        button: Qt.MouseButton,
+        modifiers: Qt.KeyboardModifiers,
+    ) -> None:
+        self._on_border_clicked(
+            layer_id,
+            region_kind,
+            region_name,
+            color_slot,
+            unit_index,
+            button,
+            modifiers,
+            patch_index=patch_index,
+        )
+
     def _on_border_clicked(
         self,
         layer_id: str,
@@ -566,6 +589,8 @@ class MainWindowCellsMixin:
         unit_index: object,
         button: Qt.MouseButton,
         modifiers: Qt.KeyboardModifiers,
+        *,
+        patch_index: object = None,
     ) -> None:
         if self.canvas.active_tool == CanvasTool.ROTATE:
             if (
@@ -595,7 +620,27 @@ class MainWindowCellsMixin:
             self.statusBar().showMessage("Target layer is locked.", 2000)
             return
 
-        # Pieced border slot recoloring
+        # Individual pieced border or pieced corner patch recoloring across all 4 scopes
+        if isinstance(patch_index, int) and region_kind in ("edge", "cornerstone"):
+            patch_target = BorderPiecedPatchTarget(
+                layer_id=layer_id,
+                region_kind=region_kind,  # type: ignore[arg-type]
+                region_name=region_name,
+                patch_index=patch_index,
+                unit_index=unit_index if isinstance(unit_index, int) else None,
+                color_slot=color_slot if isinstance(color_slot, int) else None,
+            )
+            result = recolor(
+                self._document, patch_target, fabric_key, self._recolor_scope
+            )
+            if result.changed_count > 0:
+                self._mark_modified_and_redraw("Recolor Border Patch")
+                self._refresh_properties_panel()
+            elif result.skipped_locked_layer_ids:
+                self.statusBar().showMessage("Target layer is locked.", 2000)
+            return
+
+        # Legacy slot-level recoloring fallback (when patch_index is omitted)
         if layer.border_spec.fill_mode == "pieced" and isinstance(color_slot, int):
             old_fab = layer.border_spec.pieced_slot_fabrics.get(
                 color_slot,

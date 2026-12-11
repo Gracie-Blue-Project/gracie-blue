@@ -26,6 +26,18 @@ BorderStripOrientation = Literal["top_bottom_full", "sides_full", "pinwheel_cw",
 PiecedEdgeSymmetry = Literal["none", "mirror_inward", "mirror_outward"]
 PiecedQuiltSymmetry = Literal["rotational", "mirror"]
 PiecedCornerMode = Literal["cornerstone", "continuous", "dedicated_corner"]
+PiecedBorderStyle = Literal[
+    "block",
+    "piano_keys",
+    "checkerboard",
+    "sawtooth",
+    "flying_geese",
+    "chevron",
+    "diamond_chain",
+    "hourglass",
+    "rail_fence",
+    "braid",
+]
 
 BORDER_EDGES: tuple[BorderEdge, ...] = ("top", "right", "bottom", "left")
 BORDER_CORNERS: tuple[BorderCorner, ...] = (
@@ -87,6 +99,42 @@ PIECED_CORNER_MODE_LABELS: dict[PiecedCornerMode, str] = {
     "continuous": "Continuous (Auto-Turn)",
     "dedicated_corner": "Dedicated Corner Unit",
 }
+PIECED_BORDER_STYLES: tuple[PiecedBorderStyle, ...] = (
+    "block",
+    "piano_keys",
+    "checkerboard",
+    "sawtooth",
+    "flying_geese",
+    "chevron",
+    "diamond_chain",
+    "hourglass",
+    "rail_fence",
+    "braid",
+)
+PIECED_BORDER_STYLE_LABELS: dict[PiecedBorderStyle, str] = {
+    "block": "Custom Block / FPP",
+    "piano_keys": "Piano Keys (Strips)",
+    "checkerboard": "2-Row Checkerboard",
+    "sawtooth": "Sawtooth (HST)",
+    "flying_geese": "Flying Geese",
+    "chevron": "Chevron / Zigzag",
+    "diamond_chain": "Diamond Chain",
+    "hourglass": "Hourglass (QST)",
+    "rail_fence": "Rail Fence (3-Strip)",
+    "braid": "French Braid",
+}
+
+
+def border_patch_override_key(
+    region_kind: str,
+    region_name: str,
+    unit_index: int | None,
+    patch_index: int,
+) -> str:
+    """Stable lookup key for an individual pieced border or corner patch fabric override."""
+    if region_kind == "cornerstone":
+        return f"corner:{region_name}:{int(patch_index)}"
+    return f"edge:{region_name}:{int(unit_index or 0)}:{int(patch_index)}"
 
 
 @dataclass
@@ -282,6 +330,9 @@ class BorderSpec:
     pieced_quilt_symmetry: PiecedQuiltSymmetry = "rotational"
     pieced_corner_mode: PiecedCornerMode = "cornerstone"
     pieced_unit_overrides: dict[str, dict[int, int]] = field(default_factory=dict)
+    pieced_style: PiecedBorderStyle = "block"
+    pieced_start_offset_in: float = 0.0
+    pieced_patch_overrides: dict[str, str] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
         if self.corner_style not in CORNER_STYLES:
@@ -298,6 +349,11 @@ class BorderSpec:
             raise ValueError(f"Unsupported pieced_quilt_symmetry: {self.pieced_quilt_symmetry!r}.")
         if self.pieced_corner_mode not in PIECED_CORNER_MODES:
             raise ValueError(f"Unsupported pieced_corner_mode: {self.pieced_corner_mode!r}.")
+        if self.pieced_style not in PIECED_BORDER_STYLES:
+            raise ValueError(f"Unsupported pieced_style: {self.pieced_style!r}.")
+        self.pieced_start_offset_in = float(self.pieced_start_offset_in)
+        if self.pieced_start_offset_in < 0:
+            raise ValueError("pieced_start_offset_in must be non-negative.")
         if self.edge_repeat_in <= 0:
             raise ValueError("edge_repeat_in must be positive.")
         if self.edge_depth_in <= 0:
@@ -334,6 +390,9 @@ class BorderSpec:
             if cleaned_map:
                 normalized_overrides[edge] = cleaned_map
         self.pieced_unit_overrides = normalized_overrides
+        self.pieced_patch_overrides = {
+            str(k): str(v) for k, v in self.pieced_patch_overrides.items() if k and v
+        }
 
     def outer_bounds_in(self) -> RectBounds:
         return RectBounds(
