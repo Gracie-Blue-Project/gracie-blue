@@ -19,7 +19,7 @@
 - `src/gracie_blue/ui/canvas.py`, `ui/main_window.py`, `ui/properties_panel.py`, `ui/dialogs.py`, `ui/layers_panel.py`: the UI. Border controls are in `properties_panel.py` (around lines 500–620 and 840–1030) and `main_window.set_border_pieced_block()`.
 - `src/gracie_blue/ui/fpp_designer.py`: the FPP Designer workshop. Section labels are hard-coded to `A`–`F` in several places: the section color map (around line 89), the section buttons (around line 1265), and the loops around lines 1449 and 1770. The snap toggle is around line 1247, and `snap_point(grid_divisions=...)` is used around line 808.
 - `src/gracie_blue/ui/palette.py`: the Library palette. The FPP tab has a delete button and a context menu (around lines 571 and 623) but no duplicate or save-as action.
-- `src/gracie_blue/project_io.py` (`.gracie` JSON save/load) and `export.py` (PNG/SVG/PDF and templates).
+- `src/gracie_blue/storage/project_io.py` (`.gracie` JSON save/load) and `storage/export.py` (PNG/SVG/PDF and templates).
 - `docs/DESIGN.md`: the roadmap. Phase 5 now covers Milestones 23–27.
 - `docs/WISHLIST.md`: the living wishlist and record of ideas moved onto the roadmap. Open items are at the top. Completed, answered and promoted items, plus the roadmap history, are in a **Completed & Promoted Archive** at the bottom.
 - `tests/`: the pytest suite, including `tests/test_wishlist_polish.py`.

@@ -17,3 +17,8 @@ Thumbs.db
 *.dmg
 *.zip
 *.tar.gz
+*.log
+.coverage
+htmlcov/
+.mypy_cache/
+*.autosave

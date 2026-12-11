@@ -1,0 +1,9 @@
+# Search-tool ignore (ripgrep and most agent search tools honor this).
+# Tracked files that are noise for code search.
+uv.lock
+packaging/icons/
+assets/
+examples/*.gracie
+docs/history/
+docs/USER_GUIDE.md
+*.svg
