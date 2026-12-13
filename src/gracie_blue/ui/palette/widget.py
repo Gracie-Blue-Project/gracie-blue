@@ -480,8 +480,12 @@ class AssetPaletteWidget(PaletteFilterMixin, PaletteActionsMixin, QWidget):
         self._rebuild_sketch_color_list()
 
         self.block_list.currentItemChanged.connect(self._on_block_changed)
+        self.block_list.itemClicked.connect(self._on_block_clicked)
         self.fpp_list.currentItemChanged.connect(self._on_fpp_changed)
+        self.fpp_list.itemClicked.connect(self._on_fpp_clicked)
         self.fabric_list.selectionModel().currentChanged.connect(self._on_fabric_row_changed)
+        self.fabric_list.clicked.connect(self._on_fabric_index_clicked)
+        self.sketch_color_list.itemClicked.connect(self._on_sketch_color_clicked)
 
     def set_library_context(
         self,

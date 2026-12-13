@@ -401,6 +401,14 @@ class MainWindowActionsMixin:
         )
         self.action_add_layer.triggered.connect(lambda: self.add_grid_layer())
 
+        self.action_duplicate_layer = QAction("&Duplicate Layer", self)
+        self.action_duplicate_layer.setShortcut(QKeySequence("Ctrl+J"))
+        self._set_action_help(
+            self.action_duplicate_layer,
+            "Duplicate Layer (Ctrl+J) — create an independent copy of the active layer above it",
+        )
+        self.action_duplicate_layer.triggered.connect(self._on_duplicate_active_layer)
+
         self.action_add_custom_grid = QAction("Add &Custom Grid Layer...", self)
         self._set_action_help(
             self.action_add_custom_grid,

@@ -185,6 +185,16 @@ def _serialize_cell(cell: CellPlacement) -> dict[str, Any]:
         data["fussy_cuts"] = {
             str(k): _serialize_fussy_cut(fc) for k, fc in cell.fussy_cuts.items()
         }
+    if cell.custom_width_in is not None:
+        data["custom_width_in"] = cell.custom_width_in
+    if cell.custom_height_in is not None:
+        data["custom_height_in"] = cell.custom_height_in
+    if abs(cell.offset_x_in) > 1e-6:
+        data["offset_x_in"] = cell.offset_x_in
+    if abs(cell.offset_y_in) > 1e-6:
+        data["offset_y_in"] = cell.offset_y_in
+    if cell.free_rotation_deg is not None and abs(cell.free_rotation_deg % 360.0) > 1e-6:
+        data["free_rotation_deg"] = cell.free_rotation_deg
     return data
 
 
@@ -195,6 +205,9 @@ def _deserialize_cell(data: dict[str, Any]) -> CellPlacement:
         for k, v in raw_fc.items()
         if (fc := _deserialize_fussy_cut(v)) is not None
     }
+    raw_cw = data.get("custom_width_in")
+    raw_ch = data.get("custom_height_in")
+    raw_free_rot = data.get("free_rotation_deg")
     return CellPlacement(
         block_key=str(data["block_key"]),
         rotation_deg=int(data.get("rotation_deg", 0)),
@@ -203,6 +216,11 @@ def _deserialize_cell(data: dict[str, Any]) -> CellPlacement:
         slot_fabrics={int(k): str(v) for k, v in data.get("slot_fabrics", {}).items()},
         patch_overrides={int(k): str(v) for k, v in data.get("patch_overrides", {}).items()},
         fussy_cuts=fussy_cuts,
+        custom_width_in=float(raw_cw) if raw_cw is not None else None,
+        custom_height_in=float(raw_ch) if raw_ch is not None else None,
+        offset_x_in=float(data.get("offset_x_in", 0.0)),
+        offset_y_in=float(data.get("offset_y_in", 0.0)),
+        free_rotation_deg=float(raw_free_rot) if raw_free_rot is not None else None,
     )
 
 

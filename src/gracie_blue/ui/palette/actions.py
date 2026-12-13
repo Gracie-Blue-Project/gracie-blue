@@ -18,6 +18,7 @@ from PySide6.QtWidgets import (
 
 from gracie_blue.models import (
     Block,
+    Fabric,
     FPPPattern,
 )
 
@@ -233,6 +234,13 @@ class PaletteActionsMixin:
         if isinstance(pat, FPPPattern):
             self.fpp_pattern_selected.emit(pat)
 
+    def _on_fpp_clicked(self, item: QListWidgetItem | None) -> None:
+        if item is None:
+            return
+        pat = item.data(Qt.ItemDataRole.UserRole)
+        if isinstance(pat, FPPPattern):
+            self.fpp_pattern_selected.emit(pat)
+
     def _on_block_changed(
         self,
         current: QListWidgetItem | None,
@@ -242,6 +250,13 @@ class PaletteActionsMixin:
         if current is None:
             return
         block = current.data(Qt.ItemDataRole.UserRole)
+        if isinstance(block, Block):
+            self.block_selected.emit(block)
+
+    def _on_block_clicked(self, item: QListWidgetItem | None) -> None:
+        if item is None:
+            return
+        block = item.data(Qt.ItemDataRole.UserRole)
         if isinstance(block, Block):
             self.block_selected.emit(block)
 
@@ -256,6 +271,20 @@ class PaletteActionsMixin:
         fabric = self.fabric_model.fabric_at(current.row())
         if fabric is not None:
             self.fabric_selected.emit(fabric)
+
+    def _on_fabric_index_clicked(self, index: QModelIndex) -> None:
+        if not index.isValid():
+            return
+        fabric = self.fabric_model.fabric_at(index.row())
+        if fabric is not None:
+            self.fabric_selected.emit(fabric)
+
+    def _on_sketch_color_clicked(self, item: QListWidgetItem | None) -> None:
+        if item is None or self.lower_tabs.currentIndex() != 1:
+            return
+        fab = item.data(Qt.ItemDataRole.UserRole)
+        if isinstance(fab, Fabric):
+            self.fabric_selected.emit(fab)
 
     def _on_fabric_context_menu(self, pos: QPoint) -> None:
         idx = self.fabric_list.indexAt(pos)

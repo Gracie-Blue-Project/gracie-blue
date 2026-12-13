@@ -146,6 +146,12 @@ class MainWindowCellsMixin:
                 ring_candidates = [prim]
             wr_arc_keys = [self._ensure_document_fabric_key(f) for f in ring_candidates]
 
+        target_fpp_size: tuple[float, float] | None = None
+        if not fabric_only and block.is_fpp:
+            target_fpp_size = self.tool_options.fpp_placement_override_size_in()
+            if target_fpp_size is None and not self.tool_options.fpp_fit_cell_mode():
+                target_fpp_size = block.effective_suggested_size_in()
+
         filled = 0
         for cell_key in geom.all_cell_keys():
             if cell_key not in layer.cells:
@@ -186,6 +192,8 @@ class MainWindowCellsMixin:
                     flip_v=fv,
                     slot_fabrics=slots,
                     patch_overrides=p_overrides if not fabric_only else {},
+                    custom_width_in=target_fpp_size[0] if target_fpp_size is not None else None,
+                    custom_height_in=target_fpp_size[1] if target_fpp_size is not None else None,
                 )
                 filled += 1
         if filled > 0:
@@ -341,6 +349,11 @@ class MainWindowCellsMixin:
             new_fv = existing.flip_v
             slot_fabrics = dict(existing.slot_fabrics)
             overrides = dict(existing.patch_overrides)
+            custom_w = existing.custom_width_in
+            custom_h = existing.custom_height_in
+            off_x = existing.offset_x_in
+            off_y = existing.offset_y_in
+            free_rot = existing.free_rotation_deg
             action_label = "Rotate Block"
         else:
             existing_slots = existing.slot_fabrics if existing is not None else None
@@ -349,6 +362,17 @@ class MainWindowCellsMixin:
             new_fh = self.tool_options.placement_flip_h()
             new_fv = self.tool_options.placement_flip_v()
             overrides = self._default_fpp_patch_overrides(block)
+            custom_w = None
+            custom_h = None
+            off_x = 0.0
+            off_y = 0.0
+            free_rot = None
+            if block.is_fpp:
+                target_fpp = self.tool_options.fpp_placement_override_size_in()
+                if target_fpp is None and not self.tool_options.fpp_fit_cell_mode():
+                    target_fpp = block.effective_suggested_size_in()
+                if target_fpp is not None:
+                    custom_w, custom_h = target_fpp
             action_label = f"Place {block.name}"
 
         if (
@@ -371,6 +395,11 @@ class MainWindowCellsMixin:
                     flip_v=fv,
                     slot_fabrics=dict(slot_fabrics),
                     patch_overrides=dict(overrides),
+                    custom_width_in=custom_w,
+                    custom_height_in=custom_h,
+                    offset_x_in=off_x,
+                    offset_y_in=off_y,
+                    free_rotation_deg=free_rot,
                 )
         else:
             layer.cells[cell_key] = CellPlacement(
@@ -380,14 +409,21 @@ class MainWindowCellsMixin:
                 flip_v=new_fv,
                 slot_fabrics=slot_fabrics,
                 patch_overrides=overrides,
+                custom_width_in=custom_w,
+                custom_height_in=custom_h,
+                offset_x_in=off_x,
+                offset_y_in=off_y,
+                free_rotation_deg=free_rot,
             )
         self._mark_modified_and_redraw(action_label)
+        eff_warn_w = custom_w if custom_w is not None else layer.grid_spec.cell_width_in
+        eff_warn_h = custom_h if custom_h is not None else layer.grid_spec.cell_height_in
         self._warn_if_below_block_min_size(
             block,
-            layer.grid_spec.cell_width_in,
-            layer.grid_spec.cell_height_in,
+            eff_warn_w,
+            eff_warn_h,
             rotation_deg=new_rot,
-            check_aspect=(layer.grid_spec.grid_type == "square"),
+            check_aspect=(layer.grid_spec.grid_type == "square" and custom_w is None),
         )
 
     def _warn_if_below_block_min_size(
@@ -698,6 +734,14 @@ class MainWindowCellsMixin:
             return None
 
         default_w, default_h = self.tool_options.modular_block_size_in()
+        if width_in is None and height_in is None and block.is_fpp:
+            eff_sugg = block.effective_suggested_size_in()
+            if self.tool_options.fpp_use_suggested_size() and eff_sugg is not None:
+                default_w, default_h = eff_sugg
+            elif eff_sugg is not None:
+                fpp_ovr = self.tool_options.fpp_placement_override_size_in()
+                if fpp_ovr is not None:
+                    default_w, default_h = fpp_ovr
         bw = max(1.0, float(width_in if width_in is not None else default_w))
         bh = max(1.0, float(height_in if height_in is not None else default_h))
         rot = float(
@@ -778,31 +822,45 @@ class MainWindowCellsMixin:
                 rotation_deg=self.tool_options.freeform_rotation_deg(),
             )
         elif mode == FreeformDrawMode.FLOATING_BLOCK:
+            active_blk = self.palette.active_placeable_block()
+            floating_size = (
+                None
+                if (
+                    active_blk is not None
+                    and active_blk.is_fpp
+                    and self.tool_options.fpp_use_suggested_size()
+                )
+                else self.tool_options.freeform_size_in()
+            )
             self.place_floating_block(
                 x_in,
                 y_in,
-                size_in=self.tool_options.freeform_size_in(),
+                size_in=floating_size,
                 rotation_deg=self.tool_options.freeform_rotation_deg(),
             )
 
     def _on_eyedropper_sampled(self, fabric_key: str, block_key: str) -> None:
         sampled_parts: list[str] = []
-        if fabric_key and fabric_key in self._document.fabrics:
-            fab = self._document.fabrics[fabric_key]
-            if self.palette.select_fabric(fab):
-                sampled_parts.append(f"Fabric: {fab.name}")
-        if (
-            block_key
-            and block_key in self._document.blocks
-            and self.tool_options.eyedropper_samples_block()
-        ):
-            blk = self._document.blocks[block_key]
-            if blk.is_fpp:
-                self.palette.upper_tabs.setCurrentIndex(1)
-                if self.palette.select_fpp_pattern_by_name(blk.name):
-                    sampled_parts.append(f"FPP: {blk.name}")
-            elif self.palette.select_block_by_name(blk.name):
-                sampled_parts.append(f"Block: {blk.name}")
+        self._sampling_eyedropper = True
+        try:
+            if fabric_key and fabric_key in self._document.fabrics:
+                fab = self._document.fabrics[fabric_key]
+                if self.palette.select_fabric(fab):
+                    sampled_parts.append(f"Fabric: {fab.name}")
+            if (
+                block_key
+                and block_key in self._document.blocks
+                and self.tool_options.eyedropper_samples_block()
+            ):
+                blk = self._document.blocks[block_key]
+                if blk.is_fpp:
+                    self.palette.upper_tabs.setCurrentIndex(1)
+                    if self.palette.select_fpp_pattern_by_name(blk.name):
+                        sampled_parts.append(f"FPP: {blk.name}")
+                elif self.palette.select_block_by_name(blk.name):
+                    sampled_parts.append(f"Block: {blk.name}")
+        finally:
+            self._sampling_eyedropper = False
         if sampled_parts:
             self.statusBar().showMessage("Sampled " + " | ".join(sampled_parts), 2500)
 
@@ -829,3 +887,32 @@ class MainWindowCellsMixin:
         self.statusBar().showMessage(
             f"Sampled {blk.name} coloring: {summary}", 3000
         )
+
+    def _on_canvas_cell_transform_changed(
+        self,
+        layer_id: str,
+        cell_key: str,
+        custom_w_in: float,
+        custom_h_in: float,
+        offset_x_in: float,
+        offset_y_in: float,
+        total_rot_deg: float,
+    ) -> None:
+        try:
+            layer = self._document.get_layer(layer_id)
+        except KeyError:
+            return
+        if not isinstance(layer, GridLayer) or layer.locked or cell_key not in layer.cells:
+            return
+        cell = layer.cells[cell_key]
+        cell.custom_width_in = max(1.0, float(custom_w_in))
+        cell.custom_height_in = max(1.0, float(custom_h_in))
+        cell.offset_x_in = float(offset_x_in)
+        cell.offset_y_in = float(offset_y_in)
+        cell.rotation_deg = 0
+        cell.free_rotation_deg = float(total_rot_deg) % 360.0
+        self._mark_modified_and_redraw("Transform Block", record_history=False)
+        self._refresh_block_fpp_properties()
+
+    def _on_canvas_cell_transform_finished(self) -> None:
+        self._mark_modified("Transform Block")

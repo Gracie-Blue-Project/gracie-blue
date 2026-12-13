@@ -3,6 +3,7 @@
 
 ## Completed — Rough Edges & Bugs
 - [x] **Multi-select group move & snapping:** Fixed the snap-guide crash during Modular multi-select dragging, added a unified draggable marquee bounding box (dragging anywhere inside the selection box moves all selected blocks/objects together with all relative connections preserved), and added clean outer-bounds snapping for both Modular and Freeform groups.
+- [x] **FPP suggested dimensions on grid placement:** FPP patterns placed in regular grids now default to their suggested dimensions (`CellPlacement.custom_width_in` / `custom_height_in`) with per-cell W × H override and `Fit Cell` controls.
 
 ## Answered Questions
 - [x] **Is there an easy way to make the grids square within the border size, so there is a minimum of cropped blocks / patches in the grid?**
@@ -18,6 +19,12 @@
 - [x] **Place FPP patterns like Blocks (instead of requiring a dedicated FPP layer):** Make `FPPPattern` placeable anywhere a regular Block can go — Grid cells, Modular layouts, Freeform/Floating blocks, and Pieced Borders — so FPP patterns share the same grid alignment, snapping, rotation, flipping, copy/paste, and multi-select tools while keeping FPP numbering, editing, and 1:1 mirrored PDF export. Keep `FPPLayer` supported under the hood for backwards compatibility and whole-quilt pictorial/Photo-to-FPP layouts.
 - [x] **FPP Library management:** Add basic library management for FPP patterns, such as **Duplicate**, **Save As New**, and similar actions.
 - [x] **Dedicated Designers / Studios toolbar & buttons:** Add dedicated buttons and/or a toolbar to open the Block Designer, FPP Designer, and the other pop-up designers and studios (for example Photo-to-Quilt Studio, Smart Stash Matcher & Planner, Hero Palette, and the future Appliqué Motif Designer). Right now these can only be opened from the **Library** and **Pattern** menus or with shortcuts.
+- [x] **Duplicate layer:** Added `Ctrl+J` / Layers panel button & context menu to deep-copy any layer with Undo/Redo support.
+- [x] **Palette auto-tool switching:** Selecting a fabric/color switches cleanly to **Recolor (`G`)**, and selecting a Block or FPP Pattern switches to **Place Block (`B`)** (guarded on startup, refreshes, Eyedropper, and Freeform).
+- [x] **Block & FPP Pattern inspector properties:** Added dedicated **Block Properties** & **FPP Pattern Properties** sections in the Properties panel.
+- [x] **Canvas-docked toolbars:** Toolbars snap cleanly inside the left/right edges or top/bottom of the canvas workspace via `View → Panels → Toolbar Docking` (with saved layout).
+- [x] **Select-tool 8-handle free transform & smart scaling:** Corner aspect-lock (Shift unlock, Alt center-scale), edge stretching, magnetic snaps, and live HUD readouts on Modular/Freeform/Grid blocks and FPP blocks.
+- [x] **FPP Designer Workshop Phases 1–3:** Inter-section Y-seam validator & binary assembly solver, Layers-style Sections panel, drafting precision tools (15° angle snap, HUD, Auto-Extend, Mirror symmetry, Eyedropper, single-click seam dissolve), shared-vertex nudge editing, Wireframe/¼" SA/Mirror/Photo-Hide modes, sewability warnings, and dynamic color slots.
 
 ## Promoted Feature Ideas
 - [x] **Rotate blocks in pieced borders** → promoted to **Milestone 26**.
@@ -65,11 +72,12 @@
   - Tight 2D polygon nesting per fabric onto custom bed/WOF sheets with seam allowances, kerf spacing, grain-direction constraints, dog-ear trimming, and color-coded hairline Cut / Score SVG & DXF export.
 - **Milestone 25 (Dedicated Appliqué Motif Designer Workshop & Reusable Motifs Library) *(Planned)*:**
   - Reusable multi-piece `AppliqueMotif` assets in SQLite + **Motifs** palette tab, plus a focused workshop dialog with Bezier curve handles, `4×`/`8×` radial wreath symmetry, grouping, Boolean Weld/Punch, and underlap bulk-trimming.
-- **Milestone 26 (Pieced Border Rotation, Symmetry & Whole-Unit Fitting) *(Planned)*:**
+- **Milestone 26 (Pieced Border Rotation, Symmetry & Whole-Unit Fitting) *(Done)*:**
   - Lock Unit Size + mismatch warning + one-click **Fit Whole Units** spacer-border math (fixes units stretching differently on top vs. sides).
   - Base Rotation, Alternate Rotation (zigzag / sawtooth from one HST), and per-unit click-to-rotate overrides.
   - Edge symmetry (mirror at center inward/outward + optional center unit) and around-quilt Rotational vs. Mirror symmetry.
   - Corner-turn behavior: Cornerstone, Continuous, or Dedicated Corner Unit.
-  - Butt-corner Strip Orientation: Top & Bottom Full Width (current), Sides Full Length, or Pinwheel / Partial Seam, with updated strip cut lengths.
+  - Butt-corner Strip Orientation: Top & Bottom Full Width, Sides Full Length, or Pinwheel / Partial Seam, with updated strip cut lengths.
+  - 9 border-specific pieced styles, start offsets & ½-unit offsets, and individual pieced border/corner patch recoloring.
 - **Milestone 27 (Pieced Border Sequences, Scrappy Cycling & Multi-Row Borders) *(Planned)*:**
   - A-B / A-A-B block repeat sequences, scrappy fabric cycling from sets or stash, multi-row borders (diamonds, Wild Goose Chase), and half-unit repeat offset.

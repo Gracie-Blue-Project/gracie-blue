@@ -2,6 +2,15 @@
 
 from __future__ import annotations
 
+from gracie_blue.geometry.fpp.assembly import FPPAssemblyConflict as FPPAssemblyConflict
+from gracie_blue.geometry.fpp.assembly import FPPAssemblyStep as FPPAssemblyStep
+from gracie_blue.geometry.fpp.assembly import FPPAssemblyValidation as FPPAssemblyValidation
+from gracie_blue.geometry.fpp.assembly import (
+    inter_section_seam_segments as inter_section_seam_segments,
+)
+from gracie_blue.geometry.fpp.assembly import (
+    validate_fpp_section_assembly as validate_fpp_section_assembly,
+)
 from gracie_blue.geometry.fpp.designer_state import FPPDesignerPiece as FPPDesignerPiece
 from gracie_blue.geometry.fpp.designer_state import FPPDesignerState as FPPDesignerState
 from gracie_blue.geometry.fpp.designer_state import next_section_label as next_section_label
@@ -10,6 +19,30 @@ from gracie_blue.geometry.fpp.designer_state import (
 )
 from gracie_blue.geometry.fpp.designer_state import (
     section_label_sort_key as section_label_sort_key,
+)
+from gracie_blue.geometry.fpp.drafting import FPPEditableVertex as FPPEditableVertex
+from gracie_blue.geometry.fpp.drafting import FPPPieceWarning as FPPPieceWarning
+from gracie_blue.geometry.fpp.drafting import FPPSnapResult as FPPSnapResult
+from gracie_blue.geometry.fpp.drafting import (
+    analyze_fpp_sewability as analyze_fpp_sewability,
+)
+from gracie_blue.geometry.fpp.drafting import (
+    expand_symmetric_segments as expand_symmetric_segments,
+)
+from gracie_blue.geometry.fpp.drafting import (
+    extend_split_segment_to_bounds as extend_split_segment_to_bounds,
+)
+from gracie_blue.geometry.fpp.drafting import (
+    find_editable_vertices as find_editable_vertices,
+)
+from gracie_blue.geometry.fpp.drafting import (
+    find_shared_seam_at_point as find_shared_seam_at_point,
+)
+from gracie_blue.geometry.fpp.drafting import line_metrics_in as line_metrics_in
+from gracie_blue.geometry.fpp.drafting import snap_fpp_point as snap_fpp_point
+from gracie_blue.geometry.fpp.drafting import snap_line_angle as snap_line_angle
+from gracie_blue.geometry.fpp.drafting import (
+    validate_moved_vertex_pieces as validate_moved_vertex_pieces,
 )
 from gracie_blue.geometry.fpp.polygon_ops import FPPSectionValidation as FPPSectionValidation
 from gracie_blue.geometry.fpp.polygon_ops import FPPTemplateGeometry as FPPTemplateGeometry

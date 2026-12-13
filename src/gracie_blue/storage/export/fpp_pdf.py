@@ -19,7 +19,9 @@ from PySide6.QtGui import (
 from gracie_blue.geometry.fpp import (
     FPPTemplateGeometry,
     build_fpp_template,
+    validate_fpp_section_assembly,
 )
+from gracie_blue.geometry.grid import map_patch_to_cell
 from gracie_blue.models import (
     Block,
     BorderLayer,
@@ -229,11 +231,15 @@ def _resolve_fpp_sections(
             continue
         if isinstance(layer, GridLayer):
             for cell in layer.cells.values():
+                eff_w, eff_h = cell.effective_size_in(
+                    layer.grid_spec.cell_width_in,
+                    layer.grid_spec.cell_height_in,
+                )
                 _record_block(
                     layer,
                     cell.block_key,
-                    layer.grid_spec.cell_width_in,
-                    layer.grid_spec.cell_height_in,
+                    eff_w,
+                    eff_h,
                     cell.slot_fabrics,
                     cell.patch_overrides,
                 )
@@ -383,11 +389,32 @@ def build_fpp_assembly_instructions(
 
     if len(sections) > 1:
         lines.append("")
-        if custom_join_steps:
-            lines.append(
-                f"STEP 2 — JOIN ORGANIC SECTIONS IN ZERO-Y-SEAM ORDER ({sa_str} SA):"
+        solved_steps: list[str] | None = None
+        if not custom_join_steps and 1 < len(sections) <= 12:
+            world_pieces = [
+                (sec.label, map_patch_to_cell(p.points, sec.section_quad_in()))
+                for sec in sections
+                for p in sec.pieces
+            ]
+            asm = validate_fpp_section_assembly(
+                world_pieces,
+                section_order=[sec.label for sec in sections],
             )
-            for idx, step in enumerate(custom_join_steps, start=1):
+            if asm.is_valid and asm.steps:
+                solved_steps = [
+                    f"{step.description} along straight seam ({sa_str} SA)."
+                    for step in asm.steps
+                ]
+
+        active_steps = custom_join_steps or solved_steps
+        if active_steps:
+            header = (
+                f"STEP 2 — JOIN ORGANIC SECTIONS IN ZERO-Y-SEAM ORDER ({sa_str} SA):"
+                if custom_join_steps
+                else f"STEP 2 — JOIN SECTIONS IN ZERO-Y-SEAM ORDER ({sa_str} SA):"
+            )
+            lines.append(header)
+            for idx, step in enumerate(active_steps, start=1):
                 lines.append(f"• {idx}. {step}")
             lines.append("")
             lines.append("STEP 3 — FINISHING:")

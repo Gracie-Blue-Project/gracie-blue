@@ -496,11 +496,17 @@ class PaletteFilterMixin:
         self._rebuild_sketch_color_list()
 
     def select_block_by_name(self, name: str) -> bool:
+        def _select_row(r: int, blk: Block) -> None:
+            already = self.block_list.currentRow() == r
+            self.block_list.setCurrentRow(r)
+            if already:
+                self.block_selected.emit(blk)
+
         for row in range(self.block_list.count()):
             item = self.block_list.item(row)
             block = item.data(Qt.ItemDataRole.UserRole)
             if isinstance(block, Block) and block.name == name:
-                self.block_list.setCurrentRow(row)
+                _select_row(row, block)
                 return True
         if self.block_search_edit.text() or self.block_filter_combo.currentIndex() != 0:
             self.block_search_edit.clear()
@@ -509,16 +515,22 @@ class PaletteFilterMixin:
                 item = self.block_list.item(row)
                 block = item.data(Qt.ItemDataRole.UserRole)
                 if isinstance(block, Block) and block.name == name:
-                    self.block_list.setCurrentRow(row)
+                    _select_row(row, block)
                     return True
         return False
 
     def select_fpp_pattern_by_name(self, name: str) -> bool:
+        def _select_row(r: int, pat: FPPPattern) -> None:
+            already = self.fpp_list.currentRow() == r
+            self.fpp_list.setCurrentRow(r)
+            if already:
+                self.fpp_pattern_selected.emit(pat)
+
         for row in range(self.fpp_list.count()):
             item = self.fpp_list.item(row)
             pat = item.data(Qt.ItemDataRole.UserRole)
             if isinstance(pat, FPPPattern) and pat.name == name:
-                self.fpp_list.setCurrentRow(row)
+                _select_row(row, pat)
                 return True
         if self.fpp_search_edit.text() or self.fpp_filter_combo.currentIndex() != 0:
             self.fpp_search_edit.clear()
@@ -527,23 +539,35 @@ class PaletteFilterMixin:
                 item = self.fpp_list.item(row)
                 pat = item.data(Qt.ItemDataRole.UserRole)
                 if isinstance(pat, FPPPattern) and pat.name == name:
-                    self.fpp_list.setCurrentRow(row)
+                    _select_row(row, pat)
                     return True
         return False
 
     def select_fabric_by_name(self, name: str) -> bool:
+        def _select_fabric_row(r: int) -> None:
+            self.lower_tabs.setCurrentIndex(0)
+            idx = self.fabric_model.index(r, 0)
+            already = self.fabric_list.currentIndex().row() == r
+            self.fabric_list.setCurrentIndex(idx)
+            if already:
+                fab_obj = self.fabric_model.fabric_at(r)
+                if fab_obj is not None:
+                    self.fabric_selected.emit(fab_obj)
+
         row = self.fabric_model.find_row_by_name(name)
         if row >= 0:
-            self.lower_tabs.setCurrentIndex(0)
-            self.fabric_list.setCurrentIndex(self.fabric_model.index(row, 0))
+            _select_fabric_row(row)
             return True
         # Check Sketch Colors tab
         for srow in range(self.sketch_color_list.count()):
             item = self.sketch_color_list.item(srow)
             fab = item.data(Qt.ItemDataRole.UserRole)
             if isinstance(fab, Fabric) and fab.name == name:
+                already_s = self.sketch_color_list.currentRow() == srow
                 self.lower_tabs.setCurrentIndex(1)
                 self.sketch_color_list.setCurrentRow(srow)
+                if already_s:
+                    self.fabric_selected.emit(fab)
                 return True
         # If hidden by active filter, clear filter and try once more
         if (
@@ -555,8 +579,7 @@ class PaletteFilterMixin:
             self.clear_fabric_filters()
             row = self.fabric_model.find_row_by_name(name)
             if row >= 0:
-                self.lower_tabs.setCurrentIndex(0)
-                self.fabric_list.setCurrentIndex(self.fabric_model.index(row, 0))
+                _select_fabric_row(row)
                 return True
         return False
 

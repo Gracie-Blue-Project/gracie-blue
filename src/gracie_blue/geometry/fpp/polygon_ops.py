@@ -339,6 +339,7 @@ def validate_fpp_section_sewing_order(
     pieces: Sequence[tuple[int, list[Point]]],
     *,
     section_label: str = "A",
+    preferred_first_id: int | None = None,
 ) -> FPPSectionValidation:
     """Validate if a section's pieces have a legal straight-line FPP sewing order (no Y-seams).
 
@@ -406,9 +407,15 @@ def validate_fpp_section_sewing_order(
     peeled_reversed: list[int] = []
 
     while len(remaining) > 1:
-        # Prefer peeling higher-numbered pieces first so user ordering is respected when valid
+        # Prefer peeling higher-numbered pieces first so user ordering is respected when valid.
+        # When `preferred_first_id` is set, hold it back until last so it stays Piece #1 if valid.
         peel_candidate: int | None = None
-        for pid in reversed(remaining):
+        candidates_iter = [
+            pid for pid in reversed(remaining) if pid != preferred_first_id
+        ]
+        if preferred_first_id is not None and preferred_first_id in remaining:
+            candidates_iter.append(preferred_first_id)
+        for pid in candidates_iter:
             shared_with_rest: list[tuple[Point, Point]] = []
             for other in remaining:
                 if other == pid:

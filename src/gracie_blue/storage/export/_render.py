@@ -26,6 +26,7 @@ from gracie_blue.geometry.fpp import (
 )
 from gracie_blue.geometry.grid import (
     build_sashing_pieces,
+    cell_placement_polygon,
     create_grid_geometry,
     map_patch_to_cell,
 )
@@ -124,12 +125,17 @@ def _collect_render_groups(
                     if hasattr(geom, "unclipped_cell_polygon")
                     else cell_poly
                 )
+                has_custom_xf = placement.has_custom_transform()
+                target_poly = (
+                    cell_placement_polygon(unclipped, placement) if has_custom_xf else unclipped
+                )
+                patch_rot = 0 if has_custom_xf else placement.rotation_deg
                 block = doc.blocks[placement.block_key]
                 for patch in block.patches:
                     pts = map_patch_to_cell(
                         patch.points,
-                        unclipped,
-                        rotation_deg=placement.rotation_deg,
+                        target_poly,
+                        rotation_deg=patch_rot,
                         flip_h=placement.flip_h,
                         flip_v=placement.flip_v,
                         clip_polygon=clip_poly,

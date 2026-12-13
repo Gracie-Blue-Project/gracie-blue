@@ -1,10 +1,13 @@
 from __future__ import annotations
 
-from PySide6.QtCore import QSize, Qt
+from PySide6.QtCore import QPoint, QSize, Qt
 from PySide6.QtWidgets import (
+    QFrame,
     QLabel,
     QMenu,
     QPushButton,
+    QScrollArea,
+    QSizePolicy,
     QSlider,
     QToolBar,
 )
@@ -88,6 +91,7 @@ class MainWindowMenusMixin:
         layer_menu.addAction(self.action_add_layer)
         layer_menu.addAction(self.action_add_custom_grid)
         layer_menu.addAction(self.action_convert_to_modular)
+        layer_menu.addAction(self.action_duplicate_layer)
         layer_menu.addSeparator()
         layer_menu.addAction(self.action_add_border)
         layer_menu.addAction(self.action_add_freeform)
@@ -188,6 +192,46 @@ class MainWindowMenusMixin:
         panels_menu.addAction(self.tools_toolbar.toggleViewAction())
         panels_menu.addAction(self.studios_toolbar.toggleViewAction())
         panels_menu.addAction(self.options_toolbar.toggleViewAction())
+        snap_tb_menu = panels_menu.addMenu("Toolbar &Docking")
+        all_menus.append(snap_tb_menu)
+        for tb_label, tb_obj, areas in (
+            (
+                "Tools",
+                self.tools_toolbar,
+                (
+                    ("Canvas Inside Left", Qt.ToolBarArea.LeftToolBarArea),
+                    ("Canvas Inside Right", Qt.ToolBarArea.RightToolBarArea),
+                    ("Canvas Top", Qt.ToolBarArea.TopToolBarArea),
+                    ("Canvas Bottom", Qt.ToolBarArea.BottomToolBarArea),
+                ),
+            ),
+            (
+                "Designers && Studios",
+                self.studios_toolbar,
+                (
+                    ("Canvas Top", Qt.ToolBarArea.TopToolBarArea),
+                    ("Canvas Bottom", Qt.ToolBarArea.BottomToolBarArea),
+                    ("Canvas Inside Left", Qt.ToolBarArea.LeftToolBarArea),
+                    ("Canvas Inside Right", Qt.ToolBarArea.RightToolBarArea),
+                ),
+            ),
+            (
+                "Tool Options",
+                self.options_toolbar,
+                (
+                    ("Canvas Top", Qt.ToolBarArea.TopToolBarArea),
+                    ("Canvas Bottom", Qt.ToolBarArea.BottomToolBarArea),
+                ),
+            ),
+        ):
+            tb_sub = snap_tb_menu.addMenu(tb_label)
+            all_menus.append(tb_sub)
+            for edge_label, area in areas:
+                act = tb_sub.addAction(f"Snap to {edge_label}")
+                act.setToolTip(f"Dock the {tb_label.replace('&&', '&')} bar along {edge_label}")
+                act.triggered.connect(
+                    lambda _c=False, tb=tb_obj, ar=area: self.snap_toolbar_to_canvas_edge(tb, ar)
+                )
         panels_menu.addSeparator()
         panels_menu.addAction(self.palette_dock.toggleViewAction())
         panels_menu.addAction(self.layers_dock.toggleViewAction())
@@ -221,16 +265,73 @@ class MainWindowMenusMixin:
         for menu in all_menus:
             menu.setToolTipsVisible(True)
 
+    def snap_toolbar_to_canvas_edge(
+        self,
+        toolbar: QToolBar,
+        area: Qt.ToolBarArea,
+    ) -> bool:
+        """Snap a studio toolbar directly to an inside/top/bottom edge around the canvas."""
+        if not bool(toolbar.allowedAreas() & area):
+            return False
+        ws = self.canvas_workspace
+        if self.toolBarArea(toolbar) != Qt.ToolBarArea.NoToolBarArea:
+            self.removeToolBar(toolbar)
+        ws.removeToolBarBreak(toolbar)
+        ws.addToolBar(area, toolbar)
+        # Keep Studios and Tool Options cleanly stacked on separate rows when sharing Top/Bottom
+        if area in (Qt.ToolBarArea.TopToolBarArea, Qt.ToolBarArea.BottomToolBarArea):
+            studios_area = ws.toolBarArea(self.studios_toolbar)
+            options_area = ws.toolBarArea(self.options_toolbar)
+            if studios_area == area and options_area == area:
+                ws.removeToolBarBreak(self.studios_toolbar)
+                ws.removeToolBarBreak(self.options_toolbar)
+                ws.addToolBar(area, self.studios_toolbar)
+                ws.addToolBarBreak(area)
+                ws.addToolBar(area, self.options_toolbar)
+        toolbar.setVisible(True)
+        return True
+
+    def _on_studios_toolbar_orientation_changed(self, orientation: Qt.Orientation) -> None:
+        if orientation == Qt.Orientation.Vertical:
+            self.studios_toolbar.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonIconOnly)
+        else:
+            self.studios_toolbar.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
+
+    def _on_toolbar_context_menu(self, toolbar: QToolBar, pos: QPoint) -> None:
+        menu = QMenu(self)
+        menu.setToolTipsVisible(True)
+        areas = (
+            ("Snap to Canvas Inside Left", Qt.ToolBarArea.LeftToolBarArea),
+            ("Snap to Canvas Inside Right", Qt.ToolBarArea.RightToolBarArea),
+            ("Snap to Canvas Top", Qt.ToolBarArea.TopToolBarArea),
+            ("Snap to Canvas Bottom", Qt.ToolBarArea.BottomToolBarArea),
+        )
+        for label, area in areas:
+            if bool(toolbar.allowedAreas() & area):
+                act = menu.addAction(label)
+                act.setCheckable(True)
+                act.setChecked(self.canvas_workspace.toolBarArea(toolbar) == area)
+                act.setToolTip(f"{label} around the quilt canvas")
+                act.triggered.connect(
+                    lambda _c=False, tb=toolbar, ar=area: self.snap_toolbar_to_canvas_edge(tb, ar)
+                )
+        menu.exec(toolbar.mapToGlobal(pos))
+
     def _create_toolbar(self) -> None:
-        # 1. Free-floating / dockable main Tools toolbar (Illustrator-style)
-        self.tools_toolbar = QToolBar("Tools", self)
-        self.tools_toolbar.setObjectName("MainToolBar")
+        host = self.canvas_workspace
+        # 1. Movable / floatable Tools toolbar docked along the canvas inside edge
+        self.tools_toolbar = QToolBar("Tools", host)
+        self.tools_toolbar.setObjectName("CanvasToolsToolBar")
         self.tools_toolbar.setMovable(True)
         self.tools_toolbar.setFloatable(True)
         self.tools_toolbar.setAllowedAreas(Qt.ToolBarArea.AllToolBarAreas)
         self.tools_toolbar.setIconSize(QSize(24, 24))
         self.tools_toolbar.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonIconOnly)
-        self.addToolBar(Qt.ToolBarArea.LeftToolBarArea, self.tools_toolbar)
+        self.tools_toolbar.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+        self.tools_toolbar.customContextMenuRequested.connect(
+            lambda pos: self._on_toolbar_context_menu(self.tools_toolbar, pos)
+        )
+        host.addToolBar(Qt.ToolBarArea.LeftToolBarArea, self.tools_toolbar)
 
         self.tools_toolbar.addAction(self.action_tool_select)
         self.tools_toolbar.addAction(self.action_tool_place)
@@ -254,13 +355,20 @@ class MainWindowMenusMixin:
         self.tools_toolbar.addAction(self.action_fit_view)
 
         # 2. Dedicated Designers & Studios quick-launch toolbar (movable/floatable)
-        self.studios_toolbar = QToolBar("Designers & Studios", self)
-        self.studios_toolbar.setObjectName("StudiosToolBar")
+        self.studios_toolbar = QToolBar("Designers & Studios", host)
+        self.studios_toolbar.setObjectName("CanvasStudiosToolBar")
         self.studios_toolbar.setMovable(True)
         self.studios_toolbar.setFloatable(True)
         self.studios_toolbar.setAllowedAreas(Qt.ToolBarArea.AllToolBarAreas)
         self.studios_toolbar.setIconSize(QSize(18, 18))
         self.studios_toolbar.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
+        self.studios_toolbar.orientationChanged.connect(
+            self._on_studios_toolbar_orientation_changed
+        )
+        self.studios_toolbar.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+        self.studios_toolbar.customContextMenuRequested.connect(
+            lambda pos: self._on_toolbar_context_menu(self.studios_toolbar, pos)
+        )
         self.studios_toolbar.addAction(self.action_design_block)
         self.studios_toolbar.addAction(self.action_fpp_designer)
         self.studios_toolbar.addAction(self.action_photo_to_quilt)
@@ -270,20 +378,42 @@ class MainWindowMenusMixin:
         self.studios_toolbar.addAction(self.action_colorways)
         self.studios_toolbar.addSeparator()
         self.studios_toolbar.addAction(self.action_yardage)
-        self.addToolBar(Qt.ToolBarArea.TopToolBarArea, self.studios_toolbar)
-        self.addToolBarBreak(Qt.ToolBarArea.TopToolBarArea)
+        host.addToolBar(Qt.ToolBarArea.TopToolBarArea, self.studios_toolbar)
+        host.addToolBarBreak(Qt.ToolBarArea.TopToolBarArea)
 
-        # 3. Context-sensitive Tool Options toolbar (also movable/floatable)
-        self.options_toolbar = QToolBar("Tool Options", self)
-        self.options_toolbar.setObjectName("ToolOptionsBar")
+        # 3. Context-sensitive Tool Options toolbar (horizontally scrollable so docks fit cleanly)
+        self.options_toolbar = QToolBar("Tool Options", host)
+        self.options_toolbar.setObjectName("CanvasOptionsToolBar")
         self.options_toolbar.setMovable(True)
         self.options_toolbar.setFloatable(True)
         self.options_toolbar.setAllowedAreas(
             Qt.ToolBarArea.TopToolBarArea | Qt.ToolBarArea.BottomToolBarArea
         )
+        self.options_toolbar.setSizePolicy(
+            QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed
+        )
+        self.options_toolbar.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+        self.options_toolbar.customContextMenuRequested.connect(
+            lambda pos: self._on_toolbar_context_menu(self.options_toolbar, pos)
+        )
         self.tool_options = ToolOptionsBar(self)
-        self.options_toolbar.addWidget(self.tool_options)
-        self.addToolBar(Qt.ToolBarArea.TopToolBarArea, self.options_toolbar)
+        self.options_scroll_area = QScrollArea(self.options_toolbar)
+        self.options_scroll_area.setFrameShape(QFrame.Shape.NoFrame)
+        self.options_scroll_area.setWidgetResizable(True)
+        self.options_scroll_area.setVerticalScrollBarPolicy(
+            Qt.ScrollBarPolicy.ScrollBarAlwaysOff
+        )
+        self.options_scroll_area.setHorizontalScrollBarPolicy(
+            Qt.ScrollBarPolicy.ScrollBarAsNeeded
+        )
+        self.options_scroll_area.setSizePolicy(
+            QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed
+        )
+        self.options_scroll_area.setMinimumWidth(160)
+        self.options_scroll_area.setFixedHeight(48)
+        self.options_scroll_area.setWidget(self.tool_options)
+        self.options_toolbar.addWidget(self.options_scroll_area)
+        host.addToolBar(Qt.ToolBarArea.TopToolBarArea, self.options_toolbar)
 
     def _create_status_bar(self) -> None:
         self._hint_label = QLabel()
@@ -350,6 +480,19 @@ class MainWindowMenusMixin:
             modular_snap_increment_in=snap_inc,
         )
         is_mod = layer is not None and is_modular_grid(grid_type)
+        if is_mod:
+            active_blk = self.palette.active_placeable_block()
+            if (
+                active_blk is not None
+                and active_blk.is_fpp
+                and self.tool_options.fpp_use_suggested_size()
+            ):
+                eff_sugg = active_blk.effective_suggested_size_in()
+                if eff_sugg is not None:
+                    self.tool_options.set_active_fpp_suggested_size(
+                        eff_sugg,
+                        reset_to_suggested=True,
+                    )
         self.action_convert_to_modular.setEnabled(layer is not None and not is_mod)
         for act in (
             self.action_modular_fill_quilt,
@@ -370,6 +513,8 @@ class MainWindowMenusMixin:
                 TOOL_TOOLTIPS[CanvasTool.PLACE_BLOCK],
             )
         self._update_hint()
+        if hasattr(self, "_refresh_block_fpp_properties"):
+            self._refresh_block_fpp_properties()
 
     def _on_modular_snap_changed(self, snap_together: bool, snap_increment_in: float) -> None:
         layer = self.canvas.active_grid_layer()
@@ -429,6 +574,8 @@ class MainWindowMenusMixin:
             and self.tool_options.freeform_draw_mode() == FreeformDrawMode.DRAW_POLYGON
         )
         self._update_hint()
+        if hasattr(self, "_refresh_block_fpp_properties"):
+            self._refresh_block_fpp_properties()
 
     def _sync_fussy_cut_action_checked(self) -> None:
         active = (
@@ -465,3 +612,5 @@ class MainWindowMenusMixin:
         self.tool_options.set_recolor_scope(scope)
         self.canvas.set_paint_drag_on_recolor(scope == RecolorScope.PATCH)
         self._update_hint()
+        if hasattr(self, "_refresh_block_fpp_properties"):
+            self._refresh_block_fpp_properties()

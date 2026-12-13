@@ -23,6 +23,7 @@ from gracie_blue.geometry import (
     build_quilting_paths,
     build_sashing_pieces,
     build_shaped_outer_silhouette,
+    cell_placement_polygon,
     create_grid_geometry,
     document_outer_silhouette_in,
     is_modular_grid,
@@ -136,6 +137,8 @@ class CanvasRenderMixin:
         self._reference_items.clear()
         self._quilting_items.clear()
         self._selection_items.clear()
+        self._cell_transform_handles_in.clear()
+        self._transform_hud_item = None
         self._freeform_overlay_items.clear()
         self._draft_preview_items.clear()
         self._snap_guide_items.clear()
@@ -425,7 +428,8 @@ class CanvasRenderMixin:
 
             if placement is not None and placement.block_key in doc.blocks:
                 block = doc.blocks[placement.block_key]
-                if is_fast_square:
+                has_custom_xf = placement.has_custom_transform()
+                if is_fast_square and not has_custom_xf:
                     u_key = (
                         placement.block_key,
                         placement.rotation_deg,
@@ -507,11 +511,17 @@ class CanvasRenderMixin:
                         if hasattr(geom, "unclipped_cell_polygon")
                         else cell_poly_in
                     )
+                    target_poly_in = (
+                        cell_placement_polygon(unclipped_poly_in, placement)
+                        if has_custom_xf
+                        else unclipped_poly_in
+                    )
+                    patch_rot = 0 if has_custom_xf else placement.rotation_deg
                     for patch in block.patches:
                         patch_poly_in = map_patch_to_cell(
                             patch.points,
-                            unclipped_poly_in,
-                            rotation_deg=placement.rotation_deg,
+                            target_poly_in,
+                            rotation_deg=patch_rot,
                             flip_h=placement.flip_h,
                             flip_v=placement.flip_v,
                             clip_polygon=clip_poly,

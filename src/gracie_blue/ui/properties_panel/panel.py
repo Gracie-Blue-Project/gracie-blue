@@ -33,6 +33,7 @@ from gracie_blue.models import (
     resolve_grid_line_color,
 )
 from gracie_blue.ui.icons import render_fabric_icon, render_fpp_pattern_icon, render_ui_icon
+from gracie_blue.ui.properties_panel.block_fpp_section import BlockFppPropertiesMixin
 from gracie_blue.ui.properties_panel.border_section import BorderSectionMixin
 from gracie_blue.ui.properties_panel.fpp_section import FPPSectionMixin
 from gracie_blue.ui.properties_panel.freeform_section import FreeformSectionMixin
@@ -57,6 +58,7 @@ class PropertiesPanelWidget(
     FreeformSectionMixin,
     ReferenceSectionMixin,
     FPPSectionMixin,
+    BlockFppPropertiesMixin,
     QWidget,
 ):
     """Live inspector pane for adjusting GridLayer and BorderLayer properties."""
@@ -103,6 +105,15 @@ class PropertiesPanelWidget(
     )  # layer_id, section_id, label, x_in, y_in, width_in, height_in, rotation_deg
     fpp_piece_order_swapped = Signal(str, str, int, int)  # layer_id, section_id, num_a, num_b
     fpp_export_pdf_requested = Signal(str, str)  # layer_id, section_id
+    block_edit_requested = Signal(object)  # Block
+    block_place_tool_requested = Signal()
+    fpp_pattern_edit_requested = Signal(object)  # FPPPattern
+    fpp_pattern_export_pdf_requested = Signal(object)  # FPPPattern
+    fpp_pattern_suggested_size_changed = Signal(object, float, float)  # pattern, w_in, h_in
+    placed_block_transform_changed = Signal(
+        str, str, str, float, float, float, float, float, bool, bool
+    )  # layer_id, kind, target_id, x, y, w, h, rot_deg, flip_h, flip_v
+    placed_block_reset_requested = Signal(str, str, str, str)  # layer_id, kind, target_id, mode
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -184,6 +195,7 @@ class PropertiesPanelWidget(
         self._build_reference_page()
         self._build_fpp_page()
         root.addWidget(self.type_stack)
+        self._build_block_fpp_sections(root)
         root.addStretch(1)
 
         scroll = QScrollArea()
@@ -549,6 +561,8 @@ class PropertiesPanelWidget(
             self.reference_section,
             self.fpp_section,
             self.fpp_order_section,
+            self.block_props_section,
+            self.fpp_pattern_props_section,
         ):
             section.set_dark_mode(self._dark_mode)
         self._refresh_icons()

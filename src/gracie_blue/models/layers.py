@@ -245,6 +245,11 @@ class CellPlacement:
     slot_fabrics: dict[int, str] = field(default_factory=dict)
     patch_overrides: dict[int, str] = field(default_factory=dict)
     fussy_cuts: dict[int, FussyCutTransform] = field(default_factory=dict)
+    custom_width_in: float | None = None
+    custom_height_in: float | None = None
+    offset_x_in: float = 0.0
+    offset_y_in: float = 0.0
+    free_rotation_deg: float | None = None
 
     def __post_init__(self) -> None:
         if not self.block_key:
@@ -253,6 +258,47 @@ class CellPlacement:
         self.slot_fabrics = {int(k): v for k, v in self.slot_fabrics.items()}
         self.patch_overrides = {int(k): v for k, v in self.patch_overrides.items()}
         self.fussy_cuts = {int(k): v for k, v in self.fussy_cuts.items()}
+        if self.custom_width_in is not None:
+            self.custom_width_in = float(self.custom_width_in)
+            if self.custom_width_in <= 0:
+                raise ValueError("CellPlacement custom_width_in must be positive.")
+        if self.custom_height_in is not None:
+            self.custom_height_in = float(self.custom_height_in)
+            if self.custom_height_in <= 0:
+                raise ValueError("CellPlacement custom_height_in must be positive.")
+        self.offset_x_in = float(self.offset_x_in)
+        self.offset_y_in = float(self.offset_y_in)
+        if self.free_rotation_deg is not None:
+            self.free_rotation_deg = float(self.free_rotation_deg) % 360.0
+
+    def has_custom_transform(self) -> bool:
+        """Return True when the cell uses custom size, offset, or free rotation."""
+        return (
+            self.custom_width_in is not None
+            or self.custom_height_in is not None
+            or abs(self.offset_x_in) > 1e-6
+            or abs(self.offset_y_in) > 1e-6
+            or (self.free_rotation_deg is not None and abs(self.free_rotation_deg % 360.0) > 1e-6)
+        )
+
+    def effective_size_in(self, cell_width_in: float, cell_height_in: float) -> tuple[float, float]:
+        """Return ``(width_in, height_in)``, honoring any custom placement dimensions."""
+        return (
+            self.custom_width_in if self.custom_width_in is not None else cell_width_in,
+            self.custom_height_in if self.custom_height_in is not None else cell_height_in,
+        )
+
+    def effective_rotation_deg(self) -> float:
+        """Return total clockwise rotation angle in degrees."""
+        return (float(self.rotation_deg) + float(self.free_rotation_deg or 0.0)) % 360.0
+
+    def reset_custom_transform(self) -> None:
+        """Clear any custom physical size, offset, or free rotation overrides."""
+        self.custom_width_in = None
+        self.custom_height_in = None
+        self.offset_x_in = 0.0
+        self.offset_y_in = 0.0
+        self.free_rotation_deg = None
 
 
 @dataclass

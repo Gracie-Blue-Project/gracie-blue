@@ -9,7 +9,6 @@ Referenced by [ROADMAP.md](ROADMAP.md).
 *Jot down anything that feels clunky, breaks, or doesn't behave the way you expected.*
 
 - [ ] *(Add new items here as you test!)*
-FPP blocks placed in grids are not using the suggested dimensions. It should always use the suggested size by default and allow over-riding that when placing the pattern in the grid.
 
 ---
 
@@ -21,13 +20,8 @@ FPP blocks placed in grids are not using the suggested dimensions. It should alw
 
 ## UX & Workflow Tweaks
 *Small quality-of-life improvements, shortcuts, labels, or layout adjustments.*
-Add ability to duplicate layers
-When you select a fabric or color, automatically switch to the Recolor tool
-When you select a block or a FPP Pattern, switch to the placement tool
-Add Block Properties and FPP Pattern Properties in the Properties panel
-Ability for the toolbars to snap to the inside edge along the canvas or at the top or bottom of the canvas.
-The select tool should allow free transform and smart scaling of blocks and FPP blocks.
 
+- [ ] *(Add new UX tweaks here as you test!)*
 
 ---
 

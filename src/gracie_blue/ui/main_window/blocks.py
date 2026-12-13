@@ -7,9 +7,14 @@ from PySide6.QtWidgets import (
     QMessageBox,
 )
 
+from gracie_blue.geometry import create_grid_geometry, is_modular_grid
 from gracie_blue.models import (
     Block,
     Fabric,
+    FPPPattern,
+    FreeformLayer,
+    GridLayer,
+    RectBounds,
 )
 from gracie_blue.operations import (
     compose_block_from_cells,
@@ -121,6 +126,7 @@ class MainWindowBlocksMixin:
     def _on_selection_changed(self, selected: list[str]) -> None:
         self.action_save_selection_block.setEnabled(bool(selected))
         self.tool_options.set_selection_count(len(selected))
+        self._refresh_block_fpp_properties()
 
     def _on_design_new_block(self) -> None:
         dialog = BlockDesignerDialog(
@@ -400,3 +406,295 @@ class MainWindowBlocksMixin:
             if slot not in slot_fabrics and slot in active_map:
                 slot_fabrics[slot] = self._ensure_document_fabric_key(active_map[slot])
         return slot_fabrics
+
+    def _cell_center_in(self, layer: GridLayer, cell_key: str) -> tuple[float, float, float, float]:
+        canvas_bounds = RectBounds(0.0, 0.0, self._document.width_in, self._document.height_in)
+        geom = create_grid_geometry(layer.grid_spec, canvas_bounds=canvas_bounds)
+        poly = (
+            geom.unclipped_cell_polygon(cell_key)
+            if hasattr(geom, "unclipped_cell_polygon")
+            else geom.cell_polygon(cell_key)
+        )
+        xs = [p[0] for p in poly]
+        ys = [p[1] for p in poly]
+        return (
+            (min(xs) + max(xs)) * 0.5,
+            (min(ys) + max(ys)) * 0.5,
+            max(1e-6, max(xs) - min(xs)),
+            max(1e-6, max(ys) - min(ys)),
+        )
+
+    def _refresh_block_fpp_properties(self) -> None:
+        """Sync Block Properties / FPP Pattern Properties with placed selection or palette."""
+        from gracie_blue.ui.canvas import CanvasTool
+
+        inspect_canvas = self.canvas.active_tool == CanvasTool.SELECT_CELLS
+        sel_cells = self.canvas.selected_cells if inspect_canvas else []
+        if len(sel_cells) == 1:
+            grid = self.canvas.active_grid_layer()
+            cell_key = sel_cells[0]
+            if grid is not None and cell_key in grid.cells:
+                cell = grid.cells[cell_key]
+                blk = self._document.blocks.get(cell.block_key)
+                if blk is not None:
+                    cx, cy, cw, ch = self._cell_center_in(grid, cell_key)
+                    eff_w, eff_h = cell.effective_size_in(cw, ch)
+                    placed_ctx = (
+                        grid.id,
+                        "cell",
+                        cell_key,
+                        cx + cell.offset_x_in,
+                        cy + cell.offset_y_in,
+                        eff_w,
+                        eff_h,
+                        cell.effective_rotation_deg(),
+                        cell.flip_h,
+                        cell.flip_v,
+                        grid.locked,
+                    )
+                    self.properties_panel.set_inspected_block_or_fpp(
+                        block=blk,
+                        fpp_pattern=blk.fpp_pattern if blk.is_fpp else None,
+                        placed_context=placed_ctx,
+                    )
+                    return
+
+        sel_ff = self.canvas.selected_freeform_item if inspect_canvas else None
+        if sel_ff is not None and len(self.canvas.selected_freeform_items) <= 1:
+            lid, kind, iid = sel_ff
+            if kind == "block":
+                try:
+                    layer_obj = self._document.get_layer(lid)
+                except KeyError:
+                    layer_obj = None
+                fb = None
+                place_kind = "freeform"
+                if isinstance(layer_obj, GridLayer) and is_modular_grid(
+                    layer_obj.grid_spec.grid_type
+                ):
+                    try:
+                        fb = layer_obj.get_modular_block(iid)
+                        place_kind = "modular"
+                    except KeyError:
+                        fb = None
+                elif isinstance(layer_obj, FreeformLayer):
+                    try:
+                        fb = layer_obj.get_block(iid)
+                        place_kind = "freeform"
+                    except KeyError:
+                        fb = None
+                if fb is not None and layer_obj is not None:
+                    blk = self._document.blocks.get(fb.block_key)
+                    if blk is not None:
+                        placed_ctx = (
+                            layer_obj.id,
+                            place_kind,
+                            fb.id,
+                            fb.x_in,
+                            fb.y_in,
+                            fb.width_in * fb.scale,
+                            fb.height_in * fb.scale,
+                            fb.rotation_deg,
+                            fb.flip_h,
+                            fb.flip_v,
+                            layer_obj.locked,
+                        )
+                        self.properties_panel.set_inspected_block_or_fpp(
+                            block=blk,
+                            fpp_pattern=blk.fpp_pattern if blk.is_fpp else None,
+                            placed_context=placed_ctx,
+                        )
+                        return
+
+        if self.palette.upper_tabs.currentIndex() == 1:
+            pat = self.palette.selected_fpp_pattern()
+            if pat is not None:
+                self.properties_panel.set_inspected_block_or_fpp(fpp_pattern=pat)
+                return
+        blk = self.palette.selected_block()
+        self.properties_panel.set_inspected_block_or_fpp(block=blk)
+
+    def _on_fpp_pattern_suggested_size_changed(
+        self,
+        pattern: object,
+        w_in: float,
+        h_in: float,
+    ) -> None:
+        if (
+            not isinstance(pattern, FPPPattern)
+            or pattern.is_builtin
+            or pattern.source_library_id is None
+        ):
+            return
+        updated = FPPPattern(
+            name=pattern.name,
+            sections=pattern.sections,
+            width_in=max(1.0, float(w_in)),
+            height_in=max(1.0, float(h_in)),
+            is_builtin=False,
+            source_library_id=pattern.source_library_id,
+        )
+        saved = self._library_repo.update_fpp_pattern(pattern.source_library_id, updated)
+        for doc_blk in self._document.blocks.values():
+            if (
+                doc_blk.is_fpp
+                and doc_blk.fpp_pattern is not None
+                and doc_blk.fpp_pattern.source_library_id == saved.source_library_id
+            ):
+                doc_blk.fpp_pattern.width_in = saved.width_in
+                doc_blk.fpp_pattern.height_in = saved.height_in
+                doc_blk.suggested_size_in = saved.width_in
+                doc_blk.suggested_height_in = saved.height_in
+        self.tool_options.set_active_fpp_suggested_size(
+            (saved.width_in, saved.height_in),
+            reset_to_suggested=True,
+        )
+        self._refresh_palette()
+        self.palette.select_fpp_pattern_by_name(saved.name)
+
+    def _on_placed_block_transform_changed(
+        self,
+        layer_id: str,
+        kind: str,
+        target_id: str,
+        x_in: float,
+        y_in: float,
+        w_in: float,
+        h_in: float,
+        rot_deg: float,
+        flip_h: bool,
+        flip_v: bool,
+    ) -> None:
+        try:
+            layer_obj = self._document.get_layer(layer_id)
+        except KeyError:
+            return
+        if layer_obj.locked:
+            return
+        if kind == "cell" and isinstance(layer_obj, GridLayer) and target_id in layer_obj.cells:
+            cell = layer_obj.cells[target_id]
+            cx, cy, _cw, _ch = self._cell_center_in(layer_obj, target_id)
+            cell.offset_x_in = x_in - cx
+            cell.offset_y_in = y_in - cy
+            cell.custom_width_in = max(1.0, w_in)
+            cell.custom_height_in = max(1.0, h_in)
+            cell.rotation_deg = 0
+            cell.free_rotation_deg = rot_deg % 360.0
+            cell.flip_h = flip_h
+            cell.flip_v = flip_v
+            self._mark_modified_and_redraw("Edit Placed Block Transform")
+            self._refresh_block_fpp_properties()
+            return
+        fb = None
+        if kind == "modular" and isinstance(layer_obj, GridLayer):
+            try:
+                fb = layer_obj.get_modular_block(target_id)
+            except KeyError:
+                return
+        elif kind == "freeform" and isinstance(layer_obj, FreeformLayer):
+            try:
+                fb = layer_obj.get_block(target_id)
+            except KeyError:
+                return
+        if fb is not None:
+            fb.x_in = x_in
+            fb.y_in = y_in
+            fb.width_in = max(1.0, w_in)
+            fb.height_in = max(1.0, h_in)
+            fb.scale = 1.0
+            fb.rotation_deg = rot_deg % 360.0
+            fb.flip_h = flip_h
+            fb.flip_v = flip_v
+            self._mark_modified_and_redraw("Edit Placed Block Transform")
+            self._refresh_block_fpp_properties()
+
+    def _on_placed_block_reset_requested(
+        self,
+        layer_id: str,
+        kind: str,
+        target_id: str,
+        mode: str,
+    ) -> None:
+        try:
+            layer_obj = self._document.get_layer(layer_id)
+        except KeyError:
+            return
+        if layer_obj.locked:
+            return
+        if kind == "cell" and isinstance(layer_obj, GridLayer) and target_id in layer_obj.cells:
+            cell = layer_obj.cells[target_id]
+            blk = self._document.blocks.get(cell.block_key)
+            if mode == "suggested" and blk is not None:
+                eff_sugg = blk.effective_suggested_size_in()
+                if eff_sugg is not None:
+                    cell.custom_width_in, cell.custom_height_in = eff_sugg
+                else:
+                    cell.custom_width_in = None
+                    cell.custom_height_in = None
+                cell.offset_x_in = 0.0
+                cell.offset_y_in = 0.0
+                cell.free_rotation_deg = None
+            else:
+                cell.reset_custom_transform()
+            self._mark_modified_and_redraw("Reset Block Size")
+            self._refresh_block_fpp_properties()
+            return
+        fb = None
+        if kind == "modular" and isinstance(layer_obj, GridLayer):
+            try:
+                fb = layer_obj.get_modular_block(target_id)
+            except KeyError:
+                return
+        elif kind == "freeform" and isinstance(layer_obj, FreeformLayer):
+            try:
+                fb = layer_obj.get_block(target_id)
+            except KeyError:
+                return
+        if fb is not None:
+            blk = self._document.blocks.get(fb.block_key)
+            eff_sugg = blk.effective_suggested_size_in() if blk is not None else None
+            if eff_sugg is not None:
+                fb.width_in, fb.height_in = eff_sugg
+            fb.scale = 1.0
+            fb.rotation_deg = 0.0
+            self._mark_modified_and_redraw("Reset Block to Suggested Size")
+            self._refresh_block_fpp_properties()
+
+    def _on_canvas_freeform_block_resized(
+        self,
+        layer_id: str,
+        item_id: str,
+        x_in: float,
+        y_in: float,
+        width_in: float,
+        height_in: float,
+        rotation_deg: float,
+    ) -> None:
+        try:
+            layer_obj = self._document.get_layer(layer_id)
+        except KeyError:
+            return
+        if layer_obj.locked:
+            return
+        fb = None
+        if isinstance(layer_obj, GridLayer) and is_modular_grid(layer_obj.grid_spec.grid_type):
+            try:
+                fb = layer_obj.get_modular_block(item_id)
+            except KeyError:
+                return
+        elif isinstance(layer_obj, FreeformLayer):
+            try:
+                fb = layer_obj.get_block(item_id)
+            except KeyError:
+                return
+        if fb is None:
+            return
+        fb.x_in = float(x_in)
+        fb.y_in = float(y_in)
+        fb.width_in = max(1.0, float(width_in))
+        fb.height_in = max(1.0, float(height_in))
+        fb.scale = 1.0
+        fb.rotation_deg = float(rotation_deg) % 360.0
+        self._mark_modified_and_redraw("Resize Block", record_history=False)
+        self.properties_panel.select_freeform_item("block", item_id)
+        self._refresh_block_fpp_properties()

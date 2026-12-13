@@ -153,16 +153,23 @@ class MainWindow(
         self._canvas_focus_active: bool = False
         self._pre_focus_dock_visibility: dict[str, bool] = {}
         self._syncing_zoom_slider: bool = False
+        self._ui_ready: bool = False
+        self._refreshing_palette: bool = False
+        self._sampling_eyedropper: bool = False
         self.preferences: StudioPreferences = StudioPreferences()
         self.history = DocumentHistory(max_steps=100)
 
         self.resize(1240, 780)
 
-        # Central interactive canvas wrapped in synchronized rulers
+        # Central interactive canvas wrapped in synchronized rulers + inner toolbar host
         self.canvas = QuiltCanvasView(self)
         self.canvas_container = CanvasRulerContainer(self.canvas, self)
         self.canvas_container.unit_cycle_requested.connect(self.cycle_display_units)
-        self.setCentralWidget(self.canvas_container)
+        self.canvas_workspace = QMainWindow(self)
+        self.canvas_workspace.setWindowFlags(Qt.WindowType.Widget)
+        self.canvas_workspace.setObjectName("CanvasWorkspace")
+        self.canvas_workspace.setCentralWidget(self.canvas_container)
+        self.setCentralWidget(self.canvas_workspace)
 
         # Left sidebar palette dock (Blocks + Fabrics)
         self.palette = AssetPaletteWidget(self)
@@ -235,6 +242,9 @@ class MainWindow(
         self.canvas.sashing_clicked.connect(self._on_sashing_clicked)
         self.canvas.freeform_item_selected.connect(self._on_canvas_freeform_selected)
         self.canvas.freeform_item_transformed.connect(self._on_canvas_freeform_transformed)
+        self.canvas.freeform_block_resized.connect(self._on_canvas_freeform_block_resized)
+        self.canvas.cell_transform_changed.connect(self._on_canvas_cell_transform_changed)
+        self.canvas.cell_transform_finished.connect(self._on_canvas_cell_transform_finished)
         self.canvas.freeform_polygon_points_changed.connect(self._on_canvas_freeform_points_changed)
         self.canvas.freeform_node_edit_toggled.connect(
             self.tool_options.set_freeform_node_edit_checked
@@ -340,6 +350,7 @@ class MainWindow(
         self.layers_panel.layer_opacity_changed.connect(self.set_layer_opacity)
         self.layers_panel.layer_renamed.connect(self.rename_layer)
         self.layers_panel.layer_added.connect(self.add_grid_layer)
+        self.layers_panel.layer_duplicated.connect(self.duplicate_layer)
         self.layers_panel.border_layer_added.connect(self._on_add_border_layer)
         self.layers_panel.freeform_layer_added.connect(self.add_freeform_layer)
         self.layers_panel.reference_layer_added.connect(self._on_add_reference_layer)
@@ -400,6 +411,23 @@ class MainWindow(
         self.properties_panel.fpp_section_updated.connect(self.update_fpp_section)
         self.properties_panel.fpp_piece_order_swapped.connect(self.swap_fpp_sewing_order)
         self.properties_panel.fpp_export_pdf_requested.connect(self._on_export_fpp_section_pdf)
+        self.properties_panel.block_edit_requested.connect(self._on_edit_block)
+        self.properties_panel.block_place_tool_requested.connect(
+            lambda: self.set_tool(CanvasTool.PLACE_BLOCK)
+        )
+        self.properties_panel.fpp_pattern_edit_requested.connect(self._on_edit_fpp_pattern)
+        self.properties_panel.fpp_pattern_export_pdf_requested.connect(
+            self._on_export_fpp_pattern_pdf
+        )
+        self.properties_panel.fpp_pattern_suggested_size_changed.connect(
+            self._on_fpp_pattern_suggested_size_changed
+        )
+        self.properties_panel.placed_block_transform_changed.connect(
+            self._on_placed_block_transform_changed
+        )
+        self.properties_panel.placed_block_reset_requested.connect(
+            self._on_placed_block_reset_requested
+        )
 
         # Populate palette, layers, properties & canvas
         self._refresh_palette()
@@ -426,6 +454,7 @@ class MainWindow(
         self._update_window_title()
         self.update_live_stash_meter()
         self._refresh_place_block_coloring_bar()
+        self._ui_ready = True
 
     # ------------------------------------------------------------------
     # Properties

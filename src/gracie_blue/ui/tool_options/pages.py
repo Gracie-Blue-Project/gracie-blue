@@ -90,6 +90,42 @@ class ToolOptionsPagesMixin:
             "Mirror block placement across horizontal and vertical quilt axes"
         )
 
+        # FPP suggested-size & override controls (visible when an FPP pattern is active)
+        self.place_fpp_use_suggested_check = QCheckBox("Use Suggested")
+        self.place_fpp_use_suggested_check.setChecked(True)
+        self.place_fpp_use_suggested_check.setToolTip(
+            "Place this FPP pattern at its suggested physical dimensions by default "
+            "(uncheck or edit W × H to override)"
+        )
+        self.place_fpp_use_suggested_check.toggled.connect(self._on_fpp_use_suggested_toggled)
+
+        self.place_fpp_w_spin = QDoubleSpinBox()
+        self.place_fpp_w_spin.setRange(1.0, 72.0)
+        self.place_fpp_w_spin.setDecimals(1)
+        self.place_fpp_w_spin.setSingleStep(0.5)
+        self.place_fpp_w_spin.setSuffix('"')
+        self.place_fpp_w_spin.setValue(12.0)
+        self.place_fpp_w_spin.setToolTip("Override width when placing this FPP pattern in the grid")
+        self.place_fpp_w_spin.valueChanged.connect(self._on_fpp_override_spin_changed)
+
+        self.place_fpp_x_label = QLabel("×")
+        self.place_fpp_h_spin = QDoubleSpinBox()
+        self.place_fpp_h_spin.setRange(1.0, 72.0)
+        self.place_fpp_h_spin.setDecimals(1)
+        self.place_fpp_h_spin.setSingleStep(0.5)
+        self.place_fpp_h_spin.setSuffix('"')
+        self.place_fpp_h_spin.setValue(12.0)
+        self.place_fpp_h_spin.setToolTip(
+            "Override height when placing this FPP pattern in the grid"
+        )
+        self.place_fpp_h_spin.valueChanged.connect(self._on_fpp_override_spin_changed)
+
+        self.place_fpp_fit_cell_btn = QPushButton("Fit Cell")
+        self.place_fpp_fit_cell_btn.setToolTip(
+            "Override size to match the grid's cell dimensions instead of the FPP suggested size"
+        )
+        self.place_fpp_fit_cell_btn.clicked.connect(self._on_fpp_fit_cell_clicked)
+
         # Modular / Mixed-Size block controls (shown when grid_type == "modular")
         self.modular_size_label = QLabel("Size:")
         self.modular_width_spin = QDoubleSpinBox()
@@ -99,6 +135,7 @@ class ToolOptionsPagesMixin:
         self.modular_width_spin.setSuffix('"')
         self.modular_width_spin.setValue(12.0)
         self.modular_width_spin.setToolTip("Finished width of the next placed block")
+        self.modular_width_spin.valueChanged.connect(self._on_modular_size_spin_changed)
 
         self.modular_x_label = QLabel("×")
         self.modular_height_spin = QDoubleSpinBox()
@@ -108,6 +145,7 @@ class ToolOptionsPagesMixin:
         self.modular_height_spin.setSuffix('"')
         self.modular_height_spin.setValue(12.0)
         self.modular_height_spin.setToolTip("Finished height of the next placed block")
+        self.modular_height_spin.valueChanged.connect(self._on_modular_size_spin_changed)
 
         self.modular_preset_combo = QComboBox()
         self.modular_preset_combo.setToolTip("Quick-pick a common square block size")
@@ -193,6 +231,11 @@ class ToolOptionsPagesMixin:
         layout.addWidget(self.place_flip_h_check)
         layout.addWidget(self.place_flip_v_check)
         layout.addWidget(self.place_symmetry_check)
+        layout.addWidget(self.place_fpp_use_suggested_check)
+        layout.addWidget(self.place_fpp_w_spin)
+        layout.addWidget(self.place_fpp_x_label)
+        layout.addWidget(self.place_fpp_h_spin)
+        layout.addWidget(self.place_fpp_fit_cell_btn)
         layout.addWidget(self.modular_size_label)
         layout.addWidget(self.modular_preset_combo)
         layout.addWidget(self.modular_width_spin)
@@ -208,6 +251,14 @@ class ToolOptionsPagesMixin:
         layout.addWidget(self.place_fabric_tip)
         layout.addStretch(1)
 
+        for fw in (
+            self.place_fpp_use_suggested_check,
+            self.place_fpp_w_spin,
+            self.place_fpp_x_label,
+            self.place_fpp_h_spin,
+            self.place_fpp_fit_cell_btn,
+        ):
+            fw.setVisible(False)
         for mw in (
             self.modular_size_label,
             self.modular_preset_combo,

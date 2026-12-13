@@ -6,8 +6,9 @@ from PySide6.QtCore import QPointF, Qt
 
 from gracie_blue.geometry import (
     is_modular_grid,
+    smart_scale_rect,
     snap_modular_block_position,
-    snap_modular_block_size,
+    snap_rotation_angle,
 )
 from gracie_blue.models import (
     FPPLayer,
@@ -50,10 +51,33 @@ class CanvasFreeformEditMixin:
                     self._rebuild_freeform_selection_overlay()
                     return
                 self._ff_drag_mode = "rotate" if handle == "rotate" else "scale"
+                self._ff_drag_handle = handle
                 self._ff_drag_start_in = (x_in, y_in)
                 self._ff_drag_orig = (info[3], info[4], info[5], info[6])
+                if info[1] == "block":
+                    layer_obj, _k, iid = info[0], info[1], info[2]
+                    fb_obj = (
+                        layer_obj.get_modular_block(iid)
+                        if isinstance(layer_obj, GridLayer)
+                        else (
+                            layer_obj.get_block(iid)
+                            if isinstance(layer_obj, FreeformLayer)
+                            else None
+                        )
+                    )
+                    if fb_obj is not None:
+                        self._ff_drag_orig_size = (
+                            fb_obj.width_in * fb_obj.scale,
+                            fb_obj.height_in * fb_obj.scale,
+                        )
                 self._fpp_last_scale = 1.0
                 return
+
+        # 1a. Check active single fixed-grid cell free-transform handles (scale / rotate / move)
+        if (
+            self._begin_cell_transform_press(x_in, y_in, modifiers)
+        ):
+            return
 
         if (
             self._ff_node_edit_mode
@@ -347,45 +371,321 @@ class CanvasFreeformEditMixin:
             if saved_guides:
                 self._render_snap_guides(saved_guides)
         elif self._ff_drag_mode == "scale":
+            layer_obj = (
+                self._document.get_layer(layer_id) if self._document is not None else None
+            )
+            if kind == "block" and isinstance(layer_obj, (GridLayer, FreeformLayer)):
+                try:
+                    fb = (
+                        layer_obj.get_modular_block(item_id)
+                        if isinstance(layer_obj, GridLayer)
+                        else layer_obj.get_block(item_id)
+                    )
+                except KeyError:
+                    fb = None
+                if fb is not None:
+                    blk = (
+                        self._document.blocks.get(fb.block_key)
+                        if self._document is not None
+                        else None
+                    )
+                    handle = self._ff_drag_handle or "br"
+                    is_corner = handle in ("tl", "tr", "br", "bl")
+                    shift = bool(modifiers & Qt.KeyboardModifier.ShiftModifier)
+                    alt = bool(modifiers & Qt.KeyboardModifier.AltModifier)
+                    ctrl = bool(modifiers & Qt.KeyboardModifier.ControlModifier)
+                    preserve_aspect = (not shift) if is_corner else shift
+                    is_mod = isinstance(layer_obj, GridLayer) and is_modular_grid(
+                        layer_obj.grid_spec.grid_type
+                    )
+                    snap_on = (
+                        layer_obj.grid_spec.snap_blocks_together
+                        if is_mod
+                        else self._snap_guides_enabled
+                    ) and not ctrl
+                    snap_inc = layer_obj.grid_spec.snap_increment_in if is_mod else 0.5
+                    x_targets, y_targets = self._collect_block_snap_targets(
+                        layer_obj, exclude_item_id=item_id
+                    )
+                    orig_w, orig_h = self._ff_drag_orig_size
+                    sugg = blk.effective_suggested_size_in() if blk is not None else None
+                    min_sz = blk.min_size_in if blk is not None else None
+                    res = smart_scale_rect(
+                        handle=handle,
+                        pointer_in=(x_in, y_in),
+                        orig_x=orig_x,
+                        orig_y=orig_y,
+                        orig_w=orig_w,
+                        orig_h=orig_h,
+                        rotation_deg=orig_rot,
+                        preserve_aspect=preserve_aspect,
+                        from_center=alt,
+                        aspect_ratio=(orig_w / max(1e-4, orig_h)),
+                        snap_enabled=snap_on,
+                        snap_increment_in=snap_inc,
+                        snap_x_targets=x_targets,
+                        snap_y_targets=y_targets,
+                        suggested_size_in=sugg,
+                        min_size_in=min_sz,
+                    )
+                    self.freeform_block_resized.emit(
+                        layer_id, item_id, res.x_in, res.y_in, res.width_in, res.height_in, orig_rot
+                    )
+                    if res.guides:
+                        self._render_snap_guides(res.guides)
+                    else:
+                        self._clear_snap_guides()
+                    self._update_transform_hud(
+                        f'{res.width_in:.1f}" × {res.height_in:.1f}"',
+                        (res.x_in, res.y_in),
+                        warning=res.below_min_size,
+                    )
+                    return
+
             start_dist = max(0.25, math.hypot(start_x - orig_x, start_y - orig_y))
             cur_dist = max(0.1, math.hypot(x_in - orig_x, y_in - orig_y))
             new_scale = max(0.1, min(10.0, orig_scale * (cur_dist / start_dist)))
             emit_scale = new_scale
-            layer_obj = (
-                self._document.get_layer(layer_id) if self._document is not None else None
-            )
             if isinstance(layer_obj, FPPLayer) and kind == "fpp_layer":
                 emit_scale = new_scale / max(0.05, self._fpp_last_scale)
                 self._fpp_last_scale = new_scale
-            elif (
-                isinstance(layer_obj, GridLayer)
-                and is_modular_grid(layer_obj.grid_spec.grid_type)
-                and layer_obj.grid_spec.snap_blocks_together
-                and not bool(modifiers & Qt.KeyboardModifier.ControlModifier)
-            ):
-                try:
-                    fb = layer_obj.get_modular_block(item_id)
-                    sw, _sh = snap_modular_block_size(
-                        fb.width_in * new_scale,
-                        fb.height_in * new_scale,
-                        snap_enabled=True,
-                        snap_increment_in=layer_obj.grid_spec.snap_increment_in,
-                    )
-                    emit_scale = max(0.1, sw / max(0.5, fb.width_in))
-                except KeyError:
-                    pass
             self.freeform_item_transformed.emit(
                 layer_id, kind, item_id, orig_x, orig_y, emit_scale, orig_rot
             )
         elif self._ff_drag_mode == "rotate":
             start_ang = math.degrees(math.atan2(start_y - orig_y, start_x - orig_x))
             cur_ang = math.degrees(math.atan2(y_in - orig_y, x_in - orig_x))
-            new_rot = (orig_rot + (cur_ang - start_ang)) % 360.0
-            if modifiers & Qt.KeyboardModifier.ShiftModifier:
-                new_rot = (round(new_rot / 15.0) * 15.0) % 360.0
+            new_rot = snap_rotation_angle(
+                orig_rot + (cur_ang - start_ang),
+                shift_held=bool(modifiers & Qt.KeyboardModifier.ShiftModifier),
+                snap_enabled=not bool(modifiers & Qt.KeyboardModifier.ControlModifier),
+            )
             self.freeform_item_transformed.emit(
                 layer_id, kind, item_id, orig_x, orig_y, orig_scale, new_rot
             )
+            if kind == "block":
+                self._update_transform_hud(f"{new_rot:.1f}°", (x_in, y_in))
+
+    def _collect_block_snap_targets(
+        self,
+        layer_obj: GridLayer | FreeformLayer,
+        *,
+        exclude_item_id: str | None = None,
+    ) -> tuple[list[float], list[float]]:
+        x_targets: list[float] = []
+        y_targets: list[float] = []
+        if self._document is not None:
+            x_targets.extend([0.0, self._document.width_in * 0.5, self._document.width_in])
+            y_targets.extend([0.0, self._document.height_in * 0.5, self._document.height_in])
+        if isinstance(layer_obj, GridLayer):
+            if is_modular_grid(layer_obj.grid_spec.grid_type):
+                for fb in layer_obj.modular_blocks:
+                    if fb.id == exclude_item_id:
+                        continue
+                    fw, fh = fb.footprint_size_in()
+                    x_targets.extend([fb.x_in - fw * 0.5, fb.x_in, fb.x_in + fw * 0.5])
+                    y_targets.extend([fb.y_in - fh * 0.5, fb.y_in, fb.y_in + fh * 0.5])
+            else:
+                spec = layer_obj.grid_spec
+                x_targets.extend(
+                    spec.origin_x_in + c * spec.cell_width_in for c in range(spec.cols + 1)
+                )
+                y_targets.extend(
+                    spec.origin_y_in + r * spec.cell_height_in for r in range(spec.rows + 1)
+                )
+        elif isinstance(layer_obj, FreeformLayer):
+            for fb in layer_obj.blocks:
+                if fb.id == exclude_item_id:
+                    continue
+                fw, fh = fb.footprint_size_in()
+                x_targets.extend([fb.x_in - fw * 0.5, fb.x_in, fb.x_in + fw * 0.5])
+                y_targets.extend([fb.y_in - fh * 0.5, fb.y_in, fb.y_in + fh * 0.5])
+        return x_targets, y_targets
+
+    def _begin_cell_transform_press(
+        self,
+        x_in: float,
+        y_in: float,
+        modifiers: Qt.KeyboardModifiers,
+    ) -> bool:
+        if (
+            self._document is None
+            or self._active_layer_id is None
+            or self._active_geometry is None
+            or len(self._selected_cells) != 1
+        ):
+            return False
+        try:
+            layer_obj = self._document.get_layer(self._active_layer_id)
+        except KeyError:
+            return False
+        if not isinstance(layer_obj, GridLayer) or layer_obj.locked:
+            return False
+        cell_key = self._selected_cells[0]
+        placement = layer_obj.cells.get(cell_key)
+        if placement is None:
+            return False
+
+        cell_handle = self._hit_cell_transform_handle(x_in, y_in)
+        if cell_handle is None:
+            # Allow moving an already-transformed cell by dragging anywhere inside it
+            hit_ck = self._active_geometry.cell_at_point(x_in, y_in)
+            alt_held = bool(modifiers & Qt.KeyboardModifier.AltModifier)
+            if hit_ck == cell_key and (placement.has_custom_transform() or alt_held):
+                cell_handle = "move"
+            else:
+                return False
+
+        try:
+            unclipped = (
+                self._active_geometry.unclipped_cell_polygon(cell_key)
+                if hasattr(self._active_geometry, "unclipped_cell_polygon")
+                else self._active_geometry.cell_polygon(cell_key)
+            )
+        except KeyError:
+            return False
+        xs = [p[0] for p in unclipped]
+        ys = [p[1] for p in unclipped]
+        cell_cx = (min(xs) + max(xs)) * 0.5
+        cell_cy = (min(ys) + max(ys)) * 0.5
+        cell_w = max(0.5, max(xs) - min(xs))
+        cell_h = max(0.5, max(ys) - min(ys))
+        eff_w, eff_h = placement.effective_size_in(cell_w, cell_h)
+
+        self._cell_drag_mode = (
+            "rotate"
+            if cell_handle == "rotate"
+            else ("move" if cell_handle == "move" else "scale")
+        )
+        self._cell_drag_handle = cell_handle
+        self._cell_drag_layer_id = layer_obj.id
+        self._cell_drag_key = cell_key
+        self._cell_drag_start_in = (x_in, y_in)
+        self._cell_drag_orig = (
+            cell_cx,
+            cell_cy,
+            eff_w,
+            eff_h,
+            placement.offset_x_in,
+            placement.offset_y_in,
+            placement.effective_rotation_deg(),
+        )
+        return True
+
+    def _update_cell_transform_drag(
+        self,
+        x_in: float,
+        y_in: float,
+        modifiers: Qt.KeyboardModifiers,
+    ) -> None:
+        if (
+            self._cell_drag_mode is None
+            or self._cell_drag_layer_id is None
+            or self._cell_drag_key is None
+            or self._document is None
+        ):
+            return
+        layer_id = self._cell_drag_layer_id
+        cell_key = self._cell_drag_key
+        try:
+            layer_obj = self._document.get_layer(layer_id)
+        except KeyError:
+            return
+        if not isinstance(layer_obj, GridLayer):
+            return
+        placement = layer_obj.cells.get(cell_key)
+        if placement is None:
+            return
+        blk = self._document.blocks.get(placement.block_key)
+        cell_cx, cell_cy, orig_w, orig_h, orig_ox, orig_oy, orig_rot = self._cell_drag_orig
+        orig_x = cell_cx + orig_ox
+        orig_y = cell_cy + orig_oy
+        start_x, start_y = self._cell_drag_start_in
+        ctrl = bool(modifiers & Qt.KeyboardModifier.ControlModifier)
+
+        if self._cell_drag_mode == "move":
+            new_ox = orig_ox + (x_in - start_x)
+            new_oy = orig_oy + (y_in - start_y)
+            guides: list[tuple[str, float]] = []
+            if self._snap_guides_enabled and not ctrl:
+                if abs(new_ox) <= 0.4:
+                    new_ox = 0.0
+                    guides.append(("v", cell_cx))
+                if abs(new_oy) <= 0.4:
+                    new_oy = 0.0
+                    guides.append(("h", cell_cy))
+            self.cell_transform_changed.emit(
+                layer_id, cell_key, orig_w, orig_h, round(new_ox, 4), round(new_oy, 4), orig_rot
+            )
+            if guides:
+                self._render_snap_guides(guides)
+            else:
+                self._clear_snap_guides()
+            self._update_transform_hud(
+                f'dx {new_ox:+.1f}", dy {new_oy:+.1f}"',
+                (cell_cx + new_ox, cell_cy + new_oy),
+            )
+            return
+
+        if self._cell_drag_mode == "scale":
+            handle = self._cell_drag_handle or "br"
+            is_corner = handle in ("tl", "tr", "br", "bl")
+            shift = bool(modifiers & Qt.KeyboardModifier.ShiftModifier)
+            alt = bool(modifiers & Qt.KeyboardModifier.AltModifier)
+            preserve_aspect = (not shift) if is_corner else shift
+            x_targets, y_targets = self._collect_block_snap_targets(layer_obj)
+            sugg = blk.effective_suggested_size_in() if blk is not None else None
+            min_sz = blk.min_size_in if blk is not None else None
+            res = smart_scale_rect(
+                handle=handle,
+                pointer_in=(x_in, y_in),
+                orig_x=orig_x,
+                orig_y=orig_y,
+                orig_w=orig_w,
+                orig_h=orig_h,
+                rotation_deg=orig_rot,
+                preserve_aspect=preserve_aspect,
+                from_center=alt,
+                aspect_ratio=(orig_w / max(1e-4, orig_h)),
+                snap_enabled=(self._snap_guides_enabled and not ctrl),
+                snap_increment_in=0.5,
+                snap_x_targets=x_targets,
+                snap_y_targets=y_targets,
+                suggested_size_in=sugg,
+                min_size_in=min_sz,
+            )
+            self.cell_transform_changed.emit(
+                layer_id,
+                cell_key,
+                res.width_in,
+                res.height_in,
+                round(res.x_in - cell_cx, 4),
+                round(res.y_in - cell_cy, 4),
+                orig_rot,
+            )
+            if res.guides:
+                self._render_snap_guides(res.guides)
+            else:
+                self._clear_snap_guides()
+            self._update_transform_hud(
+                f'{res.width_in:.1f}" × {res.height_in:.1f}"',
+                (res.x_in, res.y_in),
+                warning=res.below_min_size,
+            )
+            return
+
+        if self._cell_drag_mode == "rotate":
+            start_ang = math.degrees(math.atan2(start_y - orig_y, start_x - orig_x))
+            cur_ang = math.degrees(math.atan2(y_in - orig_y, x_in - orig_x))
+            new_rot = snap_rotation_angle(
+                orig_rot + (cur_ang - start_ang),
+                shift_held=bool(modifiers & Qt.KeyboardModifier.ShiftModifier),
+                snap_enabled=not ctrl,
+            )
+            self.cell_transform_changed.emit(
+                layer_id, cell_key, orig_w, orig_h, orig_ox, orig_oy, new_rot
+            )
+            self._update_transform_hud(f"{new_rot:.1f}°", (x_in, y_in))
 
     @staticmethod
     def _world_to_polygon_local(

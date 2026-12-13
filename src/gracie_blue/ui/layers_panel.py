@@ -93,6 +93,7 @@ class LayersPanelWidget(QWidget):
     layer_opacity_changed = Signal(str, float)  # layer_id, opacity (0.0..1.0)
     layer_renamed = Signal(str, str)  # layer_id, new_name
     layer_added = Signal()
+    layer_duplicated = Signal(str)  # layer_id
     border_layer_added = Signal()
     freeform_layer_added = Signal()
     reference_layer_added = Signal()
@@ -195,6 +196,9 @@ class LayersPanelWidget(QWidget):
         self.move_up_button = self._make_icon_button(
             "Move Layer Up — bring the selected layer one level higher in stacking order"
         )
+        self.duplicate_button = self._make_icon_button(
+            "Duplicate Layer (Ctrl+J) — create an editable copy of the selected layer"
+        )
         self.move_down_button = self._make_icon_button(
             "Move Layer Down — send the selected layer one level lower in stacking order"
         )
@@ -207,6 +211,7 @@ class LayersPanelWidget(QWidget):
         self._refresh_icons()
 
         btn_row.addWidget(self.add_layer_button)
+        btn_row.addWidget(self.duplicate_button)
         btn_row.addStretch(1)
         btn_row.addWidget(self.move_up_button)
         btn_row.addWidget(self.move_down_button)
@@ -229,6 +234,7 @@ class LayersPanelWidget(QWidget):
         self.opacity_slider.valueChanged.connect(self._on_opacity_slider_changed)
 
         self.add_layer_button.clicked.connect(self.layer_added.emit)
+        self.duplicate_button.clicked.connect(self._on_duplicate_clicked)
         self.delete_button.clicked.connect(self._on_delete_clicked)
         self.move_up_button.clicked.connect(self.move_selected_up)
         self.move_down_button.clicked.connect(self.move_selected_down)
@@ -255,6 +261,7 @@ class LayersPanelWidget(QWidget):
     def _refresh_icons(self) -> None:
         dm = self._dark_mode
         self.add_layer_button.setIcon(render_ui_icon("add_layer", size=18, dark_mode=dm))
+        self.duplicate_button.setIcon(render_ui_icon("copy", size=16, dark_mode=dm))
         self.move_up_button.setIcon(render_ui_icon("arrow_up", size=16, dark_mode=dm))
         self.move_down_button.setIcon(render_ui_icon("arrow_down", size=16, dark_mode=dm))
         self.rename_button.setIcon(render_ui_icon("rename", size=16, dark_mode=dm))
@@ -417,6 +424,12 @@ class LayersPanelWidget(QWidget):
         menu = QMenu(self)
         menu.setToolTipsVisible(True)
 
+        dup_act = QAction("Duplicate Layer", menu)
+        dup_act.triggered.connect(
+            lambda _c=False, lid=layer.id: self.layer_duplicated.emit(lid)
+        )
+        menu.addAction(dup_act)
+
         rename_act = QAction("Rename Layer…", menu)
         rename_act.triggered.connect(self._on_rename_clicked)
         menu.addAction(rename_act)
@@ -526,6 +539,7 @@ class LayersPanelWidget(QWidget):
         finally:
             self._syncing = False
 
+        self.duplicate_button.setEnabled(layer is not None)
         self.delete_button.setEnabled(layer is not None and count > 1)
         self.move_up_button.setEnabled(layer is not None and row > 0)
         self.move_down_button.setEnabled(layer is not None and 0 <= row < count - 1)
@@ -590,6 +604,11 @@ class LayersPanelWidget(QWidget):
         layer_id = self.selected_layer_id()
         if layer_id is not None:
             self.layer_opacity_changed.emit(layer_id, value / 100.0)
+
+    def _on_duplicate_clicked(self) -> None:
+        layer_id = self.selected_layer_id()
+        if layer_id is not None:
+            self.layer_duplicated.emit(layer_id)
 
     def _on_delete_clicked(self) -> None:
         layer_id = self.selected_layer_id()

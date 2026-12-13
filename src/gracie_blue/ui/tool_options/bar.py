@@ -72,6 +72,8 @@ class ToolOptionsBar(ToolOptionsPagesMixin, QWidget):
         self._active_grid_type: str = "square"
         self._active_place_slot_count: int = 0
         self._active_place_variant_count: int = 0
+        self._active_fpp_suggested_size: tuple[float, float] | None = None
+        self._fpp_fit_cell_mode: bool = False
         self._tool_pages: dict[CanvasTool, int] = {}
         self._dark_mode: bool = False
 
@@ -246,6 +248,7 @@ class ToolOptionsBar(ToolOptionsPagesMixin, QWidget):
             widget.setVisible(not enabled)
         self.place_symmetry_check.setVisible((not enabled) and (not self._modular_grid_mode))
         self._sync_place_coloring_visibility()
+        self._sync_fpp_size_controls_visibility()
 
         for mw in (
             self.modular_size_label,
@@ -650,6 +653,121 @@ class ToolOptionsBar(ToolOptionsPagesMixin, QWidget):
     def modular_snap_increment_in(self) -> float:
         data = self.modular_inc_combo.currentData()
         return float(data) if isinstance(data, (int, float)) else 1.0
+
+    def _sync_fpp_size_controls_visibility(self) -> None:
+        has_fpp = self._active_fpp_suggested_size is not None and (not self._fabric_grid_mode)
+        self.place_fpp_use_suggested_check.setVisible(has_fpp)
+        show_fixed_overrides = has_fpp and (not self._modular_grid_mode)
+        for widget in (
+            self.place_fpp_w_spin,
+            self.place_fpp_x_label,
+            self.place_fpp_h_spin,
+            self.place_fpp_fit_cell_btn,
+        ):
+            widget.setVisible(show_fixed_overrides)
+
+    def set_active_fpp_suggested_size(
+        self,
+        size_in: tuple[float, float] | None,
+        *,
+        reset_to_suggested: bool = True,
+    ) -> None:
+        """Show/sync FPP suggested dimensions and override controls for Place Block."""
+        self._active_fpp_suggested_size = (
+            (max(1.0, float(size_in[0])), max(1.0, float(size_in[1])))
+            if size_in is not None
+            else None
+        )
+        if self._active_fpp_suggested_size is not None and reset_to_suggested:
+            w_in, h_in = self._active_fpp_suggested_size
+            self._fpp_fit_cell_mode = False
+            self._syncing = True
+            try:
+                self.place_fpp_use_suggested_check.setChecked(True)
+                self.place_fpp_w_spin.setValue(w_in)
+                self.place_fpp_h_spin.setValue(h_in)
+                self.modular_width_spin.setValue(w_in)
+                self.modular_height_spin.setValue(h_in)
+            finally:
+                self._syncing = False
+        else:
+            self._fpp_fit_cell_mode = False
+        self._sync_fpp_size_controls_visibility()
+
+    def fpp_use_suggested_size(self) -> bool:
+        return (
+            self._active_fpp_suggested_size is not None
+            and self.place_fpp_use_suggested_check.isChecked()
+            and not self._fpp_fit_cell_mode
+        )
+
+    def fpp_fit_cell_mode(self) -> bool:
+        return self._active_fpp_suggested_size is not None and self._fpp_fit_cell_mode
+
+    def fpp_placement_override_size_in(self) -> tuple[float, float] | None:
+        """Return target (w, h) in inches for placing an FPP block, or None for cell fit."""
+        if self._active_fpp_suggested_size is None:
+            return None
+        if self._fpp_fit_cell_mode:
+            return None
+        if self.place_fpp_use_suggested_check.isChecked():
+            return self._active_fpp_suggested_size
+        if self._modular_grid_mode:
+            return (
+                max(1.0, self.modular_width_spin.value()),
+                max(1.0, self.modular_height_spin.value()),
+            )
+        return (
+            max(1.0, self.place_fpp_w_spin.value()),
+            max(1.0, self.place_fpp_h_spin.value()),
+        )
+
+    def _on_fpp_use_suggested_toggled(self, checked: bool) -> None:
+        if self._syncing:
+            return
+        if checked and self._active_fpp_suggested_size is not None:
+            self._fpp_fit_cell_mode = False
+            w_in, h_in = self._active_fpp_suggested_size
+            self._syncing = True
+            try:
+                self.place_fpp_w_spin.setValue(w_in)
+                self.place_fpp_h_spin.setValue(h_in)
+                self.modular_width_spin.setValue(w_in)
+                self.modular_height_spin.setValue(h_in)
+            finally:
+                self._syncing = False
+
+    def _on_fpp_override_spin_changed(self) -> None:
+        if self._syncing:
+            return
+        self._fpp_fit_cell_mode = False
+        self._syncing = True
+        try:
+            self.place_fpp_use_suggested_check.setChecked(False)
+            self.modular_width_spin.setValue(self.place_fpp_w_spin.value())
+            self.modular_height_spin.setValue(self.place_fpp_h_spin.value())
+        finally:
+            self._syncing = False
+
+    def _on_modular_size_spin_changed(self) -> None:
+        if self._syncing or self._active_fpp_suggested_size is None:
+            return
+        self._fpp_fit_cell_mode = False
+        self._syncing = True
+        try:
+            self.place_fpp_use_suggested_check.setChecked(False)
+            self.place_fpp_w_spin.setValue(self.modular_width_spin.value())
+            self.place_fpp_h_spin.setValue(self.modular_height_spin.value())
+        finally:
+            self._syncing = False
+
+    def _on_fpp_fit_cell_clicked(self) -> None:
+        self._fpp_fit_cell_mode = True
+        self._syncing = True
+        try:
+            self.place_fpp_use_suggested_check.setChecked(False)
+        finally:
+            self._syncing = False
 
     def _on_modular_preset_changed(self) -> None:
         sz = self.modular_preset_combo.currentData()

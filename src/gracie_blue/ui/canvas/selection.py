@@ -7,6 +7,7 @@ from PySide6.QtCore import QPointF, QRectF, Qt
 from PySide6.QtGui import (
     QBrush,
     QColor,
+    QFont,
     QPen,
 )
 from PySide6.QtWidgets import (
@@ -14,9 +15,11 @@ from PySide6.QtWidgets import (
     QGraphicsLineItem,
     QGraphicsPolygonItem,
     QGraphicsRectItem,
+    QGraphicsSimpleTextItem,
 )
 
 from gracie_blue.geometry import (
+    cell_placement_polygon,
     is_modular_grid,
 )
 from gracie_blue.models import (
@@ -147,6 +150,10 @@ class CanvasSelectionMixin:
     def freeform_handle_positions_in(self) -> dict[str, Point]:
         """Return active manipulation handle positions in quilt inches."""
         return dict(self._freeform_handles_in)
+
+    def cell_transform_handle_positions_in(self) -> dict[str, Point]:
+        """Return active fixed-grid cell transform handle positions in quilt inches."""
+        return dict(self._cell_transform_handles_in)
 
     @property
     def freeform_node_edit_mode(self) -> bool:
@@ -396,11 +403,16 @@ class CanvasSelectionMixin:
 
         box_pen = QPen(QColor("#2563EB"), 1.6, Qt.PenStyle.DashLine)
         box_pen.setCosmetic(True)
-        box_rect = QRectF(
-            self.inches_to_scene(min_x, min_y),
-            self.inches_to_scene(max_x, max_y),
-        )
-        box_item = QGraphicsRectItem(box_rect)
+        if kind == "block" and len(world_pts) == 4:
+            box_item: QGraphicsPolygonItem | QGraphicsRectItem = QGraphicsPolygonItem(
+                self._polygon_from_inches(world_pts)
+            )
+        else:
+            box_rect = QRectF(
+                self.inches_to_scene(min_x, min_y),
+                self.inches_to_scene(max_x, max_y),
+            )
+            box_item = QGraphicsRectItem(box_rect)
         box_item.setPen(box_pen)
         box_item.setBrush(Qt.BrushStyle.NoBrush)
         box_item.setZValue(960.0)
@@ -410,34 +422,58 @@ class CanvasSelectionMixin:
         if layer.locked:
             return
 
-        # Stem + rotate handle above top center
         zoom = max(0.15, self.current_zoom())
         stem_len_in = max(1.2, 24.0 / (SCENE_UNITS_PER_INCH * zoom))
-        rot_pt = (mid_x, min_y - stem_len_in)
+        handle_pen = QPen(QColor("#2563EB"), 1.8)
+        handle_brush = QBrush(QColor("#FFFFFF"))
+
+        if kind == "block" and len(world_pts) == 4:
+            tl, tr, br, bl = world_pts
+            mid_top = ((tl[0] + tr[0]) * 0.5, (tl[1] + tr[1]) * 0.5)
+            mid_right = ((tr[0] + br[0]) * 0.5, (tr[1] + br[1]) * 0.5)
+            mid_bottom = ((br[0] + bl[0]) * 0.5, (br[1] + bl[1]) * 0.5)
+            mid_left = ((bl[0] + tl[0]) * 0.5, (bl[1] + tl[1]) * 0.5)
+            handles: dict[str, Point] = {
+                "tl": tl,
+                "tr": tr,
+                "br": br,
+                "bl": bl,
+                "top": mid_top,
+                "right": mid_right,
+                "bottom": mid_bottom,
+                "left": mid_left,
+            }
+            rad = math.radians(_rot)
+            rot_pt = (
+                mid_top[0] + math.sin(rad) * stem_len_in,
+                mid_top[1] - math.cos(rad) * stem_len_in,
+            )
+            p_top = self.inches_to_scene(*mid_top)
+            p_rot = self.inches_to_scene(*rot_pt)
+        else:
+            rot_pt = (mid_x, min_y - stem_len_in)
+            p_top = self.inches_to_scene(mid_x, min_y)
+            p_rot = self.inches_to_scene(*rot_pt)
+            handles = {
+                "tl": (min_x, min_y),
+                "tr": (max_x, min_y),
+                "br": (max_x, max_y),
+                "bl": (min_x, max_y),
+            }
 
         stem_pen = QPen(QColor("#2563EB"), 1.5)
         stem_pen.setCosmetic(True)
-        p_top = self.inches_to_scene(mid_x, min_y)
-        p_rot = self.inches_to_scene(*rot_pt)
         stem = QGraphicsLineItem(p_top.x(), p_top.y(), p_rot.x(), p_rot.y())
         stem.setPen(stem_pen)
         stem.setZValue(962.0)
         self._scene.addItem(stem)
         self._freeform_overlay_items.append(stem)
 
-        # Corner scale handles + top rotate handle (fixed crisp screen size)
-        handle_pen = QPen(QColor("#2563EB"), 1.8)
-        handle_brush = QBrush(QColor("#FFFFFF"))
-        corners = {
-            "tl": (min_x, min_y),
-            "tr": (max_x, min_y),
-            "br": (max_x, max_y),
-            "bl": (min_x, max_y),
-        }
-        for name, pt in corners.items():
+        for name, pt in handles.items():
             self._freeform_handles_in[name] = pt
             sp = self.inches_to_scene(*pt)
-            h_item = QGraphicsRectItem(-5.0, -5.0, 10.0, 10.0)
+            sz = 4.0 if name in ("top", "right", "bottom", "left") else 5.0
+            h_item = QGraphicsRectItem(-sz, -sz, sz * 2.0, sz * 2.0)
             h_item.setFlag(QGraphicsRectItem.GraphicsItemFlag.ItemIgnoresTransformations, True)
             h_item.setPos(sp)
             h_item.setPen(handle_pen)
@@ -511,11 +547,26 @@ class CanvasSelectionMixin:
             for c in range(min_c, max_c + 1)
         ]
 
+    def _hit_cell_transform_handle(self, x_in: float, y_in: float) -> str | None:
+        if not self._cell_transform_handles_in:
+            return None
+        zoom = max(0.15, self.current_zoom())
+        tol_in = max(0.6, 12.0 / (SCENE_UNITS_PER_INCH * zoom))
+        best_name: str | None = None
+        best_dist = tol_in
+        for name, (hx, hy) in self._cell_transform_handles_in.items():
+            d = math.hypot(x_in - hx, y_in - hy)
+            if d <= best_dist:
+                best_dist = d
+                best_name = name
+        return best_name
+
     def _rebuild_selection_overlay(self) -> None:
         for item in self._selection_items:
-            if item.scene() is self._scene:
-                self._scene.removeItem(item)
+            if hasattr(item, "scene") and item.scene() is self._scene:  # type: ignore[union-attr]
+                self._scene.removeItem(item)  # type: ignore[arg-type]
         self._selection_items.clear()
+        self._cell_transform_handles_in.clear()
 
         if self._active_geometry is None or not self._selected_cells:
             return
@@ -535,6 +586,159 @@ class CanvasSelectionMixin:
             item.setZValue(950.0)
             self._scene.addItem(item)
             self._selection_items.append(item)
+
+        # Render 8-point Smart Transform + Rotate + Center Move handles for a single placed cell
+        if (
+            len(self._selected_cells) != 1
+            or self._document is None
+            or self._active_layer_id is None
+        ):
+            return
+        try:
+            active_layer = self._document.get_layer(self._active_layer_id)
+        except KeyError:
+            return
+        if not isinstance(active_layer, GridLayer) or active_layer.locked:
+            return
+        cell_key = self._selected_cells[0]
+        placement = active_layer.cells.get(cell_key)
+        if placement is None or placement.block_key not in self._document.blocks:
+            return
+        try:
+            unclipped = (
+                self._active_geometry.unclipped_cell_polygon(cell_key)
+                if hasattr(self._active_geometry, "unclipped_cell_polygon")
+                else self._active_geometry.cell_polygon(cell_key)
+            )
+        except KeyError:
+            return
+        quad = cell_placement_polygon(unclipped, placement)
+        if len(quad) != 4:
+            return
+
+        # Compute exact rotated corner quad when placement doesn't have custom transform yet
+        if not placement.has_custom_transform():
+            xs = [p[0] for p in unclipped]
+            ys = [p[1] for p in unclipped]
+            cx = (min(xs) + max(xs)) * 0.5
+            cy = (min(ys) + max(ys)) * 0.5
+            hw = max(0.5, (max(xs) - min(xs)) * 0.5)
+            hh = max(0.5, (max(ys) - min(ys)) * 0.5)
+            rad = math.radians(placement.effective_rotation_deg())
+            cos_a, sin_a = math.cos(rad), math.sin(rad)
+            quad = [
+                (cx + px * cos_a - py * sin_a, cy + px * sin_a + py * cos_a)
+                for px, py in ((-hw, -hh), (hw, -hh), (hw, hh), (-hw, hh))
+            ]
+
+        xf_pen = QPen(QColor("#2563EB"), 1.6, Qt.PenStyle.DashLine)
+        xf_pen.setCosmetic(True)
+        xf_poly = QGraphicsPolygonItem(self._polygon_from_inches(quad))
+        xf_poly.setPen(xf_pen)
+        xf_poly.setBrush(Qt.BrushStyle.NoBrush)
+        xf_poly.setZValue(960.0)
+        self._scene.addItem(xf_poly)
+        self._selection_items.append(xf_poly)
+
+        tl, tr, br, bl = quad
+        mid_top = ((tl[0] + tr[0]) * 0.5, (tl[1] + tr[1]) * 0.5)
+        mid_right = ((tr[0] + br[0]) * 0.5, (tr[1] + br[1]) * 0.5)
+        mid_bottom = ((br[0] + bl[0]) * 0.5, (br[1] + bl[1]) * 0.5)
+        mid_left = ((bl[0] + tl[0]) * 0.5, (bl[1] + tl[1]) * 0.5)
+        center = (sum(p[0] for p in quad) * 0.25, sum(p[1] for p in quad) * 0.25)
+
+        zoom = max(0.15, self.current_zoom())
+        stem_len_in = max(1.2, 24.0 / (SCENE_UNITS_PER_INCH * zoom))
+        rad = math.radians(placement.effective_rotation_deg())
+        rot_pt = (
+            mid_top[0] + math.sin(rad) * stem_len_in,
+            mid_top[1] - math.cos(rad) * stem_len_in,
+        )
+
+        stem_pen = QPen(QColor("#2563EB"), 1.5)
+        stem_pen.setCosmetic(True)
+        p_top = self.inches_to_scene(*mid_top)
+        p_rot = self.inches_to_scene(*rot_pt)
+        stem = QGraphicsLineItem(p_top.x(), p_top.y(), p_rot.x(), p_rot.y())
+        stem.setPen(stem_pen)
+        stem.setZValue(962.0)
+        self._scene.addItem(stem)
+        self._selection_items.append(stem)
+
+        handle_pen = QPen(QColor("#2563EB"), 1.8)
+        handle_brush = QBrush(QColor("#FFFFFF"))
+        scale_handles = {
+            "tl": tl,
+            "tr": tr,
+            "br": br,
+            "bl": bl,
+            "top": mid_top,
+            "right": mid_right,
+            "bottom": mid_bottom,
+            "left": mid_left,
+        }
+        for name, pt in scale_handles.items():
+            self._cell_transform_handles_in[name] = pt
+            sp = self.inches_to_scene(*pt)
+            sz = 4.0 if name in ("top", "right", "bottom", "left") else 5.0
+            h_item = QGraphicsRectItem(-sz, -sz, sz * 2.0, sz * 2.0)
+            h_item.setFlag(QGraphicsRectItem.GraphicsItemFlag.ItemIgnoresTransformations, True)
+            h_item.setPos(sp)
+            h_item.setPen(handle_pen)
+            h_item.setBrush(handle_brush)
+            h_item.setZValue(970.0)
+            self._scene.addItem(h_item)
+            self._selection_items.append(h_item)
+
+        self._cell_transform_handles_in["rotate"] = rot_pt
+        rot_item = QGraphicsEllipseItem(-5.5, -5.5, 11.0, 11.0)
+        rot_item.setFlag(QGraphicsEllipseItem.GraphicsItemFlag.ItemIgnoresTransformations, True)
+        rot_item.setPos(p_rot)
+        rot_item.setPen(handle_pen)
+        rot_item.setBrush(QBrush(QColor("#DBEAFE")))
+        rot_item.setZValue(972.0)
+        self._scene.addItem(rot_item)
+        self._selection_items.append(rot_item)
+
+        self._cell_transform_handles_in["move"] = center
+        move_item = QGraphicsEllipseItem(-4.5, -4.5, 9.0, 9.0)
+        move_item.setFlag(QGraphicsEllipseItem.GraphicsItemFlag.ItemIgnoresTransformations, True)
+        move_item.setPos(self.inches_to_scene(*center))
+        move_item.setPen(handle_pen)
+        move_item.setBrush(QBrush(QColor("#FFFFFF")))
+        move_item.setZValue(971.0)
+        self._scene.addItem(move_item)
+        self._selection_items.append(move_item)
+
+    def _update_transform_hud(
+        self,
+        text: str,
+        pos_in: Point,
+        *,
+        warning: bool = False,
+    ) -> None:
+        if self._transform_hud_item is None or self._transform_hud_item.scene() is not self._scene:
+            hud = QGraphicsSimpleTextItem()
+            hud.setFlag(QGraphicsSimpleTextItem.GraphicsItemFlag.ItemIgnoresTransformations, True)
+            f = QFont()
+            f.setPointSize(9)
+            f.setBold(True)
+            hud.setFont(f)
+            hud.setZValue(990.0)
+            self._scene.addItem(hud)
+            self._transform_hud_item = hud
+        self._transform_hud_item.setText(text)
+        self._transform_hud_item.setBrush(
+            QBrush(QColor("#B45309") if warning else QColor("#1D4ED8"))
+        )
+        sp = self.inches_to_scene(pos_in[0], pos_in[1])
+        self._transform_hud_item.setPos(sp.x() + 12.0, sp.y() + 12.0)
+
+    def _clear_transform_hud(self) -> None:
+        if self._transform_hud_item is not None:
+            if self._transform_hud_item.scene() is self._scene:
+                self._scene.removeItem(self._transform_hud_item)
+            self._transform_hud_item = None
 
     @staticmethod
     def _get_item_xy(layer: object, kind: str, item_id: str) -> Point | None:

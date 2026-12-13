@@ -39,8 +39,17 @@ from gracie_blue.ui.swatch_importer import BatchImportFabricsDialog, SwatchImpor
 class MainWindowFabricsStashMixin:
     """MainWindowFabricsStashMixin for MainWindow."""
 
+    def _should_auto_switch_tool(self) -> bool:
+        if not self._ui_ready or self._refreshing_palette or self._sampling_eyedropper:
+            return False
+        active = self.canvas.active_tool
+        if active.value in ("eyedropper", "draw_freeform"):
+            return False
+        return True
+
     def _on_palette_block_selected(self, block: Block) -> None:
         self.tool_options.set_selected_block_name(block.name)
+        self.tool_options.set_active_fpp_suggested_size(None)
         self._sync_grid_mode_ui()
         if self.tool_options.modular_grid_mode:
             eff_sugg = block.effective_suggested_size_in()
@@ -51,15 +60,29 @@ class MainWindowFabricsStashMixin:
                 cur_w = self.tool_options.modular_width_spin.value()
                 new_h = max(1.0, min(60.0, round((cur_w / block.aspect_ratio) * 4.0) / 4.0))
                 self.tool_options.modular_height_spin.setValue(new_h)
+        if self._should_auto_switch_tool() and self.canvas.active_tool.value != "place_block":
+            from gracie_blue.ui.canvas import CanvasTool
+
+            self.set_tool(CanvasTool.PLACE_BLOCK)
         self._refresh_place_block_coloring_bar()
+        if hasattr(self, "_refresh_block_fpp_properties"):
+            self._refresh_block_fpp_properties()
 
     def _on_palette_fpp_selected(self, pattern: FPPPattern) -> None:
         self.tool_options.set_selected_fpp_name(pattern.name)
+        self.tool_options.set_active_fpp_suggested_size(
+            (pattern.width_in, pattern.height_in),
+            reset_to_suggested=True,
+        )
+        self.tool_options.freeform_size_spin.setValue(max(1.0, pattern.width_in))
         self._sync_grid_mode_ui()
-        if self.tool_options.modular_grid_mode:
-            self.tool_options.modular_width_spin.setValue(max(1.0, pattern.width_in))
-            self.tool_options.modular_height_spin.setValue(max(1.0, pattern.height_in))
+        if self._should_auto_switch_tool() and self.canvas.active_tool.value != "place_block":
+            from gracie_blue.ui.canvas import CanvasTool
+
+            self.set_tool(CanvasTool.PLACE_BLOCK)
         self._refresh_place_block_coloring_bar()
+        if hasattr(self, "_refresh_block_fpp_properties"):
+            self._refresh_block_fpp_properties()
 
     def _on_palette_tab_changed(self) -> None:
         if self.palette.upper_tabs.currentIndex() == 1:
@@ -89,8 +112,19 @@ class MainWindowFabricsStashMixin:
             if slots:
                 self._place_slot_overrides[active_block.name][slots[0]] = fabric
         self._refresh_place_block_coloring_bar()
+        if self._should_auto_switch_tool() and self.canvas.active_tool.value != "recolor":
+            from gracie_blue.ui.canvas import CanvasTool
+
+            self.set_tool(CanvasTool.RECOLOR)
 
     def _refresh_palette(self) -> None:
+        self._refreshing_palette = True
+        try:
+            self._refresh_palette_impl()
+        finally:
+            self._refreshing_palette = False
+
+    def _refresh_palette_impl(self) -> None:
         blocks = list(self._library_repo.list_blocks())
         known_block_ids = {
             b.source_library_id for b in blocks if b.source_library_id is not None

@@ -447,6 +447,10 @@ class CanvasInputMixin:
             self.cursor_moved_in.emit(end_in[0], end_in[1], "")
             event.accept()
             return
+        if self._cell_drag_mode is not None:
+            self._update_cell_transform_drag(x_in, y_in, event.modifiers())
+            event.accept()
+            return
         if self._ff_drag_mode is not None:
             self._update_freeform_drag(x_in, y_in, event.modifiers())
             event.accept()
@@ -479,12 +483,25 @@ class CanvasInputMixin:
             self._is_measuring = False
             event.accept()
             return
+        if self._cell_drag_mode is not None and event.button() == Qt.MouseButton.LeftButton:
+            self._cell_drag_mode = None
+            self._cell_drag_handle = None
+            self._cell_drag_key = None
+            self._cell_drag_layer_id = None
+            self._clear_snap_guides()
+            self._clear_transform_hud()
+            self._update_cursor()
+            self.cell_transform_finished.emit()
+            event.accept()
+            return
         if self._ff_drag_mode is not None and event.button() == Qt.MouseButton.LeftButton:
             self._ff_drag_mode = None
+            self._ff_drag_handle = None
             self._ff_drag_node_index = None
             self._ff_group_drag_origins.clear()
             self._ff_group_drag_bounds = None
             self._clear_snap_guides()
+            self._clear_transform_hud()
             self._update_cursor()
             self.freeform_drag_finished.emit()
             event.accept()
@@ -908,9 +925,19 @@ class CanvasInputMixin:
     ) -> None:
         """Programmatic press-drag-release helper in quilt inches for deterministic testing."""
         self._begin_select_press(self.inches_to_scene(*start_in), modifiers)
-        if self._ff_drag_mode is not None:
+        if self._cell_drag_mode is not None:
+            self._update_cell_transform_drag(end_in[0], end_in[1], modifiers)
+            self._cell_drag_mode = None
+            self._cell_drag_handle = None
+            self._cell_drag_key = None
+            self._cell_drag_layer_id = None
+            self._clear_transform_hud()
+            self.cell_transform_finished.emit()
+        elif self._ff_drag_mode is not None:
             self._update_freeform_drag(end_in[0], end_in[1], modifiers)
             self._ff_drag_mode = None
+            self._ff_drag_handle = None
+            self._clear_transform_hud()
             self.freeform_drag_finished.emit()
 
     def click_inch_point(
@@ -930,6 +957,9 @@ class CanvasInputMixin:
         ):
             self._begin_select_press(scene_pos, modifiers)
             self._ff_drag_mode = None
+            self._ff_drag_handle = None
+            self._cell_drag_mode = None
+            self._cell_drag_handle = None
             self._is_selecting_cells = False
             return
         self._handle_canvas_click(scene_pos, button, modifiers)

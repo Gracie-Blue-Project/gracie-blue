@@ -9,6 +9,7 @@ from PySide6.QtWidgets import (
     QPushButton,
 )
 
+from gracie_blue.geometry.block_builder import SymmetryMode
 from gracie_blue.geometry.fpp import (
     FPPDesignerState,
     next_section_label,
@@ -18,10 +19,12 @@ from gracie_blue.models import (
     Block,
     Fabric,
     is_sketch_fabric,
+    make_sketch_fabric,
 )
 from gracie_blue.ui.dialogs import IMAGE_FILE_FILTER
 from gracie_blue.ui.fabric_color_picker import FabricColorPickerDialog, MatchClosestFabricsDialog
 from gracie_blue.ui.fpp_designer.tools import (
+    EXTENDED_SLOT_COLORS,
     FPPEditorTool,
     section_accent_hex,
 )
@@ -31,6 +34,7 @@ from gracie_blue.ui.icons import (
 from gracie_blue.ui.theme import get_studio_palette
 
 _MAX_QUICK_SECTION_CHIPS = 10
+_MAX_QUICK_SLOT_CHIPS = 10
 
 
 class FPPDialogActionsMixin:
@@ -119,7 +123,7 @@ class FPPDialogActionsMixin:
                 key=section_label_sort_key,
             )
         self._rebuild_section_controls(active_label=new_lbl)
-        self._sync_step_preview()
+        self._sync_ui_from_state()
         if switch_tool:
             self.set_tool(FPPEditorTool.ASSIGN_SECTION)
         return new_lbl
@@ -151,9 +155,14 @@ class FPPDialogActionsMixin:
         self.set_tool(FPPEditorTool.ASSIGN_SECTION)
 
     def _select_slot_chip(self, slot: int) -> None:
-        idx = self.slot_combo.findData(slot)
-        if idx >= 0:
-            self.slot_combo.setCurrentIndex(idx)
+        if slot > self._slot_count:
+            self.add_color_slot(slot, switch_tool=False)
+        for combo in (self.slot_combo, self.quick_slot_combo):
+            idx = combo.findData(slot)
+            if idx >= 0:
+                combo.blockSignals(True)
+                combo.setCurrentIndex(idx)
+                combo.blockSignals(False)
         slot_fab = self._slot_fabrics.get(slot)
         if slot_fab is not None and not is_sketch_fabric(slot_fab):
             self._active_fabric_override = slot_fab
@@ -163,6 +172,76 @@ class FPPDialogActionsMixin:
             self.slot_chip_buttons[slot - 1].setChecked(True)
         self._sync_paint_ui()
         self.set_tool(FPPEditorTool.PAINT_FABRIC)
+
+    def _rebuild_slot_controls(self, *, active_slot: int | None = None) -> None:
+        from PySide6.QtCore import Qt
+
+        cur = max(1, int(active_slot or self.slot_combo.currentData() or 1))
+        if cur > self._slot_count:
+            self._slot_count = cur
+        all_cols = DEFAULT_SLOT_COLORS + EXTENDED_SLOT_COLORS
+        for s_num in range(1, self._slot_count + 1):
+            if s_num not in self._slot_fabrics:
+                self._slot_fabrics[s_num] = make_sketch_fabric(
+                    all_cols[(s_num - 1) % len(all_cols)],
+                    f"Slot {s_num}",
+                )
+
+        for combo in (self.slot_combo, self.quick_slot_combo):
+            combo.blockSignals(True)
+            combo.clear()
+            for s_num in range(1, self._slot_count + 1):
+                combo.addItem(f"Color Slot {s_num}", s_num)
+            idx = combo.findData(cur)
+            if idx >= 0:
+                combo.setCurrentIndex(idx)
+            combo.blockSignals(False)
+
+        for btn in list(self.slot_chip_buttons):
+            self._slot_chip_group.removeButton(btn)
+            self._slot_chips_layout.removeWidget(btn)
+            btn.deleteLater()
+        self.slot_chip_buttons.clear()
+
+        chip_count = min(self._slot_count, _MAX_QUICK_SLOT_CHIPS)
+        for s_num in range(1, chip_count + 1):
+            sbtn = QPushButton(str(s_num))
+            sbtn.setCheckable(True)
+            sbtn.setFixedSize(26, 24)
+            sbtn.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+            sbtn.customContextMenuRequested.connect(
+                lambda _pos, s=s_num: self.pick_slot_fabric(s)
+            )
+            sbtn.clicked.connect(lambda _c=False, s=s_num: self._select_slot_chip(s))
+            self._slot_chip_group.addButton(sbtn, s_num)
+            self._slot_chips_layout.addWidget(sbtn)
+            self.slot_chip_buttons.append(sbtn)
+            if s_num == cur:
+                sbtn.setChecked(True)
+
+        show_paint = self.canvas._tool == FPPEditorTool.PAINT_FABRIC
+        self.quick_slot_combo.setVisible(show_paint and self._slot_count > _MAX_QUICK_SLOT_CHIPS)
+        self._sync_paint_ui()
+
+    def add_color_slot(self, slot_num: int | None = None, *, switch_tool: bool = False) -> int:
+        """Add another color/fabric slot (`7, 8, 9...`) and select it."""
+        target = int(slot_num) if slot_num is not None else self._slot_count + 1
+        if target > self._slot_count:
+            self._slot_count = target
+        self._rebuild_slot_controls(active_slot=target)
+        if switch_tool:
+            self.set_tool(FPPEditorTool.PAINT_FABRIC)
+        return target
+
+    def _on_add_slot(self) -> None:
+        self.add_color_slot(switch_tool=False)
+
+    def _on_add_slot_from_bar(self) -> None:
+        self.add_color_slot(switch_tool=True)
+
+    def _on_quick_slot_combo_changed(self) -> None:
+        slot = int(self.quick_slot_combo.currentData() or 1)
+        self._select_slot_chip(slot)
 
     def set_slot_fabric(self, slot: int, fabric: Fabric) -> None:
         """Assign a Library Fabric or Sketch Color to an FPP color slot."""
@@ -273,6 +352,11 @@ class FPPDialogActionsMixin:
             if chip is not None and not chip.isChecked():
                 chip.setChecked(True)
         self.canvas.set_active_section(lbl)
+        self.sections_panel.sync_from_state(
+            self._state,
+            active_section=lbl,
+            available_sections=self._available_sections,
+        )
         self._sync_step_preview()
 
     def _on_quick_section_combo_changed(self) -> None:
@@ -369,6 +453,17 @@ class FPPDialogActionsMixin:
             return
         self.canvas.set_reference_transform(flip_h=checked)
 
+    def _on_ref_visible_toggled(self, checked: bool) -> None:
+        if self._syncing_ref_ui or not self.canvas.has_reference_photo:
+            return
+        self.canvas.set_reference_photo_visible(checked)
+
+    def _on_toggle_ref_photo_hidden(self) -> None:
+        if self._is_typing_in_input() or not self.canvas.has_reference_photo:
+            return
+        self.canvas.toggle_reference_photo_visible()
+        self._sync_ref_controls()
+
     def _on_ref_opacity_changed(self, value: int) -> None:
         if self.canvas.has_reference_photo:
             self.canvas.set_reference_image(
@@ -416,3 +511,147 @@ class FPPDialogActionsMixin:
         self._save_as_new = False
         self._place_after_save = True
         self.accept()
+
+    # ------------------------------------------------------------------
+    # Sections Panel handlers (Layers-style Section Inspector)
+    # ------------------------------------------------------------------
+
+    def _on_panel_active_section_changed(self, sec_label: str) -> None:
+        cleaned = sec_label.strip().upper()
+        if not cleaned:
+            return
+        if cleaned not in self._available_sections:
+            self.add_section(cleaned, switch_tool=False)
+            return
+        self._rebuild_section_controls(active_label=cleaned)
+        self._sync_step_preview()
+
+    def _on_panel_visibility_toggled(self, sec_label: str, visible: bool) -> None:
+        cleaned = sec_label.strip().upper()
+        currently_hidden = self._state.is_section_hidden(cleaned)
+        if visible == currently_hidden:
+            self._state.toggle_section_hidden(cleaned)
+            self.canvas.rebuild()
+            self._sync_ui_from_state()
+
+    def _on_panel_lock_toggled(self, sec_label: str, locked: bool) -> None:
+        cleaned = sec_label.strip().upper()
+        currently_locked = self._state.is_section_locked(cleaned)
+        if locked != currently_locked:
+            self._state.toggle_section_locked(cleaned)
+            self.canvas.rebuild()
+            self._sync_ui_from_state()
+
+    def _on_panel_solo_toggled(self, sec_label: str) -> None:
+        cleaned = sec_label.strip().upper()
+        self._state.set_section_solo(cleaned)
+        self.canvas.rebuild()
+        self._sync_ui_from_state()
+
+    def _on_panel_section_renamed(self, sec_label: str, friendly_name: str) -> None:
+        if self._state.set_section_name(sec_label, friendly_name):
+            self.canvas.rebuild()
+            self._sync_ui_from_state()
+
+    def _on_panel_sections_reordered(self, new_order: list[str]) -> None:
+        cur = str(self.section_combo.currentData() or "A")
+        mapping = self._state.reorder_sections(new_order)
+        if not mapping:
+            self._sync_ui_from_state()
+            return
+        new_active = mapping.get(cur, cur)
+        self._available_sections = list(self._state.section_labels()) or ["A"]
+        self._rebuild_section_controls(active_label=new_active)
+        self.canvas.rebuild()
+        self._sync_ui_from_state()
+
+    def _on_panel_section_merged(self, src_label: str, target_label: str) -> None:
+        if self._state.merge_section_into(src_label, target_label):
+            dst = target_label.strip().upper()
+            self._available_sections = sorted(
+                (set(self._available_sections) - {src_label.strip().upper()})
+                | set(self._state.section_labels()),
+                key=section_label_sort_key,
+            ) or ["A"]
+            self._rebuild_section_controls(active_label=dst)
+            self.canvas.rebuild()
+            self._sync_ui_from_state()
+
+    def _on_panel_split_islands(self, sec_label: str) -> None:
+        created = self._state.split_disconnected_islands(sec_label)
+        if created:
+            self.canvas.rebuild()
+            self._sync_ui_from_state()
+
+    def _on_panel_delete_section(self, sec_label: str, target_label: str) -> None:
+        src = sec_label.strip().upper()
+        tgt = target_label.strip().upper() or None
+        if self._state.delete_or_reassign_section(src, tgt):
+            self._available_sections = sorted(
+                (set(self._available_sections) - {src}) | set(self._state.section_labels()),
+                key=section_label_sort_key,
+            ) or ["A"]
+            next_active = tgt or (self._available_sections[0] if self._available_sections else "A")
+            self._rebuild_section_controls(active_label=next_active)
+            self.canvas.rebuild()
+            self._sync_ui_from_state()
+
+    def _on_panel_set_anchor(self, sec_label: str, piece_id: int) -> None:
+        if self._state.set_anchor_piece(sec_label, piece_id):
+            self.canvas.rebuild()
+            self._sync_ui_from_state()
+
+    def _on_panel_swap_piece_order(self, sec_label: str, id_a: int, id_b: int) -> None:
+        if self._state.swap_piece_order(sec_label, id_a, id_b):
+            self.canvas.rebuild()
+            self._sync_ui_from_state()
+
+    def _on_panel_move_piece_to_section(self, piece_id: int, target_label: str) -> None:
+        if self._state.assign_section(piece_id, target_label):
+            self.canvas.rebuild()
+            self._sync_ui_from_state()
+
+    def _on_symmetry_changed(self) -> None:
+        mode = self.symmetry_combo.currentData()
+        sym = mode if isinstance(mode, SymmetryMode) else SymmetryMode(str(mode or "none"))
+        self.canvas.set_symmetry_mode(sym)
+
+    def _on_piece_sampled(self, piece_id: int, sample_section: bool) -> None:
+        piece = next((p for p in self._state.pieces if p.piece_id == piece_id), None)
+        if piece is None:
+            return
+        slot = max(1, int(piece.color_slot))
+        if slot > self._slot_count:
+            self.add_color_slot(slot, switch_tool=False)
+        for combo in (self.slot_combo, self.quick_slot_combo):
+            idx = combo.findData(slot)
+            if idx >= 0:
+                combo.blockSignals(True)
+                combo.setCurrentIndex(idx)
+                combo.blockSignals(False)
+        if 1 <= slot <= len(self.slot_chip_buttons):
+            self.slot_chip_buttons[slot - 1].setChecked(True)
+
+        if piece.fabric_name and piece.fabric_name in self._fabrics_by_name:
+            self._active_fabric_override = self._fabrics_by_name[piece.fabric_name]
+        else:
+            sfab = self._slot_fabrics.get(slot)
+            self._active_fabric_override = (
+                sfab if (sfab is not None and not is_sketch_fabric(sfab)) else None
+            )
+        self._sync_paint_ui()
+
+        if sample_section:
+            sec = piece.section_label.strip().upper() or "A"
+            if sec not in self._available_sections:
+                self._available_sections = sorted(
+                    set(self._available_sections) | {sec},
+                    key=section_label_sort_key,
+                )
+            self._rebuild_section_controls(active_label=sec)
+            self._sync_ui_from_state()
+
+        if self.canvas._tool == FPPEditorTool.EYEDROPPER:
+            self.set_tool(
+                FPPEditorTool.ASSIGN_SECTION if sample_section else FPPEditorTool.PAINT_FABRIC
+            )

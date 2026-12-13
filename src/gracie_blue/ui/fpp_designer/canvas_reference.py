@@ -25,6 +25,21 @@ class FPPReferenceMixin:
     def reference_cropped_pixmap(self) -> QPixmap | None:
         return self._ref_cropped_pixmap
 
+    @property
+    def reference_photo_visible(self) -> bool:
+        return self._ref_visible
+
+    def set_reference_photo_visible(self, visible: bool) -> None:
+        self._ref_visible = bool(visible)
+        self.rebuild()
+        self.ref_transform_changed.emit()
+
+    def toggle_reference_photo_visible(self) -> bool:
+        self._ref_visible = not self._ref_visible
+        self.rebuild()
+        self.ref_transform_changed.emit()
+        return self._ref_visible
+
     def load_reference_image(self, path: str, *, opacity: float | None = None) -> bool:
         """Load an unmodified reference photo (original size & aspect ratio) for positioning."""
         if not path:

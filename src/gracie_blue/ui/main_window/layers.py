@@ -32,6 +32,7 @@ from gracie_blue.models import (
     FreeformLayer,
     GridLayer,
     GridSpec,
+    Layer,
     RectBounds,
     ReferenceLayer,
 )
@@ -68,6 +69,8 @@ class MainWindowLayersMixin:
                 active_layer = None
         self.properties_panel.set_layer(active_layer, document=self._document)
         self._sync_grid_mode_ui()
+        if hasattr(self, "_refresh_block_fpp_properties"):
+            self._refresh_block_fpp_properties()
 
     def _next_layer_id_and_name(self) -> tuple[str, str]:
         existing_ids = {layer.id for layer in self._document.layers}
@@ -340,6 +343,51 @@ class MainWindowLayersMixin:
         layer.rotation_deg = 0.0
         self._mark_modified_and_redraw()
         self._refresh_properties_panel()
+
+    def duplicate_layer(self, layer_id: str) -> Layer | None:
+        """Duplicate any layer with a unique ID and name directly above the source layer."""
+        src_idx = next(
+            (i for i, layer in enumerate(self._document.layers) if layer.id == layer_id),
+            None,
+        )
+        if src_idx is None:
+            return None
+        src_layer = self._document.layers[src_idx]
+        cloned = copy.deepcopy(src_layer)
+
+        prefix_map = {
+            "grid": "layer",
+            "border": "border",
+            "freeform": "freeform",
+            "reference": "ref",
+            "fpp": "fpp",
+        }
+        prefix = prefix_map.get(src_layer.type, "layer")
+        existing_ids = {lyr.id for lyr in self._document.layers}
+        idx = len(self._document.layers) + 1
+        while f"{prefix}_{idx}" in existing_ids:
+            idx += 1
+        cloned.id = f"{prefix}_{idx}"
+
+        existing_names = {lyr.name for lyr in self._document.layers}
+        base_name = f"{src_layer.name} Copy"
+        new_name = base_name
+        copy_num = 2
+        while new_name in existing_names:
+            new_name = f"{base_name} {copy_num}"
+            copy_num += 1
+        cloned.name = new_name
+
+        self._document.layers.insert(src_idx + 1, cloned)
+        self.canvas.set_active_layer(cloned.id)
+        self._mark_modified_and_redraw(f"Duplicate {src_layer.name}")
+        self._refresh_layers_panel()
+        return cloned
+
+    def _on_duplicate_active_layer(self) -> None:
+        layer_id = self.canvas.active_layer_id
+        if layer_id is not None:
+            self.duplicate_layer(layer_id)
 
     def delete_layer(self, layer_id: str) -> bool:
         if len(self._document.layers) <= 1:

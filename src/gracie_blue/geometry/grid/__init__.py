@@ -13,6 +13,9 @@ from gracie_blue.geometry.grid.base import _parse_int_pair as _parse_int_pair
 from gracie_blue.geometry.grid.base import _point_in_bounds as _point_in_bounds
 from gracie_blue.geometry.grid.base import _rect_to_polygon as _rect_to_polygon
 from gracie_blue.geometry.grid.base import _resolve_clip_bounds as _resolve_clip_bounds
+from gracie_blue.geometry.grid.base import (
+    cell_placement_polygon as cell_placement_polygon,
+)
 from gracie_blue.geometry.grid.base import clip_polygon_to_convex as clip_polygon_to_convex
 from gracie_blue.geometry.grid.base import is_fabric_only_grid as is_fabric_only_grid
 from gracie_blue.geometry.grid.base import is_modular_grid as is_modular_grid

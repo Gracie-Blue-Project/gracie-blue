@@ -4,6 +4,9 @@ from __future__ import annotations
 
 from gracie_blue.ui.fpp_designer.canvas import FPPEditorCanvas as FPPEditorCanvas
 from gracie_blue.ui.fpp_designer.dialog import FPPDesignerDialog as FPPDesignerDialog
+from gracie_blue.ui.fpp_designer.sections_panel import (
+    FPPSectionsPanelWidget as FPPSectionsPanelWidget,
+)
 from gracie_blue.ui.fpp_designer.tools import FPP_CANVAS_PX as FPP_CANVAS_PX
 from gracie_blue.ui.fpp_designer.tools import FPP_TOOL_HINTS as FPP_TOOL_HINTS
 from gracie_blue.ui.fpp_designer.tools import FPP_TOOL_TITLES as FPP_TOOL_TITLES

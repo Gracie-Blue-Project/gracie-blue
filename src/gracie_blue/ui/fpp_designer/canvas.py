@@ -26,11 +26,17 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from gracie_blue.geometry.block_builder import polygon_interior_point
+from gracie_blue.geometry.block_builder import SymmetryMode, polygon_interior_point
 from gracie_blue.geometry.fpp import (
+    FPPAssemblyValidation,
     FPPDesignerPiece,
     FPPDesignerState,
+    FPPEditableVertex,
+    FPPPieceWarning,
     FPPSectionValidation,
+    FPPSnapResult,
+    convex_hull_polygon,
+    offset_polygon_outward,
 )
 from gracie_blue.models import (
     Fabric,
@@ -58,6 +64,7 @@ class FPPEditorCanvas(FPPReferenceMixin, FPPInputMixin, QGraphicsView):
     state_changed = Signal()
     ref_transform_changed = Signal()
     zoom_changed = Signal(float)
+    piece_sampled = Signal(int, bool)  # piece_id, sample_section
 
     def __init__(
         self,
@@ -80,10 +87,20 @@ class FPPEditorCanvas(FPPReferenceMixin, FPPInputMixin, QGraphicsView):
         self._active_fabric_name: str = ""
         self._grid_divisions: int = 8
         self._snap_enabled: bool = True
+        self._auto_extend: bool = False
+        self._symmetry_mode: SymmetryMode = SymmetryMode.NONE
         self._show_numbers: bool = True
+        self._mirrored_preview: bool = False
+        self._wireframe_mode: bool = False
+        self._show_seam_allowance: bool = False
         self._validations: dict[str, FPPSectionValidation] = {}
+        self._assembly_validation: FPPAssemblyValidation | None = None
+        self._sewability_warnings: list[FPPPieceWarning] = []
+        self._highlighted_piece_id: int | None = None
         self._step_preview_section: str | None = None
         self._step_preview_limit: int = 0
+        self._step_preview_mode: str = "section"  # "section" | "assembly"
+        self._step_preview_assembly_step: int = 0
 
         # Zoom & Pan state
         self._zoom_factor: float = 1.0
@@ -112,8 +129,17 @@ class FPPEditorCanvas(FPPReferenceMixin, FPPInputMixin, QGraphicsView):
         self._drag_start: Point | None = None
         self._drag_current: Point | None = None
         self._hover_pt: Point | None = None
+        self._hover_snap: FPPSnapResult | None = None
         self._hover_piece_id: int | None = None
+        self._hover_seam: tuple[int, int, tuple[Point, Point]] | None = None
+        self._angle_snapped: bool = False
         self._merge_first_id: int | None = None
+        self._hover_vertex: FPPEditableVertex | None = None
+        self._vertex_drag_origin: Point | None = None
+        self._vertex_drag_current: Point | None = None
+        self._vertex_drag_snapshot: tuple[list[FPPDesignerPiece], int] | None = None
+        self._vertex_drag_changed: bool = False
+        self._vertex_drag_sections: set[str] = set()
         self._overlay_items: list[object] = []
         self._piece_polys: dict[int, QPolygonF] = {}
 
@@ -188,9 +214,37 @@ class FPPEditorCanvas(FPPReferenceMixin, FPPInputMixin, QGraphicsView):
         self._tool = tool
         self._drag_start = None
         self._drag_current = None
+        self._hover_snap = None
+        self._hover_seam = None
+        self._hover_vertex = None
+        self._vertex_drag_origin = None
+        self._vertex_drag_current = None
+        self._vertex_drag_snapshot = None
+        self._vertex_drag_changed = False
+        self._angle_snapped = False
         self._merge_first_id = None
         self._hover_piece_id = None
         self._stroke_mode = None
+        self.rebuild()
+
+    def set_mirrored_preview(self, enabled: bool) -> None:
+        self._mirrored_preview = bool(enabled)
+        self.rebuild()
+
+    def set_wireframe_mode(self, enabled: bool) -> None:
+        self._wireframe_mode = bool(enabled)
+        self.rebuild()
+
+    def set_show_seam_allowance(self, enabled: bool) -> None:
+        self._show_seam_allowance = bool(enabled)
+        self.rebuild()
+
+    def set_auto_extend(self, enabled: bool) -> None:
+        self._auto_extend = bool(enabled)
+        self._update_interactive_overlay()
+
+    def set_symmetry_mode(self, mode: SymmetryMode) -> None:
+        self._symmetry_mode = mode
         self.rebuild()
 
     def set_active_section(self, label: str) -> None:
@@ -213,8 +267,21 @@ class FPPEditorCanvas(FPPReferenceMixin, FPPInputMixin, QGraphicsView):
         self.rebuild()
 
     def set_step_preview(self, section_label: str | None, step_limit: int) -> None:
+        self._step_preview_mode = "section"
         self._step_preview_section = section_label
         self._step_preview_limit = max(0, int(step_limit))
+        self.rebuild()
+
+    def set_assembly_step_preview(self, step_index: int) -> None:
+        self._step_preview_mode = "assembly"
+        self._step_preview_section = None
+        self._step_preview_assembly_step = max(0, int(step_index))
+        self.rebuild()
+
+    def set_highlighted_piece(self, piece_id: int | None) -> None:
+        if self._highlighted_piece_id == piece_id:
+            return
+        self._highlighted_piece_id = piece_id
         self.rebuild()
 
     def _canvas_rect(self) -> QRectF:
@@ -231,13 +298,17 @@ class FPPEditorCanvas(FPPReferenceMixin, FPPInputMixin, QGraphicsView):
 
     def _norm_to_scene(self, pt: Point) -> QPointF:
         r = self._canvas_rect()
-        return QPointF(r.left() + pt[0] * r.width(), r.top() + pt[1] * r.height())
+        u = (1.0 - pt[0]) if self._mirrored_preview else pt[0]
+        return QPointF(r.left() + u * r.width(), r.top() + pt[1] * r.height())
 
     def _scene_to_norm(self, pos: QPointF) -> Point:
         r = self._canvas_rect()
         u = (pos.x() - r.left()) / max(1.0, r.width())
         v = (pos.y() - r.top()) / max(1.0, r.height())
-        return (max(0.0, min(1.0, u)), max(0.0, min(1.0, v)))
+        u = max(0.0, min(1.0, u))
+        if self._mirrored_preview:
+            u = 1.0 - u
+        return (u, max(0.0, min(1.0, v)))
 
     def _fabric_for_piece(self, piece: FPPDesignerPiece) -> Fabric | None:
         if piece.fabric_name and piece.fabric_name in self._fabrics_by_name:
@@ -275,10 +346,33 @@ class FPPEditorCanvas(FPPReferenceMixin, FPPInputMixin, QGraphicsView):
 
     def rebuild(self) -> None:
         self._validations = self._state.validate_all_sections()
+        self._assembly_validation = self._state.validate_assembly()
+        self._sewability_warnings = self._state.sewability_warnings()
+        warn_by_id = {w.piece_id: w for w in self._sewability_warnings}
         conflicting_ids: set[int] = set()
         for val in self._validations.values():
             if not val.is_valid:
                 conflicting_ids.update(val.conflicting_ids)
+
+        assembly_active_secs: set[str] = set()
+        assembly_joined_secs: set[str] = set()
+        assembly_seam_segs: tuple[tuple[Point, Point], ...] = ()
+        is_assembly_step_mode = (
+            self._step_preview_mode == "assembly"
+            and self._step_preview_assembly_step > 0
+            and self._assembly_validation is not None
+            and len(self._assembly_validation.steps) > 0
+        )
+        if is_assembly_step_mode and self._assembly_validation is not None:
+            idx = min(
+                self._step_preview_assembly_step - 1,
+                len(self._assembly_validation.steps) - 1,
+            )
+            cur_step = self._assembly_validation.steps[idx]
+            assembly_active_secs = set(cur_step.left_sections) | set(cur_step.right_sections)
+            for prev in self._assembly_validation.steps[: idx + 1]:
+                assembly_joined_secs.update(prev.result_sections)
+            assembly_seam_segs = cur_step.seam_segments
 
         self._scene.clear()
         self._overlay_items.clear()
@@ -344,31 +438,48 @@ class FPPEditorCanvas(FPPReferenceMixin, FPPInputMixin, QGraphicsView):
         label_font = QFont("Sans Serif", 9)
         label_font.setBold(True)
         for piece in self._state.pieces:
-            is_step_mode = self._step_preview_section is not None
+            is_sec_visible = self._state.is_section_visible(piece.section_label)
+            is_step_mode = (
+                self._step_preview_mode == "section"
+                and self._step_preview_section is not None
+            )
             in_step_sec = piece.section_label == self._step_preview_section
             hidden_by_step = (
                 is_step_mode
                 and in_step_sec
                 and piece.piece_number > self._step_preview_limit
             )
+            hidden_by_assembly = (
+                is_assembly_step_mode
+                and piece.section_label not in assembly_joined_secs
+            )
+            dimmed_by_visibility = not is_sec_visible
+            is_dimmed = hidden_by_step or hidden_by_assembly or dimmed_by_visibility
             is_active_step = (
                 is_step_mode
                 and in_step_sec
                 and piece.piece_number == self._step_preview_limit
             )
+            is_active_assembly_sec = (
+                is_assembly_step_mode
+                and piece.section_label in assembly_active_secs
+            )
             is_conflict = piece.piece_id in conflicting_ids
             is_merge_sel = piece.piece_id == self._merge_first_id
+            is_tree_sel = piece.piece_id == self._highlighted_piece_id
 
             qpoly = QPolygonF([self._norm_to_scene(pt) for pt in piece.points])
             self._piece_polys[piece.piece_id] = qpoly
             poly_item = QGraphicsPolygonItem(qpoly)
 
+            fill = QColor(self._fill_color_for_piece(piece))
             piece_fab = self._fabric_for_piece(piece)
             use_texture = (
                 piece_fab is not None
                 and bool(piece_fab.image_path)
-                and not hidden_by_step
+                and not is_dimmed
                 and not is_conflict
+                and not self._wireframe_mode
                 and not (self._tool == FPPEditorTool.POSITION_PHOTO and is_adjusting_photo)
             )
             if use_texture and piece_fab is not None:
@@ -377,11 +488,18 @@ class FPPEditorCanvas(FPPReferenceMixin, FPPInputMixin, QGraphicsView):
                 if ref_has_img:
                     poly_item.setOpacity(125.0 / 255.0)
             else:
-                fill = QColor(self._fill_color_for_piece(piece))
-                if self._tool == FPPEditorTool.POSITION_PHOTO and is_adjusting_photo:
+                if self._wireframe_mode:
+                    fill = (
+                        QColor(239, 68, 68, 55)
+                        if (is_conflict and is_sec_visible)
+                        else QColor(0, 0, 0, 0)
+                    )
+                elif self._tool == FPPEditorTool.POSITION_PHOTO and is_adjusting_photo:
                     fill.setAlpha(32)
-                elif hidden_by_step:
-                    fill = QColor(229, 231, 235, 75)
+                elif dimmed_by_visibility:
+                    fill.setAlpha(38)
+                elif hidden_by_step or hidden_by_assembly:
+                    fill = QColor(229, 231, 235, 70)
                 elif is_conflict:
                     fill = QColor(239, 68, 68, 175)
                 elif ref_has_img:
@@ -391,12 +509,21 @@ class FPPEditorCanvas(FPPReferenceMixin, FPPInputMixin, QGraphicsView):
             sec_col = section_accent_qcolor(piece.section_label)
             if is_active_step:
                 pen = QPen(QColor("#F59E0B"), 3.2)
+            elif is_tree_sel:
+                pen = QPen(QColor("#0EA5E9"), 3.0)
             elif is_merge_sel:
                 pen = QPen(QColor("#EC4899"), 3.0, Qt.PenStyle.DashLine)
-            elif is_conflict:
+            elif is_conflict and is_sec_visible:
                 pen = QPen(QColor("#B91C1C"), 2.4)
+            elif dimmed_by_visibility:
+                muted_col = QColor(sec_col)
+                muted_col.setAlpha(60)
+                pen = QPen(muted_col, 1.0)
             else:
-                pen = QPen(sec_col, 1.8)
+                internal_col = QColor(sec_col)
+                base_alpha = 190 if not is_active_assembly_sec else 225
+                internal_col.setAlpha(215 if self._wireframe_mode else base_alpha)
+                pen = QPen(internal_col, 1.7 if self._wireframe_mode else 1.3)
             pen.setJoinStyle(Qt.PenJoinStyle.MiterJoin)
             poly_item.setPen(pen)
             poly_item.setZValue(60.0)
@@ -404,7 +531,7 @@ class FPPEditorCanvas(FPPReferenceMixin, FPPInputMixin, QGraphicsView):
 
             if (
                 self._show_numbers
-                and not hidden_by_step
+                and not is_dimmed
                 and self._tool != FPPEditorTool.POSITION_PHOTO
             ):
                 cx, cy = polygon_interior_point(piece.points)
@@ -412,14 +539,130 @@ class FPPEditorCanvas(FPPReferenceMixin, FPPInputMixin, QGraphicsView):
                 lbl = f"{piece.section_label}{piece.piece_number}"
                 txt = QGraphicsSimpleTextItem(lbl)
                 txt.setFont(label_font)
-                lum = 0.299 * fill.red() + 0.587 * fill.green() + 0.114 * fill.blue()
-                txt.setBrush(
-                    QBrush(QColor("#FFFFFF" if (lum < 125 or is_conflict) else "#111827"))
-                )
+                if self._wireframe_mode:
+                    txt_col = QColor("#B91C1C" if is_conflict else "#0F172A")
+                else:
+                    lum = 0.299 * fill.red() + 0.587 * fill.green() + 0.114 * fill.blue()
+                    txt_col = QColor("#FFFFFF" if (lum < 125 or is_conflict) else "#111827")
+                txt.setBrush(QBrush(txt_col))
                 br = txt.boundingRect()
+                if self._wireframe_mode:
+                    halo = QGraphicsRectItem(
+                        QRectF(
+                            pos.x() - br.width() * 0.5 - 3.0,
+                            pos.y() - br.height() * 0.5 - 1.0,
+                            br.width() + 6.0,
+                            br.height() + 2.0,
+                        )
+                    )
+                    halo.setBrush(QBrush(QColor(255, 255, 255, 200)))
+                    halo.setPen(QPen(Qt.PenStyle.NoPen))
+                    halo.setZValue(64.8)
+                    self._scene.addItem(halo)
                 txt.setPos(pos.x() - br.width() * 0.5, pos.y() - br.height() * 0.5)
                 txt.setZValue(65.0)
                 self._scene.addItem(txt)
+
+            # Tiny-piece / sharp-angle warning badge
+            if (
+                piece.piece_id in warn_by_id
+                and not is_dimmed
+                and self._tool != FPPEditorTool.POSITION_PHOTO
+            ):
+                cx, cy = polygon_interior_point(piece.points)
+                pos = self._norm_to_scene((cx, cy))
+                badge_y = pos.y() + 10.0
+                warn_tri = QPolygonF(
+                    [
+                        QPointF(pos.x(), badge_y - 4.0),
+                        QPointF(pos.x() + 4.5, badge_y + 3.5),
+                        QPointF(pos.x() - 4.5, badge_y + 3.5),
+                    ]
+                )
+                w_item = QGraphicsPolygonItem(warn_tri)
+                w_item.setPen(QPen(QColor("#92400E"), 1.2))
+                w_item.setBrush(QBrush(QColor("#FBBF24")))
+                w_item.setZValue(65.5)
+                self._scene.addItem(w_item)
+
+        # Optional 1/4" Seam Allowance dashed cut outline per visible section
+        if self._show_seam_allowance and self._tool != FPPEditorTool.POSITION_PHOTO:
+            w_in = max(0.1, float(self._state.width_in))
+            h_in = max(0.1, float(self._state.height_in))
+            for lbl in self._state.section_labels():
+                if not self._state.is_section_visible(lbl):
+                    continue
+                sec_pcs = self._state.pieces_in_section(lbl)
+                pts_in = [(pt[0] * w_in, pt[1] * h_in) for p in sec_pcs for pt in p.points]
+                hull = convex_hull_polygon(pts_in)
+                if len(hull) < 3:
+                    continue
+                sa_poly = offset_polygon_outward(hull, 0.25)
+                if len(sa_poly) < 3:
+                    continue
+                qsa = QPolygonF(
+                    [self._norm_to_scene((pt[0] / w_in, pt[1] / h_in)) for pt in sa_poly]
+                )
+                sa_item = QGraphicsPolygonItem(qsa)
+                sa_col = section_accent_qcolor(lbl)
+                sa_col.setAlpha(200)
+                sa_item.setPen(QPen(sa_col, 1.6, Qt.PenStyle.DashLine))
+                sa_item.setBrush(Qt.BrushStyle.NoBrush)
+                sa_item.setZValue(61.2)
+                self._scene.addItem(sa_item)
+
+        # Bold inter-section boundary lines so sections read cleanly apart from internal seams
+        if self._tool != FPPEditorTool.POSITION_PHOTO:
+            for (sa, sb), segs in self._state.inter_section_seams().items():
+                vis_a = self._state.is_section_visible(sa)
+                vis_b = self._state.is_section_visible(sb)
+                if not (vis_a or vis_b):
+                    continue
+                b_col = QColor("#1E293B")
+                b_col.setAlpha(215 if (vis_a and vis_b) else 110)
+                b_pen = QPen(b_col, 2.8)
+                b_pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+                for a, b in segs:
+                    pa = self._norm_to_scene(a)
+                    pb = self._norm_to_scene(b)
+                    seg_item = QGraphicsLineItem(QLineF(pa, pb))
+                    seg_item.setPen(b_pen)
+                    seg_item.setZValue(62.0)
+                    self._scene.addItem(seg_item)
+
+        # Highlight active join seam in Section Assembly step-through mode
+        if is_assembly_step_mode and assembly_seam_segs:
+            step_pen = QPen(QColor("#0284C7"), 4.0)
+            step_pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+            for a, b in assembly_seam_segs:
+                line_item = QGraphicsLineItem(
+                    QLineF(self._norm_to_scene(a), self._norm_to_scene(b))
+                )
+                line_item.setPen(step_pen)
+                line_item.setZValue(63.5)
+                self._scene.addItem(line_item)
+
+        # Inter-section Y-seam / pinwheel conflict highlights (amber dashed + junction dots)
+        if self._assembly_validation is not None and self._assembly_validation.conflicts:
+            warn_pen = QPen(QColor("#D97706"), 3.6, Qt.PenStyle.DashLine)
+            warn_pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+            dot_pen = QPen(QColor("#92400E"), 1.6)
+            dot_brush = QBrush(QColor("#F59E0B"))
+            for conflict in self._assembly_validation.conflicts:
+                for a, b in conflict.segments:
+                    w_line = QGraphicsLineItem(
+                        QLineF(self._norm_to_scene(a), self._norm_to_scene(b))
+                    )
+                    w_line.setPen(warn_pen)
+                    w_line.setZValue(64.0)
+                    self._scene.addItem(w_line)
+                for jpt in conflict.junction_points:
+                    sp = self._norm_to_scene(jpt)
+                    j_dot = QGraphicsEllipseItem(sp.x() - 6.0, sp.y() - 6.0, 12.0, 12.0)
+                    j_dot.setPen(dot_pen)
+                    j_dot.setBrush(dot_brush)
+                    j_dot.setZValue(64.5)
+                    self._scene.addItem(j_dot)
 
         # Photo transform handles (when positioning an unlocked reference photo)
         if (
@@ -482,5 +725,56 @@ class FPPEditorCanvas(FPPReferenceMixin, FPPInputMixin, QGraphicsView):
                     d.setBrush(dot_brush)
                     d.setZValue(66.0)
                     self._scene.addItem(d)
+
+        # Symmetry mirror axis guides when drafting with symmetry active
+        if (
+            self._tool == FPPEditorTool.SPLIT_LINE
+            and self._symmetry_mode != SymmetryMode.NONE
+        ):
+            axis_pen = QPen(QColor(124, 58, 237, 150), 1.4, Qt.PenStyle.DashDotLine)
+            if self._symmetry_mode in (SymmetryMode.MIRROR_H, SymmetryMode.MIRROR_4):
+                ax_h = QGraphicsLineItem(
+                    QLineF(self._norm_to_scene((0.5, 0.0)), self._norm_to_scene((0.5, 1.0)))
+                )
+                ax_h.setPen(axis_pen)
+                ax_h.setZValue(61.5)
+                self._scene.addItem(ax_h)
+            if self._symmetry_mode in (SymmetryMode.MIRROR_V, SymmetryMode.MIRROR_4):
+                ax_v = QGraphicsLineItem(
+                    QLineF(self._norm_to_scene((0.0, 0.5)), self._norm_to_scene((1.0, 0.5)))
+                )
+                ax_v.setPen(axis_pen)
+                ax_v.setZValue(61.5)
+                self._scene.addItem(ax_v)
+
+        # Editable vertex handles in Edit Vertices mode
+        if self._tool == FPPEditorTool.EDIT_VERTICES:
+            for vert in self._state.editable_vertices():
+                sp = self._norm_to_scene(vert.point)
+                v_col = QColor("#0284C7" if vert.constraint == "free" else "#7C3AED")
+                v_item = QGraphicsEllipseItem(sp.x() - 4.8, sp.y() - 4.8, 9.6, 9.6)
+                v_item.setPen(QPen(v_col, 2.0))
+                v_item.setBrush(QBrush(QColor("#FFFFFF")))
+                v_item.setZValue(68.0)
+                self._scene.addItem(v_item)
+
+        # Mirrored preview watermark pill
+        if self._mirrored_preview:
+            m_txt = QGraphicsSimpleTextItem("MIRRORED (PAPER SIDE)")
+            mf = QFont("Sans Serif", 8)
+            mf.setBold(True)
+            m_txt.setFont(mf)
+            m_txt.setBrush(QBrush(QColor("#FFFFFF")))
+            mbr = m_txt.boundingRect()
+            bx = rect.right() - mbr.width() - 16.0
+            by = rect.top() + 6.0
+            badge = QGraphicsRectItem(QRectF(bx, by, mbr.width() + 10.0, mbr.height() + 4.0))
+            badge.setBrush(QBrush(QColor(124, 58, 237, 215)))
+            badge.setPen(QPen(Qt.PenStyle.NoPen))
+            badge.setZValue(75.5)
+            m_txt.setPos(bx + 5.0, by + 2.0)
+            m_txt.setZValue(76.0)
+            self._scene.addItem(badge)
+            self._scene.addItem(m_txt)
 
         self._update_interactive_overlay()

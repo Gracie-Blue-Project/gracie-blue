@@ -381,7 +381,28 @@ class MainWindowContextMenuMixin:
                     if cell_pl is not None
                     else None
                 )
+                if cell_pl is not None and cell_blk is not None:
+                    if cell_pl.has_custom_transform():
+                        r_fit = menu.addAction(
+                            "Reset Transform / Fit Cell",
+                            lambda lid=layer_id, ck=cell_key: (
+                                self._on_placed_block_reset_requested(lid, "cell", ck, "fit_cell")
+                            ),
+                        )
+                        r_fit.setEnabled(not locked)
+                    if cell_blk.effective_suggested_size_in() is not None:
+                        r_sugg = menu.addAction(
+                            "Reset to Suggested Size",
+                            lambda lid=layer_id, ck=cell_key: (
+                                self._on_placed_block_reset_requested(lid, "cell", ck, "suggested")
+                            ),
+                        )
+                        r_sugg.setEnabled(not locked)
                 if cell_pl is not None and cell_blk is not None and cell_blk.is_fpp:
+                    eff_cw, eff_ch = cell_pl.effective_size_in(
+                        target_layer.grid_spec.cell_width_in,
+                        target_layer.grid_spec.cell_height_in,
+                    )
                     efpp_act = menu.addAction(
                         "Edit FPP Pattern in FPP Designer…",
                         lambda bk=cell_pl.block_key: self.edit_placed_fpp_block(bk),
@@ -389,8 +410,8 @@ class MainWindowContextMenuMixin:
                     efpp_act.setEnabled(not locked)
                     menu.addAction(
                         "Export 1:1 Mirrored FPP PDF…",
-                        lambda bk=cell_pl.block_key, w=target_layer.grid_spec.cell_width_in,
-                        h=target_layer.grid_spec.cell_height_in, sf=cell_pl.slot_fabrics,
+                        lambda bk=cell_pl.block_key, w=eff_cw,
+                        h=eff_ch, sf=cell_pl.slot_fabrics,
                         po=cell_pl.patch_overrides: self.export_placed_fpp_block_pdf(
                             bk,
                             width_in=w,

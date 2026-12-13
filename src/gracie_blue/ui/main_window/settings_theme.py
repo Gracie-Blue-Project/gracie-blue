@@ -17,6 +17,9 @@ from gracie_blue.ui.start_screen import (
 )
 from gracie_blue.ui.theme import ThemeName, build_studio_stylesheet, get_studio_palette
 
+WINDOW_STATE_VERSION = 2
+CANVAS_WORKSPACE_STATE_VERSION = 2
+
 
 class MainWindowSettingsMixin:
     """MainWindowSettingsMixin for MainWindow."""
@@ -205,7 +208,24 @@ class MainWindowSettingsMixin:
             self.restoreGeometry(geom)  # type: ignore[arg-type]
         state = self._settings.value("window/state")
         if state is not None:
-            self.restoreState(state)  # type: ignore[arg-type]
+            self.restoreState(state, WINDOW_STATE_VERSION)  # type: ignore[arg-type]
+        ws_state = self._settings.value("window/canvas_workspace_state")
+        if ws_state is not None:
+            self.canvas_workspace.restoreState(ws_state, CANVAS_WORKSPACE_STATE_VERSION)  # type: ignore[arg-type]
+
+        # Defensive guard: never allow outer MainWindow to steal canvas_workspace toolbars
+        from PySide6.QtCore import Qt
+
+        default_areas = {
+            self.tools_toolbar: Qt.ToolBarArea.LeftToolBarArea,
+            self.studios_toolbar: Qt.ToolBarArea.TopToolBarArea,
+            self.options_toolbar: Qt.ToolBarArea.TopToolBarArea,
+        }
+        for tb, default_area in default_areas.items():
+            if self.toolBarArea(tb) != Qt.ToolBarArea.NoToolBarArea:
+                self.removeToolBar(tb)
+                self.canvas_workspace.addToolBar(default_area, tb)
+                tb.setVisible(True)
 
     def save_studio_settings(self) -> None:
         """Persist current preferences and window/dock layout via QSettings."""
@@ -217,7 +237,11 @@ class MainWindowSettingsMixin:
         self.preferences.save_to_qsettings(self._settings)
         self._settings.setValue("ui/workspace", self._workspace_preset)
         self._settings.setValue("window/geometry", self.saveGeometry())
-        self._settings.setValue("window/state", self.saveState())
+        self._settings.setValue("window/state", self.saveState(WINDOW_STATE_VERSION))
+        self._settings.setValue(
+            "window/canvas_workspace_state",
+            self.canvas_workspace.saveState(CANVAS_WORKSPACE_STATE_VERSION),
+        )
         self._settings.sync()
 
     def show_settings(self) -> None:

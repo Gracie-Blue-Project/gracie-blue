@@ -15,6 +15,7 @@ from PySide6.QtWidgets import (
     QGraphicsPolygonItem,
     QGraphicsRectItem,
     QGraphicsScene,
+    QGraphicsSimpleTextItem,
     QGraphicsView,
     QWidget,
 )
@@ -87,6 +88,13 @@ class QuiltCanvasView(
     freeform_polygon_points_changed = Signal(str, str, list)  # layer_id, poly_id, list[Point]
     freeform_node_edit_toggled = Signal(bool)
     freeform_drag_finished = Signal()
+    freeform_block_resized = Signal(
+        str, str, float, float, float, float, float
+    )  # layer_id, item_id, x_in, y_in, width_in, height_in, rotation_deg
+    cell_transform_changed = Signal(
+        str, str, float, float, float, float, float
+    )  # layer_id, cell_key, custom_w_in, custom_h_in, offset_x_in, offset_y_in, free_rot_deg
+    cell_transform_finished = Signal()
     freeform_item_delete_requested = Signal(str, str, str)  # layer_id, item_kind, item_id
     freeform_multi_delete_requested = Signal(str, list)  # layer_id, list[tuple[str, str]]
     canvas_point_clicked = Signal(
@@ -134,9 +142,25 @@ class QuiltCanvasView(
         self._reference_items: list[QGraphicsPixmapItem] = []
         self._quilting_items: list[QGraphicsPathItem] = []
         self._selected_cells: list[str] = []
-        self._selection_items: list[QGraphicsPolygonItem] = []
+        self._selection_items: list[object] = []
         self._select_anchor_cell: str | None = None
         self._is_selecting_cells: bool = False
+        self._cell_transform_handles_in: dict[str, Point] = {}
+        self._cell_drag_mode: str | None = None  # "move" | "scale" | "rotate"
+        self._cell_drag_handle: str | None = None
+        self._cell_drag_layer_id: str | None = None
+        self._cell_drag_key: str | None = None
+        self._cell_drag_start_in: Point = (0.0, 0.0)
+        self._cell_drag_orig: tuple[float, float, float, float, float, float, float] = (
+            0.0,
+            0.0,
+            12.0,
+            12.0,
+            0.0,
+            0.0,
+            0.0,
+        )
+        self._transform_hud_item: QGraphicsSimpleTextItem | None = None
         self._is_painting_cells: bool = False
         self._last_painted_cell: str | None = None
         self._paint_stroke_any: bool = False
@@ -153,6 +177,8 @@ class QuiltCanvasView(
         self._freeform_overlay_items: list[object] = []
         self._freeform_handles_in: dict[str, Point] = {}
         self._ff_drag_mode: str | None = None  # "move" | "group_move" | "scale" | "rotate" | "node"
+        self._ff_drag_handle: str | None = None
+        self._ff_drag_orig_size: tuple[float, float] = (12.0, 12.0)
         self._ff_drag_start_in: Point = (0.0, 0.0)
         self._ff_drag_orig: tuple[float, float, float, float] = (0.0, 0.0, 1.0, 0.0)
         self._ff_group_drag_origins: list[tuple[str, str, float, float]] = []

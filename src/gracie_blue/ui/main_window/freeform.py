@@ -139,7 +139,7 @@ class MainWindowFreeformMixin:
         y_in: float,
         *,
         block: Block | None = None,
-        size_in: float = 12.0,
+        size_in: float | None = None,
         rotation_deg: float = 0.0,
     ) -> FloatingBlock | None:
         """Place a freely positioned, rotated reusable block on a FreeformLayer."""
@@ -149,15 +149,19 @@ class MainWindowFreeformMixin:
         target_layer = self._ensure_editable_freeform_layer()
         block_key = self._ensure_document_block_key(chosen_block)
         eff_sugg = chosen_block.effective_suggested_size_in()
-        if chosen_block.is_fpp and eff_sugg is not None:
-            w_in = max(1.0, float(size_in))
-            h_in = max(1.0, round((w_in / max(1e-6, chosen_block.aspect_ratio)) * 4.0) / 4.0)
-        elif chosen_block.is_rectangular or chosen_block.is_polygon_block:
-            w_in = max(1.0, float(size_in))
-            h_in = max(1.0, round((w_in / max(1e-6, chosen_block.aspect_ratio)) * 4.0) / 4.0)
+        if chosen_block.is_fpp and eff_sugg is not None and size_in is None:
+            w_in, h_in = max(1.0, eff_sugg[0]), max(1.0, eff_sugg[1])
         else:
-            w_in = max(1.0, float(size_in))
-            h_in = w_in
+            base_sz = max(1.0, float(size_in if size_in is not None else 12.0))
+            if chosen_block.is_fpp and eff_sugg is not None:
+                w_in = base_sz
+                h_in = max(1.0, round((w_in / max(1e-6, chosen_block.aspect_ratio)) * 4.0) / 4.0)
+            elif chosen_block.is_rectangular or chosen_block.is_polygon_block:
+                w_in = base_sz
+                h_in = max(1.0, round((w_in / max(1e-6, chosen_block.aspect_ratio)) * 4.0) / 4.0)
+            else:
+                w_in = base_sz
+                h_in = w_in
         fb = FloatingBlock(
             id=self._next_freeform_item_id(target_layer, "fblk"),
             name=chosen_block.name,
@@ -186,6 +190,7 @@ class MainWindowFreeformMixin:
     ) -> None:
         if not layer_id or not item_kind or not item_id:
             self.tool_options.set_selected_freeform_label(None)
+            self._refresh_block_fpp_properties()
             return
         if self.canvas.active_layer_id != layer_id:
             self.select_active_layer(layer_id)
@@ -229,6 +234,7 @@ class MainWindowFreeformMixin:
                     item_kind=item_kind,
                     is_freeform_layer=False,
                 )
+        self._refresh_block_fpp_properties()
 
     def _on_canvas_freeform_multi_selected(self, items: list[tuple[str, str, str]]) -> None:
         if len(items) <= 1:
@@ -321,6 +327,7 @@ class MainWindowFreeformMixin:
             record_history=False,
         )
         self.properties_panel.select_freeform_item(item_kind, item_id)
+        self._refresh_block_fpp_properties()
 
     def _on_canvas_freeform_drag_finished(self) -> None:
         self._mark_modified("Transform Freeform Item")

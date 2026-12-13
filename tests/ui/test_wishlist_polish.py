@@ -341,6 +341,7 @@ def test_quick_eyedropper_and_recolor_right_click_workflow(qapp: QApplication) -
         win.canvas.click_inch_point(6.0, 6.0)  # cell 0,0 -> Kona Indigo
 
         assert win.palette.select_fabric_by_name("Kona Ochre")
+        win.set_tool(CanvasTool.PLACE_BLOCK)
         win.canvas.click_inch_point(18.0, 6.0)  # cell 1,0 -> Kona Ochre
 
         grid = win.document.layers[0]

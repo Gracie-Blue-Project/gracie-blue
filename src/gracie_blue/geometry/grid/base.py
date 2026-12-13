@@ -1,11 +1,12 @@
 from __future__ import annotations
 
 import math
+from collections.abc import Sequence
 from typing import Protocol, runtime_checkable
 
 from gracie_blue.geometry.block_builder import polygon_signed_area
 from gracie_blue.models.assets import Point
-from gracie_blue.models.layers import GridSpec, RectBounds
+from gracie_blue.models.layers import CellPlacement, GridSpec, RectBounds
 
 GRID_TYPES: tuple[str, ...] = (
     "square",
@@ -245,4 +246,30 @@ def transform_normalized_polygon(
             flip_v=flip_v,
         )
         for pt in points
+    ]
+
+
+def cell_placement_polygon(
+    cell_poly: Sequence[Point],
+    placement: CellPlacement,
+) -> list[Point]:
+    """Return the transformed 4-corner quad for a placed cell (custom size/offset/rotation)."""
+    if not placement.has_custom_transform():
+        return list(cell_poly)
+    xs = [p[0] for p in cell_poly]
+    ys = [p[1] for p in cell_poly]
+    cell_w = max(1e-6, max(xs) - min(xs))
+    cell_h = max(1e-6, max(ys) - min(ys))
+    cx = (min(xs) + max(xs)) * 0.5 + placement.offset_x_in
+    cy = (min(ys) + max(ys)) * 0.5 + placement.offset_y_in
+    eff_w, eff_h = placement.effective_size_in(cell_w, cell_h)
+    hw = eff_w * 0.5
+    hh = eff_h * 0.5
+    rad = math.radians(placement.effective_rotation_deg())
+    cos_a = math.cos(rad)
+    sin_a = math.sin(rad)
+    corners = [(-hw, -hh), (hw, -hh), (hw, hh), (-hw, hh)]
+    return [
+        (cx + px * cos_a - py * sin_a, cy + px * sin_a + py * cos_a)
+        for px, py in corners
     ]

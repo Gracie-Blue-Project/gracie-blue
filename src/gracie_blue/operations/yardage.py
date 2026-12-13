@@ -13,6 +13,7 @@ from gracie_blue.geometry.borders import (
 from gracie_blue.geometry.fpp import world_fpp_piece_polygons
 from gracie_blue.geometry.grid import (
     build_sashing_pieces,
+    cell_placement_polygon,
     create_grid_geometry,
     map_patch_to_cell,
 )
@@ -595,10 +596,12 @@ def estimate_yardage(
                 if placement is None or placement.block_key not in doc.blocks:
                     continue
                 block = doc.blocks[placement.block_key]
+                has_custom_xf = placement.has_custom_transform()
+                eff_w, eff_h = placement.effective_size_in(cw_in, ch_in)
                 _record_block_size_warning(
-                    block, cw_in, ch_in, rotation_deg=placement.rotation_deg
+                    block, eff_w, eff_h, rotation_deg=placement.rotation_deg
                 )
-                if is_fast_square:
+                if is_fast_square and not has_custom_xf:
                     is_quarter = (placement.rotation_deg % 180) == 90
                     m_key = (placement.block_key, cw_in, ch_in, is_quarter)
                     metrics = square_patch_metrics.get(m_key)
@@ -635,11 +638,15 @@ def estimate_yardage(
                     if hasattr(geom, "unclipped_cell_polygon")
                     else geom.cell_polygon(cell_key)
                 )
+                target_poly = (
+                    cell_placement_polygon(unclipped, placement) if has_custom_xf else unclipped
+                )
+                patch_rot = 0 if has_custom_xf else placement.rotation_deg
                 for patch in block.patches:
                     pts = map_patch_to_cell(
                         patch.points,
-                        unclipped,
-                        rotation_deg=placement.rotation_deg,
+                        target_poly,
+                        rotation_deg=patch_rot,
                         flip_h=placement.flip_h,
                         flip_v=placement.flip_v,
                         clip_polygon=clip_poly,

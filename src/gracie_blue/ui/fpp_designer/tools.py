@@ -41,11 +41,29 @@ SECTION_ACCENT_PALETTE: tuple[str, ...] = (
 )
 
 
+EXTENDED_SLOT_COLORS: tuple[str, ...] = (
+    "#15803D",  # 7 - Forest
+    "#9333EA",  # 8 - Violet
+    "#E11D48",  # 9 - Crimson
+    "#0284C7",  # 10 - Azure
+    "#CA8A04",  # 11 - Mustard
+    "#0D9488",  # 12 - Teal
+    "#EA580C",  # 13 - Tangerine
+    "#4F46E5",  # 14 - Cobalt
+    "#65A30D",  # 15 - Olive
+    "#BE185D",  # 16 - Berry
+    "#334155",  # 17 - Charcoal
+    "#D97706",  # 18 - Marigold
+)
+
+
 class FPPEditorTool(StrEnum):
     SPLIT_LINE = "split_line"
     ASSIGN_SECTION = "assign_section"
     PAINT_FABRIC = "paint_fabric"
     MERGE_PIECES = "merge_pieces"
+    EYEDROPPER = "eyedropper"
+    EDIT_VERTICES = "edit_vertices"
     POSITION_PHOTO = "position_photo"
 
 
@@ -54,24 +72,35 @@ FPP_TOOL_TITLES: dict[FPPEditorTool, str] = {
     FPPEditorTool.ASSIGN_SECTION: "Assign Section",
     FPPEditorTool.PAINT_FABRIC: "Paint Fabric",
     FPPEditorTool.MERGE_PIECES: "Merge Pieces",
+    FPPEditorTool.EYEDROPPER: "Eyedropper",
+    FPPEditorTool.EDIT_VERTICES: "Edit Vertices",
     FPPEditorTool.POSITION_PHOTO: "Adjust Photo",
 }
 
 FPP_TOOL_HINTS: dict[FPPEditorTool, str] = {
     FPPEditorTool.SPLIT_LINE: (
-        "Split Line (S): Drag a straight seam across pieces (snaps to vertices, edges & grid). "
-        "Wheel zooms, Space+Drag pans."
+        "Split Line (S): Drag a straight seam across pieces (hold Shift for 15° snap; "
+        "Auto-Extend & Symmetry options above). Wheel zooms, Space+Drag pans."
     ),
     FPPEditorTool.ASSIGN_SECTION: (
         "Assign Section (A): Click or drag across pieces to group into the active section "
-        "(keys 1–9 pick sections; + Section adds unlimited sections A–Z, AA…)."
+        "(keys 1–9 pick sections; Alt+Click samples a piece's section; + adds A–Z, AA…)."
     ),
     FPPEditorTool.PAINT_FABRIC: (
-        "Paint Fabric (P): Click or drag across pieces to paint with the active color slot / "
-        "fabric (keys 1–6 pick slot)."
+        "Paint Fabric (P): Click or drag across pieces to paint with active color slot / "
+        "fabric (keys 1–6 pick slot; Alt+Click samples a piece)."
     ),
     FPPEditorTool.MERGE_PIECES: (
-        "Merge Pieces (E): Click two adjacent pieces to merge them across their shared seam."
+        "Merge Pieces (E): Click any highlighted seam to dissolve it in one click, or click "
+        "two adjacent pieces to merge."
+    ),
+    FPPEditorTool.EYEDROPPER: (
+        "Eyedropper (I): Click a piece to sample its fabric/color slot (Shift+Click also "
+        "picks its section)."
+    ),
+    FPPEditorTool.EDIT_VERTICES: (
+        "Edit Vertices (V): Drag any interior or border vertex handle to nudge seams smoothly "
+        "(hold Shift to snap to grid). Locked sections stay fixed."
     ),
     FPPEditorTool.POSITION_PHOTO: (
         "Adjust Photo (M): Drag photo to move, drag corners or scroll to scale (Ctrl+Scroll zooms "
