@@ -124,6 +124,7 @@ class FPPSectionsPanelWidget(QWidget):
         top_row.setContentsMargins(2, 2, 2, 2)
         top_row.setSpacing(4)
         self.active_badge = QLabel("Active: Section A")
+        self.active_badge.setMinimumWidth(0)
         self.active_badge.setStyleSheet(
             "font-weight: 600; padding: 2px 6px; border-radius: 3px;"
         )
@@ -150,11 +151,13 @@ class FPPSectionsPanelWidget(QWidget):
         self.tree.setColumnCount(4)
         self.tree.setHeaderLabels(["Vis", "Lock", "Section", "Status"])
         self.tree.setAlternatingRowColors(True)
+        self.tree.setMinimumWidth(0)
         self.tree.setMinimumHeight(180)
         self.tree.setMaximumHeight(280)
         self.tree.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self.tree.customContextMenuRequested.connect(self._on_context_menu)
         header = self.tree.header()
+        header.setMinimumSectionSize(28)
         header.setStretchLastSection(False)
         header.setSectionResizeMode(COL_VISIBLE, QHeaderView.ResizeMode.ResizeToContents)
         header.setSectionResizeMode(COL_LOCKED, QHeaderView.ResizeMode.ResizeToContents)
@@ -164,7 +167,7 @@ class FPPSectionsPanelWidget(QWidget):
         # Bottom compact action row
         btn_row = QHBoxLayout()
         btn_row.setContentsMargins(2, 2, 2, 2)
-        btn_row.setSpacing(4)
+        btn_row.setSpacing(2)
 
         self.add_sec_btn = self._make_icon_button("Add new empty section label (+ Section)")
         self.move_up_btn = self._make_icon_button(
@@ -176,11 +179,13 @@ class FPPSectionsPanelWidget(QWidget):
         self.anchor_btn = QToolButton(self)
         self.anchor_btn.setText("#1")
         self.anchor_btn.setFixedHeight(26)
+        self.anchor_btn.setStyleSheet("padding: 2px 5px;")
         self.anchor_btn.setToolTip("Set selected piece as Piece #1 (foundation anchor)")
 
         self.split_islands_btn = QToolButton(self)
         self.split_islands_btn.setText("Split")
         self.split_islands_btn.setFixedHeight(26)
+        self.split_islands_btn.setStyleSheet("padding: 2px 5px;")
         self.split_islands_btn.setToolTip(
             "Split disconnected islands in the selected section into separate sections"
         )
@@ -188,6 +193,7 @@ class FPPSectionsPanelWidget(QWidget):
         self.merge_btn = QToolButton(self)
         self.merge_btn.setText("Merge ▾")
         self.merge_btn.setFixedHeight(26)
+        self.merge_btn.setStyleSheet("padding: 2px 5px;")
         self.merge_btn.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
         self.merge_menu = QMenu(self)
         self.merge_btn.setMenu(self.merge_menu)

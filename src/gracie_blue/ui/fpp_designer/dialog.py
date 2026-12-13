@@ -19,6 +19,7 @@ from PySide6.QtWidgets import (
     QPushButton,
     QScrollArea,
     QSlider,
+    QSplitter,
     QVBoxLayout,
     QWidget,
 )
@@ -125,7 +126,7 @@ class FPPDesignerDialog(FPPDialogActionsMixin, QDialog):
         )
 
         self.setWindowTitle("FPP Designer Studio — Foundation Paper Piecing")
-        self.resize(1060, 720)
+        self.resize(1180, 760)
 
         # ---- Left Vertical Icon-First Tool Rail (matches MainWindow & Block Designer) ----
         tool_rail = QWidget()
@@ -412,19 +413,21 @@ class FPPDesignerDialog(FPPDialogActionsMixin, QDialog):
         opt_layout.addWidget(self.btn_zoom_fit)
         opt_layout.addWidget(self.btn_zoom_in)
 
-        # ---- Right Scrollable Studio Inspector (CollapsibleSections) ----
-        inspector_scroll = QScrollArea()
-        inspector_scroll.setWidgetResizable(True)
-        inspector_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-        inspector_scroll.setFixedWidth(352)
-        inspector_scroll.setStyleSheet(
+        # ---- Right Scrollable Studio Inspector (Resizable via QSplitter) ----
+        self.inspector_scroll = QScrollArea()
+        self.inspector_scroll.setWidgetResizable(True)
+        self.inspector_scroll.setHorizontalScrollBarPolicy(
+            Qt.ScrollBarPolicy.ScrollBarAsNeeded
+        )
+        self.inspector_scroll.setMinimumWidth(360)
+        self.inspector_scroll.setStyleSheet(
             f"QScrollArea {{ background-color: {palette.surface_bg}; "
             f"border: none; border-left: 1px solid {palette.border}; }}"
         )
 
-        inspector_host = QWidget()
-        inspector_host.setStyleSheet(f"background-color: {palette.surface_bg};")
-        right_layout = QVBoxLayout(inspector_host)
+        self.inspector_host = QWidget()
+        self.inspector_host.setStyleSheet(f"background-color: {palette.surface_bg};")
+        right_layout = QVBoxLayout(self.inspector_host)
         right_layout.setContentsMargins(10, 8, 10, 10)
         right_layout.setSpacing(10)
 
@@ -475,6 +478,10 @@ class FPPDesignerDialog(FPPDialogActionsMixin, QDialog):
         sec_row = QHBoxLayout()
         sec_row.addWidget(QLabel("Active:"))
         self.section_combo = QComboBox()
+        self.section_combo.setSizeAdjustPolicy(
+            QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon
+        )
+        self.section_combo.setMinimumContentsLength(8)
         self.section_combo.currentIndexChanged.connect(self._on_section_combo_changed)
         self.add_section_btn = QPushButton("+ Section")
         self.add_section_btn.setToolTip(
@@ -534,12 +541,12 @@ class FPPDesignerDialog(FPPDialogActionsMixin, QDialog):
         )
         self.step_mode_combo.currentIndexChanged.connect(self._sync_step_preview)
         self.step_label = QLabel("All")
+        self.step_label.setWordWrap(True)
         self.step_label.setStyleSheet(f"color: {palette.text_secondary};")
         step_row.addWidget(self.step_preview_check)
-        step_row.addWidget(self.step_mode_combo)
-        step_row.addStretch(1)
-        step_row.addWidget(self.step_label)
+        step_row.addWidget(self.step_mode_combo, 1)
         sec_layout.addLayout(step_row)
+        sec_layout.addWidget(self.step_label)
 
         self.step_slider = QSlider(Qt.Orientation.Horizontal)
         self.step_slider.setRange(1, 1)
@@ -654,14 +661,13 @@ class FPPDesignerDialog(FPPDialogActionsMixin, QDialog):
         self.ref_reset_btn.clicked.connect(self.canvas.reset_reference_photo_transform)
 
         ref_tx_row.addWidget(QLabel("Scale:"))
-        ref_tx_row.addWidget(self.ref_scale_spin)
+        ref_tx_row.addWidget(self.ref_scale_spin, 1)
         ref_tx_row.addWidget(QLabel("Rot:"))
-        ref_tx_row.addWidget(self.ref_rot_spin)
-        ref_tx_row.addWidget(self.ref_fit_btn)
-        ref_tx_row.addWidget(self.ref_reset_btn)
+        ref_tx_row.addWidget(self.ref_rot_spin, 1)
         ref_layout.addLayout(ref_tx_row)
 
-        ref_opt_row = QHBoxLayout()
+        ref_btn_row = QHBoxLayout()
+        ref_btn_row.setSpacing(6)
         self.ref_visible_check = QCheckBox("Show Photo (H)")
         self.ref_visible_check.setChecked(True)
         self.ref_visible_check.setEnabled(False)
@@ -669,13 +675,19 @@ class FPPDesignerDialog(FPPDialogActionsMixin, QDialog):
         self.ref_visible_check.toggled.connect(self._on_ref_visible_toggled)
         self.ref_flip_h_check = QCheckBox("Flip H")
         self.ref_flip_h_check.toggled.connect(self._on_ref_flip_toggled)
+        ref_btn_row.addWidget(self.ref_fit_btn)
+        ref_btn_row.addWidget(self.ref_reset_btn)
+        ref_btn_row.addWidget(self.ref_flip_h_check)
+        ref_btn_row.addWidget(self.ref_visible_check)
+        ref_btn_row.addStretch(1)
+        ref_layout.addLayout(ref_btn_row)
+
+        ref_opt_row = QHBoxLayout()
         self.ref_opacity_slider = QSlider(Qt.Orientation.Horizontal)
         self.ref_opacity_slider.setRange(10, 95)
         self.ref_opacity_slider.setValue(50)
         self.ref_opacity_slider.setToolTip("Reference photo opacity")
         self.ref_opacity_slider.valueChanged.connect(self._on_ref_opacity_changed)
-        ref_opt_row.addWidget(self.ref_visible_check)
-        ref_opt_row.addWidget(self.ref_flip_h_check)
         ref_opt_row.addWidget(QLabel("Opacity:"))
         ref_opt_row.addWidget(self.ref_opacity_slider, 1)
         ref_layout.addLayout(ref_opt_row)
@@ -698,15 +710,22 @@ class FPPDesignerDialog(FPPDialogActionsMixin, QDialog):
         right_layout.addWidget(self.template_section)
         right_layout.addStretch(1)
 
-        inspector_scroll.setWidget(inspector_host)
+        self.inspector_scroll.setWidget(self.inspector_host)
 
-        # ---- Main Workspace Row (Tool Rail | Canvas | Inspector) ----
+        # ---- Main Workspace Row (Tool Rail | Split[Canvas | Inspector]) ----
+        self.workspace_splitter = QSplitter(Qt.Orientation.Horizontal)
+        self.workspace_splitter.setChildrenCollapsible(False)
+        self.workspace_splitter.addWidget(self.canvas)
+        self.workspace_splitter.addWidget(self.inspector_scroll)
+        self.workspace_splitter.setStretchFactor(0, 1)
+        self.workspace_splitter.setStretchFactor(1, 0)
+        self.workspace_splitter.setSizes([700, 420])
+
         workspace_row = QHBoxLayout()
         workspace_row.setContentsMargins(0, 0, 0, 0)
         workspace_row.setSpacing(0)
         workspace_row.addWidget(tool_rail)
-        workspace_row.addWidget(self.canvas, 1)
-        workspace_row.addWidget(inspector_scroll)
+        workspace_row.addWidget(self.workspace_splitter, 1)
 
         # ---- Bottom Studio Status Bar & Action Footer ----
         footer = QWidget()

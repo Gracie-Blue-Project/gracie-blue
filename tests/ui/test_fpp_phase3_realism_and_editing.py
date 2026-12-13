@@ -207,3 +207,40 @@ def test_dialog_phase3_view_modes_dynamic_slots_and_photo_hide(
         assert dlg.canvas.reference_photo_visible is True
     finally:
         dlg.close()
+
+
+def test_dialog_right_inspector_fits_without_horizontal_cropping(qapp: QApplication) -> None:
+    st = FPPDesignerState(name="Layout Check Block", width_in=12.0, height_in=12.0)
+    assert st.add_split_line((0.5, 0.0), (0.5, 1.0)) == 1
+    assert st.add_split_line((0.0, 0.5), (1.0, 0.5)) == 2
+    for idx, piece in enumerate(st.pieces):
+        st.assign_section(piece.piece_id, ("A", "B", "C", "D")[idx])
+
+    dlg = FPPDesignerDialog(initial_pattern=st.to_pattern())
+    dlg.show()
+    qapp.processEvents()
+    try:
+        dlg.ref_section.set_expanded(True)
+        asm_idx = dlg.step_mode_combo.findData("assembly")
+        assert asm_idx >= 0
+        dlg.step_mode_combo.setCurrentIndex(asm_idx)
+        dlg.step_preview_check.setChecked(True)
+        dlg.step_slider.setValue(dlg.step_slider.maximum())
+        qapp.processEvents()
+
+        vp_w = dlg.inspector_scroll.viewport().width()
+        host_min_w = dlg.inspector_host.minimumSizeHint().width()
+        assert host_min_w <= vp_w, f"Inspector min width {host_min_w} exceeds viewport {vp_w}"
+
+        host_x = dlg.inspector_host.mapFromGlobal
+        for w in (
+            dlg.auto_number_btn,
+            dlg.sections_panel.auto_num_panel_btn,
+            dlg.sections_panel.delete_btn,
+            dlg.add_slot_btn,
+            dlg.ref_visible_check,
+        ):
+            right_edge = host_x(w.mapToGlobal(w.rect().topRight())).x()
+            assert right_edge <= vp_w, f"Widget {w.text()} cropped on right ({right_edge} > {vp_w})"
+    finally:
+        dlg.close()
