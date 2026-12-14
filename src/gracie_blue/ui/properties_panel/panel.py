@@ -19,6 +19,7 @@ from PySide6.QtWidgets import (
 from gracie_blue.geometry import block_from_fpp_pattern
 from gracie_blue.models import (
     DEFAULT_SINGLE_GRID_LINE_COLOR,
+    BackgroundLayer,
     Block,
     BorderLayer,
     DisplayUnits,
@@ -30,9 +31,11 @@ from gracie_blue.models import (
     Layer,
     QuiltDocument,
     ReferenceLayer,
+    is_sketch_fabric,
     resolve_grid_line_color,
 )
 from gracie_blue.ui.icons import render_fabric_icon, render_fpp_pattern_icon, render_ui_icon
+from gracie_blue.ui.properties_panel.background_section import BackgroundSectionMixin
 from gracie_blue.ui.properties_panel.block_fpp_section import BlockFppPropertiesMixin
 from gracie_blue.ui.properties_panel.border_section import BorderSectionMixin
 from gracie_blue.ui.properties_panel.fpp_section import FPPSectionMixin
@@ -40,6 +43,7 @@ from gracie_blue.ui.properties_panel.freeform_section import FreeformSectionMixi
 from gracie_blue.ui.properties_panel.grid_section import GridSectionMixin
 from gracie_blue.ui.properties_panel.reference_section import ReferenceSectionMixin
 from gracie_blue.ui.properties_panel.widgets import (
+    PAGE_BACKGROUND,
     PAGE_BORDER,
     PAGE_EMPTY,
     PAGE_FPP,
@@ -58,6 +62,7 @@ class PropertiesPanelWidget(
     FreeformSectionMixin,
     ReferenceSectionMixin,
     FPPSectionMixin,
+    BackgroundSectionMixin,
     BlockFppPropertiesMixin,
     QWidget,
 ):
@@ -105,6 +110,10 @@ class PropertiesPanelWidget(
     )  # layer_id, section_id, label, x_in, y_in, width_in, height_in, rotation_deg
     fpp_piece_order_swapped = Signal(str, str, int, int)  # layer_id, section_id, num_a, num_b
     fpp_export_pdf_requested = Signal(str, str)  # layer_id, section_id
+    background_fabric_pick_requested = Signal(str)  # layer_id
+    background_properties_changed = Signal(
+        str, bool, float, float, float, float, str
+    )  # layer_id, fit_to_canvas, x_in, y_in, width_in, height_in, yardage_mode
     block_edit_requested = Signal(object)  # Block
     block_place_tool_requested = Signal()
     fpp_pattern_edit_requested = Signal(object)  # FPPPattern
@@ -194,6 +203,7 @@ class PropertiesPanelWidget(
         self._build_freeform_page()
         self._build_reference_page()
         self._build_fpp_page()
+        self._build_background_page()
         root.addWidget(self.type_stack)
         self._build_block_fpp_sections(root)
         root.addStretch(1)
@@ -465,6 +475,28 @@ class PropertiesPanelWidget(
                 self.type_stack.setCurrentIndex(PAGE_FPP)
                 self.fpp_show_numbers_check.setChecked(layer.show_numbers)
                 self._populate_fpp_sections(layer)
+            elif isinstance(layer, BackgroundLayer):
+                self.type_stack.setCurrentIndex(PAGE_BACKGROUND)
+                fab = (
+                    document.fabrics.get(layer.fabric_id)
+                    if layer.fabric_id is not None
+                    else None
+                )
+                if fab is not None:
+                    self.bg_fabric_btn.setIcon(render_fabric_icon(fab, 18))
+                    suffix = " (sketch)" if is_sketch_fabric(fab) else ""
+                    self.bg_fabric_btn.setText(f"{fab.name}{suffix} ▾")
+                else:
+                    self.bg_fabric_btn.setText("Choose Fabric / Color…")
+                self.bg_fit_canvas_check.setChecked(layer.fit_to_canvas)
+                bounds = layer.effective_bounds_in(document.width_in, document.height_in)
+                self.bg_x_spin.set_inches(bounds.x)
+                self.bg_y_spin.set_inches(bounds.y)
+                self.bg_w_spin.set_inches(bounds.width)
+                self.bg_h_spin.set_inches(bounds.height)
+                ym_idx = self.bg_yardage_mode_combo.findData(layer.yardage_mode)
+                self.bg_yardage_mode_combo.setCurrentIndex(ym_idx if ym_idx >= 0 else 0)
+                self._sync_background_enabled_fields()
             else:
                 self.type_stack.setCurrentIndex(PAGE_EMPTY)
             self._sync_locked_layer_state(layer.locked)
@@ -499,6 +531,7 @@ class PropertiesPanelWidget(
             self.freeform_section.body,
             self.fpp_section.body,
             self.fpp_order_section.body,
+            self.background_section.body,
         ):
             body.setEnabled(editable)
 
@@ -561,6 +594,7 @@ class PropertiesPanelWidget(
             self.reference_section,
             self.fpp_section,
             self.fpp_order_section,
+            self.background_section,
             self.block_props_section,
             self.fpp_pattern_props_section,
         ):

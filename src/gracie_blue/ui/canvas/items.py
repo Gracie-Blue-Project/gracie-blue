@@ -139,3 +139,11 @@ class SashingGraphicsItem(QGraphicsPolygonItem):
         super().__init__(polygon)
         self.layer_id = layer_id
         self.part = part  # "strip" | "cornerstone"
+
+
+class BackgroundGraphicsItem(QGraphicsPolygonItem):
+    """Graphics item representing a solid color or fabric BackgroundLayer."""
+
+    def __init__(self, polygon: QPolygonF, *, layer_id: str) -> None:
+        super().__init__(polygon)
+        self.layer_id = layer_id

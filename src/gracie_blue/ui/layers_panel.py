@@ -33,6 +33,7 @@ COL_NAME = 2
 COL_TYPE = 3
 
 LAYER_TYPE_LABELS: dict[str, str] = {
+    "background": "Background",
     "grid": "Grid",
     "border": "Border",
     "freeform": "Freeform",
@@ -96,6 +97,7 @@ class LayersPanelWidget(QWidget):
     layer_duplicated = Signal(str)  # layer_id
     border_layer_added = Signal()
     freeform_layer_added = Signal()
+    background_layer_added = Signal()
     reference_layer_added = Signal()
     fpp_layer_added = Signal()
     layer_deleted = Signal(str)  # layer_id
@@ -162,6 +164,10 @@ class LayersPanelWidget(QWidget):
         self.action_add_border.setToolTip("Add a solid or pieced border around your quilt")
         self.action_add_freeform = QAction("Freeform / Appliqué Layer", self)
         self.action_add_freeform.setToolTip("Add a layer for free-positioned shapes and blocks")
+        self.action_add_background = QAction("Background Layer (Solid / Fabric)", self)
+        self.action_add_background.setToolTip(
+            "Add a solid color or fabric background layer that sits beneath other layers"
+        )
         self.action_add_reference = QAction("Reference Tracing Image…", self)
         self.action_add_reference.setToolTip("Import a translucent image to trace over")
         self.action_add_fpp = QAction("FPP Template Layer…", self)
@@ -170,12 +176,14 @@ class LayersPanelWidget(QWidget):
         self.action_add_grid.triggered.connect(self.layer_added.emit)
         self.action_add_border.triggered.connect(self.border_layer_added.emit)
         self.action_add_freeform.triggered.connect(self.freeform_layer_added.emit)
+        self.action_add_background.triggered.connect(self.background_layer_added.emit)
         self.action_add_reference.triggered.connect(self.reference_layer_added.emit)
         self.action_add_fpp.triggered.connect(self.fpp_layer_added.emit)
 
         self.add_layer_menu.addAction(self.action_add_grid)
         self.add_layer_menu.addAction(self.action_add_border)
         self.add_layer_menu.addAction(self.action_add_freeform)
+        self.add_layer_menu.addAction(self.action_add_background)
         self.add_layer_menu.addSeparator()
         self.add_layer_menu.addAction(self.action_add_reference)
         self.add_layer_menu.addAction(self.action_add_fpp)
@@ -183,7 +191,7 @@ class LayersPanelWidget(QWidget):
         self.add_layer_button = QToolButton(self)
         self.add_layer_button.setToolTip(
             "Add Layer (Ctrl+Shift+N) — click to add a Grid layer, or open the dropdown "
-            "for Border, Freeform, Reference, or FPP layers"
+            "for Background, Border, Freeform, Reference, or FPP layers"
         )
         self.add_layer_button.setPopupMode(QToolButton.ToolButtonPopupMode.MenuButtonPopup)
         self.add_layer_button.setMenu(self.add_layer_menu)

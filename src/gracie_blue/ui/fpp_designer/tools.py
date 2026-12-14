@@ -6,6 +6,8 @@ from PySide6.QtGui import (
     QColor,
 )
 
+from gracie_blue.ui.icons import EXTENDED_SLOT_COLORS as EXTENDED_SLOT_COLORS
+
 FPP_CANVAS_PX = 460.0
 MIN_FPP_ZOOM = 0.4
 MAX_FPP_ZOOM = 6.0
@@ -38,22 +40,6 @@ SECTION_ACCENT_PALETTE: tuple[str, ...] = (
     "#E11D48",  # N - Rose
     "#0284C7",  # O - Sky
     "#65A30D",  # P - Lime
-)
-
-
-EXTENDED_SLOT_COLORS: tuple[str, ...] = (
-    "#15803D",  # 7 - Forest
-    "#9333EA",  # 8 - Violet
-    "#E11D48",  # 9 - Crimson
-    "#0284C7",  # 10 - Azure
-    "#CA8A04",  # 11 - Mustard
-    "#0D9488",  # 12 - Teal
-    "#EA580C",  # 13 - Tangerine
-    "#4F46E5",  # 14 - Cobalt
-    "#65A30D",  # 15 - Olive
-    "#BE185D",  # 16 - Berry
-    "#334155",  # 17 - Charcoal
-    "#D97706",  # 18 - Marigold
 )
 
 

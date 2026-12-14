@@ -19,6 +19,7 @@ from gracie_blue.geometry.border_pieced import (
 from gracie_blue.geometry.grid import grid_bounds_in
 from gracie_blue.models import (
     BORDER_EDGES,
+    BackgroundLayer,
     BorderEdgeShape,
     BorderFillMode,
     BorderLayer,
@@ -136,6 +137,9 @@ def shift_document_layers(doc: QuiltDocument, dx_in: float, dy_in: float) -> Non
             for fb in layer.blocks:
                 fb.x_in += dx_in
                 fb.y_in += dy_in
+        elif isinstance(layer, BackgroundLayer) and not layer.fit_to_canvas:
+            layer.x_in += dx_in
+            layer.y_in += dy_in
 
 
 def sync_document_layout(doc: QuiltDocument) -> RectBounds:

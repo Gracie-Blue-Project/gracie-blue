@@ -1,25 +1,15 @@
 from __future__ import annotations
 
-from PySide6.QtCore import QSize, Qt
-from PySide6.QtGui import (
-    QKeySequence,
-    QShortcut,
-)
+from PySide6.QtCore import QSize
+from PySide6.QtGui import QKeySequence, QShortcut
 from PySide6.QtWidgets import (
     QButtonGroup,
     QCheckBox,
     QComboBox,
     QDialog,
-    QDialogButtonBox,
-    QDoubleSpinBox,
-    QFormLayout,
     QHBoxLayout,
     QLabel,
-    QLineEdit,
     QPushButton,
-    QScrollArea,
-    QSlider,
-    QSpinBox,
     QVBoxLayout,
     QWidget,
 )
@@ -31,30 +21,36 @@ from gracie_blue.geometry import (
 )
 from gracie_blue.models import (
     BLOCK_GEOMETRY_ASPECT_RATIOS,
-    BLOCK_GEOMETRY_FAMILIES,
-    BLOCK_GEOMETRY_LABELS,
     Block,
     Fabric,
-    make_sketch_fabric,
 )
 from gracie_blue.ui.block_designer.canvas import BlockEditorCanvas
 from gracie_blue.ui.block_designer.dialog_actions import BlockDialogActionsMixin
+from gracie_blue.ui.block_designer.inspector import BlockInspectorMixin
 from gracie_blue.ui.block_designer.repeat_preview import BlockRepeatPreview
 from gracie_blue.ui.block_designer.tools import (
     BLOCK_TOOL_TITLES,
     TOOL_HINTS,
     BlockEditorTool,
 )
-from gracie_blue.ui.icons import (
-    DEFAULT_SLOT_COLORS,
-    render_ui_icon,
+from gracie_blue.ui.designer_common import (
+    MAX_QUICK_SLOT_CHIPS,
+    bind_standard_studio_shortcuts,
+    build_options_bar,
+    build_studio_footer,
+    build_studio_splitter,
+    build_tool_rail,
+    is_text_input_focused,
+    make_default_slot_fabrics,
+    make_icon_action_button,
+    make_tool_rail_button,
 )
-from gracie_blue.ui.properties_panel import CollapsibleSection
+from gracie_blue.ui.icons import render_tool_icon, render_ui_icon
 from gracie_blue.ui.theme import get_studio_palette
 from gracie_blue.ui.widgets_common import make_vsep as _make_vsep
 
 
-class BlockDesignerDialog(BlockDialogActionsMixin, QDialog):
+class BlockDesignerDialog(BlockInspectorMixin, BlockDialogActionsMixin, QDialog):
     """Studio-consistent Block Designer with left tool rail, options bar, zoom/pan & inspector."""
 
     def __init__(
@@ -70,24 +66,18 @@ class BlockDesignerDialog(BlockDialogActionsMixin, QDialog):
     ) -> None:
         super().__init__(parent)
         self.setWindowTitle("Block Designer Studio")
-        self.resize(1060, 720)
+        self.resize(1140, 740)
 
         self._edit_source_id: int | None = (
             initial_block.source_library_id
             if (edit_in_place and initial_block is not None and not initial_block.is_builtin)
             else None
         )
+        self._use_after_save: bool = False
+        self._save_as_new: bool = False
         self._library_blocks: list[Block] = list(library_blocks or [])
         self._library_fabrics: list[Fabric] = list(fabrics or [])
         self._stash_ids: set[int] = set(stash_ids or ())
-        default_slot_names = ("Indigo", "Snow", "Ochre", "Sage", "Terracotta", "Slate")
-        self._slot_fabrics: dict[int, Fabric] = {
-            slot_num: make_sketch_fabric(
-                hex_col,
-                default_slot_names[(slot_num - 1) % len(default_slot_names)],
-            )
-            for slot_num, hex_col in enumerate(DEFAULT_SLOT_COLORS, start=1)
-        }
         self._dark_mode: bool = (
             bool(dark_mode)
             if dark_mode is not None
@@ -98,6 +88,11 @@ class BlockDesignerDialog(BlockDialogActionsMixin, QDialog):
         self.state = BlockDesignerState(grid_cols=4, grid_rows=4)
         if initial_block is not None:
             self.state.load_from_block(initial_block)
+
+        self._slot_count: int = max(
+            6, max((p.color_slot for p in self.state.patches), default=6)
+        )
+        self._slot_fabrics: dict[int, Fabric] = make_default_slot_fabrics(self._slot_count)
 
         self.canvas = BlockEditorCanvas(
             self.state,
@@ -112,71 +107,67 @@ class BlockDesignerDialog(BlockDialogActionsMixin, QDialog):
             parent=self,
         )
 
-        # ---- Left Vertical Icon-First Tool Rail (matches MainWindow) ----
-        tool_rail = QWidget()
-        tool_rail.setFixedWidth(46)
-        tool_rail.setStyleSheet(
-            f"background-color: {palette.surface_bg}; "
-            f"border-right: 1px solid {palette.border};"
-        )
-        rail_layout = QVBoxLayout(tool_rail)
-        rail_layout.setContentsMargins(6, 8, 6, 8)
-        rail_layout.setSpacing(6)
-
+        # ---- Left Vertical Icon-First Tool Rail ----
+        tool_rail, rail_layout = build_tool_rail(palette)
         self._tool_group = QButtonGroup(self)
         self._tool_group.setExclusive(True)
-        self.btn_draw = self._make_tool_btn(
-            "draw_seam",
+        self.btn_draw = make_tool_rail_button(
+            render_ui_icon("draw_seam", size=18, dark_mode=self._dark_mode),
             "Draw Seam (S) — drag between snap dots to slice patches with a straight seam",
-            BlockEditorTool.DRAW_SEAM,
+            self._tool_group,
+            lambda: self.set_tool(BlockEditorTool.DRAW_SEAM),
         )
-        self.btn_curve = self._make_tool_btn(
-            "draw_curve",
+        self.btn_curve = make_tool_rail_button(
+            render_ui_icon("draw_curve", size=18, dark_mode=self._dark_mode),
             "Draw Curve (C) — drag endpoints, then move mouse and click to bend a curved seam",
-            BlockEditorTool.DRAW_CURVE,
+            self._tool_group,
+            lambda: self.set_tool(BlockEditorTool.DRAW_CURVE),
         )
-        self.btn_stamp = self._make_tool_btn(
-            "stamp_unit",
+        self.btn_stamp = make_tool_rail_button(
+            render_ui_icon("stamp_unit", size=18, dark_mode=self._dark_mode),
             "Stamp Sub-Unit (U) — click a grid cell to stamp HST, QST, Flying Geese, or curves",
-            BlockEditorTool.STAMP_UNIT,
+            self._tool_group,
+            lambda: self.set_tool(BlockEditorTool.STAMP_UNIT),
         )
-        self.btn_paint = self._make_tool_btn(
-            "paint_slot",
+        self.btn_paint = make_tool_rail_button(
+            render_ui_icon("paint_slot", size=18, dark_mode=self._dark_mode),
             "Paint Color Slot (P) — click or drag across patches to assign the active fabric slot",
-            BlockEditorTool.PAINT_SLOT,
+            self._tool_group,
+            lambda: self.set_tool(BlockEditorTool.PAINT_SLOT),
         )
-        self.btn_erase = self._make_tool_btn(
-            "erase",
+        self.btn_eyedropper = make_tool_rail_button(
+            render_tool_icon("eyedropper", size=18, dark_mode=self._dark_mode),
+            TOOL_HINTS[BlockEditorTool.EYEDROPPER],
+            self._tool_group,
+            lambda: self.set_tool(BlockEditorTool.EYEDROPPER),
+        )
+        self.btn_erase = make_tool_rail_button(
+            render_ui_icon("erase", size=18, dark_mode=self._dark_mode),
             "Erase Seam (E) — click any seam or curved path to remove it",
-            BlockEditorTool.ERASE_SEAM,
+            self._tool_group,
+            lambda: self.set_tool(BlockEditorTool.ERASE_SEAM),
         )
         self.btn_draw.setChecked(True)
 
-        for btn in (self.btn_draw, self.btn_curve, self.btn_stamp, self.btn_paint, self.btn_erase):
+        for btn in (
+            self.btn_draw,
+            self.btn_curve,
+            self.btn_stamp,
+            self.btn_paint,
+            self.btn_eyedropper,
+            self.btn_erase,
+        ):
             rail_layout.addWidget(btn)
         rail_layout.addStretch(1)
 
-        # ---- Top Context-Sensitive Options Bar (matches MainWindow ToolOptionsBar) ----
-        options_bar = QWidget()
-        options_bar.setStyleSheet(
-            f"background-color: {palette.surface_bg}; "
-            f"border-bottom: 1px solid {palette.border};"
+        # ---- Top Context-Sensitive Options Bar ----
+        options_bar, opt_layout, self.tool_badge = build_options_bar(
+            palette,
+            initial_title=BLOCK_TOOL_TITLES[BlockEditorTool.DRAW_SEAM],
+            badge_tooltip="Active drafting tool — switch using the left rail or shortcuts",
+            dark_mode=self._dark_mode,
         )
-        opt_layout = QHBoxLayout(options_bar)
-        opt_layout.setContentsMargins(10, 5, 10, 5)
-        opt_layout.setSpacing(6)
 
-        self.tool_badge = QLabel(BLOCK_TOOL_TITLES[BlockEditorTool.DRAW_SEAM])
-        self.tool_badge.setToolTip("Active drafting tool — switch using the left rail or shortcuts")
-        badge_bg = "#323742" if self._dark_mode else "#E2E8F0"
-        badge_fg = "#F3F4F6" if self._dark_mode else "#1E293B"
-        self.tool_badge.setStyleSheet(
-            f"font-weight: 600; padding: 3px 8px; border-radius: 3px; "
-            f"background-color: {badge_bg}; color: {badge_fg}; border: none;"
-        )
-        opt_layout.addWidget(self.tool_badge)
-
-        # Contextual Draw / Stamp / Paint widgets
         self._lbl_grid = QLabel("Grid:")
         self._lbl_grid.setStyleSheet("border: none;")
         self.grid_combo = QComboBox()
@@ -240,8 +231,8 @@ class BlockDesignerDialog(BlockDialogActionsMixin, QDialog):
             self.stamp_rot_combo.addItem(f"{deg}°", deg)
         self.stamp_rot_combo.currentIndexChanged.connect(self._on_stamp_rot_changed)
 
-        self.btn_rot_stamp = self._make_icon_action_btn(
-            "rotate_cw", "Rotate Stamp Unit 90° Clockwise (R)"
+        self.btn_rot_stamp = make_icon_action_button(
+            "rotate_cw", "Rotate Stamp Unit 90° Clockwise (R)", dark_mode=self._dark_mode
         )
         self.btn_rot_stamp.clicked.connect(self._on_cycle_stamp_rotation)
 
@@ -250,23 +241,26 @@ class BlockDesignerDialog(BlockDialogActionsMixin, QDialog):
         self._slot_group = QButtonGroup(self)
         self._slot_group.setExclusive(True)
         self.slot_buttons: list[QPushButton] = []
-        for slot_num, _hex_col in enumerate(DEFAULT_SLOT_COLORS, start=1):
-            sbtn = QPushButton(str(slot_num))
-            sbtn.setCheckable(True)
-            sbtn.setFixedSize(26, 24)
-            sbtn.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
-            sbtn.customContextMenuRequested.connect(
-                lambda _pos, s=slot_num: self.pick_slot_fabric(s)
-            )
-            sbtn.clicked.connect(lambda _c=False, s=slot_num: self._set_active_slot(s))
-            self._slot_group.addButton(sbtn, slot_num)
-            self.slot_buttons.append(sbtn)
-        self.slot_buttons[0].setChecked(True)
+        self._slot_chips_host = QWidget()
+        self._slot_chips_host.setStyleSheet("border: none;")
+        self._slot_chips_layout = QHBoxLayout(self._slot_chips_host)
+        self._slot_chips_layout.setContentsMargins(0, 0, 0, 0)
+        self._slot_chips_layout.setSpacing(4)
+
+        self.quick_slot_combo = QComboBox()
+        self.quick_slot_combo.setToolTip(
+            "Select any color slot (useful when a block uses more than 10 slots)"
+        )
+        self.quick_slot_combo.currentIndexChanged.connect(self._on_quick_slot_combo_changed)
+        self.btn_add_slot = QPushButton("+")
+        self.btn_add_slot.setFixedSize(26, 24)
+        self.btn_add_slot.setToolTip("Add Next Color Slot (7, 8, 9…)")
+        self.btn_add_slot.clicked.connect(lambda: self.add_color_slot(switch_tool=True))
 
         self.btn_pick_slot_fabric = QPushButton("Fabric / Color…")
         self.btn_pick_slot_fabric.setToolTip(
             "Assign any Library Fabric or custom Sketch Color to the active slot "
-            "(you can also right-click any slot chip 1–6)"
+            "(you can also right-click any slot chip)"
         )
         self.btn_pick_slot_fabric.setIconSize(QSize(16, 16))
         self.btn_pick_slot_fabric.clicked.connect(
@@ -300,15 +294,21 @@ class BlockDesignerDialog(BlockDialogActionsMixin, QDialog):
         self._erase_inline_label.setStyleSheet(
             f"color: {palette.text_secondary}; border: none;"
         )
+        self._eyedropper_inline_label = QLabel(
+            "Click any patch to sample its Color Slot and switch to Paint"
+        )
+        self._eyedropper_inline_label.setStyleSheet(
+            f"color: {palette.text_secondary}; border: none;"
+        )
 
-        # Assemble contextual controls into top bar
         opt_layout.addWidget(self._lbl_unit)
         opt_layout.addWidget(self.subunit_combo)
         opt_layout.addWidget(self.stamp_rot_combo)
         opt_layout.addWidget(self.btn_rot_stamp)
         opt_layout.addWidget(self._lbl_slot)
-        for sbtn in self.slot_buttons:
-            opt_layout.addWidget(sbtn)
+        opt_layout.addWidget(self._slot_chips_host)
+        opt_layout.addWidget(self.quick_slot_combo)
+        opt_layout.addWidget(self.btn_add_slot)
         opt_layout.addWidget(self.btn_pick_slot_fabric)
         opt_layout.addWidget(self._lbl_grid)
         opt_layout.addWidget(self.grid_combo)
@@ -317,43 +317,47 @@ class BlockDesignerDialog(BlockDialogActionsMixin, QDialog):
         opt_layout.addWidget(self._lbl_sym)
         opt_layout.addWidget(self.symmetry_combo)
         opt_layout.addWidget(self._erase_inline_label)
+        opt_layout.addWidget(self._eyedropper_inline_label)
         opt_layout.addStretch(1)
 
-        # Global action buttons on the right of the top options bar
-        self.btn_undo = self._make_icon_action_btn(
-            "undo", "Undo (Ctrl+Z) — undo the last block edit"
+        self.btn_undo = make_icon_action_button(
+            "undo", "Undo (Ctrl+Z) — undo the last block edit", dark_mode=self._dark_mode
         )
-        self.btn_redo = self._make_icon_action_btn(
-            "redo", "Redo (Ctrl+Shift+Z) — redo the undone block edit"
+        self.btn_redo = make_icon_action_button(
+            "redo", "Redo (Ctrl+Shift+Z) — redo the undone block edit", dark_mode=self._dark_mode
         )
-        self.btn_clear = self._make_icon_action_btn(
-            "trash", "Clear Canvas — reset the block canvas back to a single blank square"
+        self.btn_clear = make_icon_action_button(
+            "trash",
+            "Clear Canvas — reset the block canvas back to a single blank square",
+            dark_mode=self._dark_mode,
         )
         self.btn_undo.clicked.connect(self._on_undo)
         self.btn_redo.clicked.connect(self._on_redo)
         self.btn_clear.clicked.connect(self._on_clear)
 
-        self.btn_rotate_block = self._make_icon_action_btn(
-            "rotate_cw", "Rotate Whole Block 90° Clockwise"
+        self.btn_rotate_block = make_icon_action_button(
+            "rotate_cw", "Rotate Whole Block 90° Clockwise", dark_mode=self._dark_mode
         )
         self.btn_rotate_block.clicked.connect(self._on_rotate_block)
-        self.btn_flip_h = self._make_icon_action_btn(
-            "flip_h", "Flip Whole Block Horizontally"
+        self.btn_flip_h = make_icon_action_button(
+            "flip_h", "Flip Whole Block Horizontally", dark_mode=self._dark_mode
         )
         self.btn_flip_h.clicked.connect(lambda: self._on_flip_block(vertical=False))
-        self.btn_flip_v = self._make_icon_action_btn(
-            "flip_v", "Flip Whole Block Vertically"
+        self.btn_flip_v = make_icon_action_button(
+            "flip_v", "Flip Whole Block Vertically", dark_mode=self._dark_mode
         )
         self.btn_flip_v.clicked.connect(lambda: self._on_flip_block(vertical=True))
 
-        self.btn_zoom_out = self._make_icon_action_btn(
-            "zoom_out", "Zoom Out (Ctrl+-) — zoom out the block canvas"
+        self.btn_zoom_out = make_icon_action_button(
+            "zoom_out", "Zoom Out (Ctrl+-) — zoom out the block canvas", dark_mode=self._dark_mode
         )
-        self.btn_zoom_fit = self._make_icon_action_btn(
-            "zoom_fit", "Fit Canvas (Ctrl+0) — fit the entire block in view"
+        self.btn_zoom_fit = make_icon_action_button(
+            "zoom_fit",
+            "Fit Canvas (Ctrl+0) — fit the entire block in view",
+            dark_mode=self._dark_mode,
         )
-        self.btn_zoom_in = self._make_icon_action_btn(
-            "zoom_in", "Zoom In (Ctrl++) — zoom in for precise drafting"
+        self.btn_zoom_in = make_icon_action_button(
+            "zoom_in", "Zoom In (Ctrl++) — zoom in for precise drafting", dark_mode=self._dark_mode
         )
         self.btn_zoom_out.clicked.connect(self.canvas.zoom_out)
         self.btn_zoom_fit.clicked.connect(self.canvas.fit_view)
@@ -372,352 +376,57 @@ class BlockDesignerDialog(BlockDialogActionsMixin, QDialog):
         opt_layout.addWidget(self.btn_zoom_fit)
         opt_layout.addWidget(self.btn_zoom_in)
 
-        # ---- Right Scrollable Studio Inspector (CollapsibleSections, matches PropertiesPanel) ----
-        inspector_scroll = QScrollArea()
-        inspector_scroll.setWidgetResizable(True)
-        inspector_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-        inspector_scroll.setFixedWidth(332)
-        inspector_scroll.setStyleSheet(
-            f"QScrollArea {{ background-color: {palette.surface_bg}; "
-            f"border: none; border-left: 1px solid {palette.border}; }}"
+        # ---- Right Scrollable Studio Inspector + Resizable QSplitter ----
+        self.inspector_scroll = self._build_inspector_panel(
+            palette,
+            initial_block=initial_block,
+            edit_in_place=edit_in_place,
+        )
+        self.workspace_splitter = build_studio_splitter(
+            self.canvas, self.inspector_scroll, initial_sizes=(700, 380)
         )
 
-        inspector_host = QWidget()
-        inspector_host.setStyleSheet(f"background-color: {palette.surface_bg};")
-        right_col = QVBoxLayout(inspector_host)
-        right_col.setContentsMargins(10, 8, 10, 10)
-        right_col.setSpacing(10)
-
-        # 1. Block Details
-        self.details_section = CollapsibleSection("Block Details", expanded=True)
-        self.details_section.set_dark_mode(self._dark_mode)
-        details_layout = QVBoxLayout(self.details_section.body)
-        details_layout.setContentsMargins(2, 6, 2, 4)
-        details_layout.setSpacing(6)
-
-        default_name = ""
-        if initial_block is not None:
-            default_name = (
-                initial_block.name if edit_in_place else f"{initial_block.name} Copy"
-            )
-        self.name_edit = QLineEdit(default_name)
-        self.name_edit.setCursorPosition(0)
-        self.name_edit.setPlaceholderText("e.g. Curved Star")
-        meta_form = QFormLayout()
-        meta_form.setContentsMargins(0, 0, 0, 0)
-        meta_form.setSpacing(5)
-        meta_form.addRow("Name:", self.name_edit)
-
-        self.shape_combo = QComboBox()
-        self.shape_combo.setToolTip(
-            "Choose block silhouette: Square/Rectangle, Hexagon, 60° Triangle, or 60° Diamond"
-        )
-        for fam in BLOCK_GEOMETRY_FAMILIES:
-            self.shape_combo.addItem(BLOCK_GEOMETRY_LABELS[fam], fam)
-        s_idx = self.shape_combo.findData(self.state.geometry_family)
-        self.shape_combo.setCurrentIndex(s_idx if s_idx >= 0 else 0)
-        self.shape_combo.currentIndexChanged.connect(self._on_shape_changed)
-        meta_form.addRow("Shape:", self.shape_combo)
-
-        self.grid_cols_spin = QSpinBox()
-        self.grid_cols_spin.setRange(1, 12)
-        self.grid_cols_spin.setValue(self.state.grid_cols)
-        self.grid_cols_spin.setToolTip("Horizontal snap grid columns (sets width ratio)")
-        self.grid_cols_spin.valueChanged.connect(self._on_grid_spins_changed)
-
-        self.grid_rows_spin = QSpinBox()
-        self.grid_rows_spin.setRange(1, 12)
-        self.grid_rows_spin.setValue(self.state.grid_rows)
-        self.grid_rows_spin.setToolTip("Vertical snap grid rows (sets height ratio)")
-        self.grid_rows_spin.valueChanged.connect(self._on_grid_spins_changed)
-
-        self.aspect_badge = QLabel()
-        self.aspect_badge.setStyleSheet(f"color: {palette.text_secondary}; font-size: 11px;")
-
-        grid_dims_row = QWidget()
-        grid_dims_lay = QHBoxLayout(grid_dims_row)
-        grid_dims_lay.setContentsMargins(0, 0, 0, 0)
-        grid_dims_lay.setSpacing(4)
-        grid_dims_lay.addWidget(self.grid_cols_spin)
-        grid_dims_lay.addWidget(QLabel("×"))
-        grid_dims_lay.addWidget(self.grid_rows_spin)
-        grid_dims_lay.addWidget(self.aspect_badge)
-        grid_dims_lay.addStretch(1)
-        meta_form.addRow("Grid (C × R):", grid_dims_row)
-
-        self.suggested_size_spin = QDoubleSpinBox()
-        self.suggested_size_spin.setMinimumWidth(58)
-        self.suggested_size_spin.setRange(0.0, 48.0)
-        self.suggested_size_spin.setDecimals(2)
-        self.suggested_size_spin.setSingleStep(1.0)
-        self.suggested_size_spin.setSuffix('"')
-        self.suggested_size_spin.setSpecialValueText("None")
-        self.suggested_size_spin.setToolTip(
-            'Optional recommended finished block width (e.g. 12" star, 8" 2:1 goose). '
-            "Used as default size on Modular grids and shown in library tooltips."
-        )
-        self.suggested_height_spin = QDoubleSpinBox()
-        self.suggested_height_spin.setMinimumWidth(58)
-        self.suggested_height_spin.setRange(0.0, 48.0)
-        self.suggested_height_spin.setDecimals(2)
-        self.suggested_height_spin.setSingleStep(1.0)
-        self.suggested_height_spin.setSuffix('"')
-        self.suggested_height_spin.setSpecialValueText("Auto")
-        self.suggested_height_spin.setToolTip(
-            "Optional recommended finished height (auto-matches width × rows/cols when blank)."
-        )
-        if initial_block is not None and initial_block.suggested_size_in is not None:
-            eff_sugg = initial_block.effective_suggested_size_in()
-            self.suggested_size_spin.setValue(initial_block.suggested_size_in)
-            if eff_sugg is not None:
-                self.suggested_height_spin.setValue(eff_sugg[1])
-        self.suggested_size_spin.valueChanged.connect(self._on_suggested_width_changed)
-        self.suggested_height_spin.valueChanged.connect(self._on_size_guide_changed)
-
-        sugg_row = QWidget()
-        sugg_lay = QHBoxLayout(sugg_row)
-        sugg_lay.setContentsMargins(0, 0, 0, 0)
-        sugg_lay.setSpacing(3)
-        sugg_lay.addWidget(self.suggested_size_spin, 1)
-        sugg_lay.addWidget(QLabel("×"))
-        sugg_lay.addWidget(self.suggested_height_spin, 1)
-
-        self.min_size_spin = QDoubleSpinBox()
-        self.min_size_spin.setMinimumWidth(54)
-        self.min_size_spin.setMaximumWidth(76)
-        self.min_size_spin.setRange(0.0, 48.0)
-        self.min_size_spin.setDecimals(2)
-        self.min_size_spin.setSingleStep(0.5)
-        self.min_size_spin.setSuffix('"')
-        self.min_size_spin.setSpecialValueText("None")
-        self.min_size_spin.setToolTip(
-            "Optional advisory minimum sewable width — warns gently (never blocks) "
-            "when placed smaller than this size."
-        )
-        self.min_height_spin = QDoubleSpinBox()
-        self.min_height_spin.setMinimumWidth(54)
-        self.min_height_spin.setMaximumWidth(76)
-        self.min_height_spin.setRange(0.0, 48.0)
-        self.min_height_spin.setDecimals(2)
-        self.min_height_spin.setSingleStep(0.5)
-        self.min_height_spin.setSuffix('"')
-        self.min_height_spin.setSpecialValueText("Auto")
-        self.min_height_spin.setToolTip(
-            "Optional advisory minimum sewable height (auto-matches min width × rows/cols)."
-        )
-        if initial_block is not None and initial_block.min_size_in is not None:
-            eff_min = initial_block.effective_min_size_in()
-            self.min_size_spin.setValue(initial_block.min_size_in)
-            if eff_min is not None:
-                self.min_height_spin.setValue(eff_min[1])
-        self.min_size_spin.valueChanged.connect(self._on_min_width_changed)
-        self.min_height_spin.valueChanged.connect(self._on_size_guide_changed)
-
-        self.btn_auto_sizes = QPushButton("Auto")
-        self.btn_auto_sizes.setMinimumWidth(48)
-        self.btn_auto_sizes.setStyleSheet("padding: 2px 6px;")
-        self.btn_auto_sizes.setToolTip(
-            "Auto-calculate ruler-friendly Suggested & Minimum W × H sizes from this block's "
-            "grid ratio and smallest patch"
-        )
-        self.btn_auto_sizes.clicked.connect(self._on_auto_fill_sizes)
-
-        min_row = QWidget()
-        min_lay = QHBoxLayout(min_row)
-        min_lay.setContentsMargins(0, 0, 0, 0)
-        min_lay.setSpacing(3)
-        min_lay.addWidget(self.min_size_spin, 1)
-        min_lay.addWidget(QLabel("×"))
-        min_lay.addWidget(self.min_height_spin, 1)
-        min_lay.addWidget(self.btn_auto_sizes)
-
-        meta_form.addRow("Suggested:", sugg_row)
-        meta_form.addRow("Min Size:", min_row)
-        details_layout.addLayout(meta_form)
-
-        self.stats_label = QLabel()
-        self.stats_label.setStyleSheet(f"color: {palette.text_secondary};")
-        details_layout.addWidget(self.stats_label)
-
-        self.sewability_label = QLabel()
-        self.sewability_label.setWordWrap(True)
-        self.sewability_label.setStyleSheet(
-            f"color: {palette.text_secondary}; font-size: 11px;"
-        )
-        details_layout.addWidget(self.sewability_label)
-        right_col.addWidget(self.details_section)
-
-        # 2. Live Quilt Repeat Preview
-        self.preview_section = CollapsibleSection("Live Quilt Repeat Preview", expanded=True)
-        self.preview_section.set_dark_mode(self._dark_mode)
-        prev_layout = QVBoxLayout(self.preview_section.body)
-        prev_layout.setContentsMargins(2, 6, 2, 4)
-        prev_layout.setSpacing(6)
-
-        prev_controls = QHBoxLayout()
-        self.preview_grid_combo = QComboBox()
-        self.preview_grid_combo.addItem("2×2", 2)
-        self.preview_grid_combo.addItem("3×3", 3)
-        self.preview_grid_combo.currentIndexChanged.connect(self._on_preview_options_changed)
-        self.preview_alt_rotate_check = QCheckBox("Alt. Rot")
-        self.preview_alt_rotate_check.setToolTip(
-            "Rotate adjacent preview tiles (90° on squares, 180° on rectangles) "
-            "to spot secondary patterns"
-        )
-        self.preview_alt_rotate_check.toggled.connect(self._on_preview_options_changed)
-        self.preview_brick_check = QCheckBox("Brick")
-        self.preview_brick_check.setToolTip(
-            "Offset odd rows by half a block width to preview brick / subway / flying-geese layouts"
-        )
-        self.preview_brick_check.toggled.connect(self._on_preview_options_changed)
-        prev_controls.addWidget(self.preview_grid_combo)
-        prev_controls.addWidget(self.preview_alt_rotate_check)
-        prev_controls.addWidget(self.preview_brick_check)
-        prev_controls.addStretch(1)
-        prev_layout.addLayout(prev_controls)
-        prev_layout.addWidget(self.repeat_preview, alignment=Qt.AlignmentFlag.AlignCenter)
-        right_col.addWidget(self.preview_section)
-
-        # 2b. Slot Fabrics & Sketch Colors (live preview palette for slots 1-6)
-        self.slot_palette_section = CollapsibleSection("Slot Fabrics & Colors", expanded=True)
-        self.slot_palette_section.set_dark_mode(self._dark_mode)
-        sp_layout = QVBoxLayout(self.slot_palette_section.body)
-        sp_layout.setContentsMargins(2, 6, 2, 4)
-        sp_layout.setSpacing(4)
-
-        sp_hint = QLabel(
-            "Assign any library fabric or ideal color to preview each block slot live."
-        )
-        sp_hint.setWordWrap(True)
-        sp_hint.setStyleSheet(f"color: {palette.text_secondary}; font-size: 11px;")
-        sp_layout.addWidget(sp_hint)
-
-        self._slot_row_buttons: dict[int, QPushButton] = {}
-        for slot_num in range(1, len(DEFAULT_SLOT_COLORS) + 1):
-            row_btn = QPushButton()
-            row_btn.setIconSize(QSize(18, 18))
-            row_btn.setStyleSheet("text-align: left; padding: 3px 6px;")
-            row_btn.setToolTip(
-                f"Click to choose a Library Fabric or Sketch Color for Slot {slot_num}"
-            )
-            row_btn.clicked.connect(lambda _c=False, s=slot_num: self.pick_slot_fabric(s))
-            sp_layout.addWidget(row_btn)
-            self._slot_row_buttons[slot_num] = row_btn
-
-        sp_actions = QHBoxLayout()
-        sp_actions.setSpacing(4)
-        self.btn_match_slot_fabric = QPushButton("Match Closest…")
-        self.btn_match_slot_fabric.setToolTip(
-            "Find the closest real library or stash fabric for the active slot's color"
-        )
-        self.btn_match_slot_fabric.setEnabled(bool(self._library_fabrics))
-        self.btn_match_slot_fabric.clicked.connect(self._on_match_active_slot_fabric)
-        self.btn_reset_slots = QPushButton("Reset")
-        self.btn_reset_slots.setToolTip("Reset slots 1–6 to default preview colors")
-        self.btn_reset_slots.clicked.connect(self._on_reset_slot_fabrics)
-        sp_actions.addWidget(self.btn_match_slot_fabric, 1)
-        sp_actions.addWidget(self.btn_reset_slots)
-        sp_layout.addLayout(sp_actions)
-        right_col.addWidget(self.slot_palette_section)
-
-        # 3. Start From Existing Block (collapsed by default to keep inspector clean!)
-        self.template_section = CollapsibleSection("Start From Existing Block", expanded=False)
-        self.template_section.set_dark_mode(self._dark_mode)
-        tmpl_layout = QVBoxLayout(self.template_section.body)
-        tmpl_layout.setContentsMargins(2, 6, 2, 4)
-        tmpl_layout.setSpacing(6)
-
-        self.template_search_edit = QLineEdit()
-        self.template_search_edit.setPlaceholderText("Filter blocks (e.g. star, drunkard)…")
-        self.template_search_edit.setClearButtonEnabled(True)
-        self.template_search_edit.textChanged.connect(self._populate_template_combo)
-
-        self.template_combo = QComboBox()
-        self.load_template_btn = QPushButton("Load as Starting Point")
-        self.load_template_btn.setToolTip(
-            "Load the chosen block's seams and color slots into the canvas (Undoable)"
-        )
-        self.load_template_btn.clicked.connect(self._on_load_template_clicked)
-
-        tmpl_layout.addWidget(self.template_search_edit)
-        tmpl_layout.addWidget(self.template_combo)
-        tmpl_layout.addWidget(self.load_template_btn)
-        self._populate_template_combo()
-        if not self._library_blocks:
-            self.template_section.setVisible(False)
-        right_col.addWidget(self.template_section)
-
-        # 4. Import & Tracing (collapsed by default; auto-expands on tracing load)
-        self.import_section = CollapsibleSection("Import & Tracing", expanded=False)
-        self.import_section.set_dark_mode(self._dark_mode)
-        extras_layout = QVBoxLayout(self.import_section.body)
-        extras_layout.setContentsMargins(2, 6, 2, 4)
-        extras_layout.setSpacing(6)
-
-        self.import_svg_btn = QPushButton("Import SVG…")
-        self.import_svg_btn.clicked.connect(self._on_import_svg)
-
-        ref_btn_row = QHBoxLayout()
-        self.load_ref_btn = QPushButton("Tracing Image…")
-        self.load_ref_btn.clicked.connect(self._on_load_reference_image)
-        self.clear_ref_btn = QPushButton("Clear")
-        self.clear_ref_btn.setEnabled(False)
-        self.clear_ref_btn.clicked.connect(self._on_clear_reference_image)
-        ref_btn_row.addWidget(self.load_ref_btn, 1)
-        ref_btn_row.addWidget(self.clear_ref_btn)
-
-        ref_op_row = QHBoxLayout()
-        self.ref_opacity_slider = QSlider(Qt.Orientation.Horizontal)
-        self.ref_opacity_slider.setRange(0, 100)
-        self.ref_opacity_slider.setValue(55)
-        self.ref_opacity_slider.setEnabled(False)
-        self.ref_opacity_slider.valueChanged.connect(self._on_ref_opacity_changed)
-        ref_op_row.addWidget(QLabel("Opacity:"))
-        ref_op_row.addWidget(self.ref_opacity_slider, 1)
-
-        extras_layout.addWidget(self.import_svg_btn)
-        extras_layout.addLayout(ref_btn_row)
-        extras_layout.addLayout(ref_op_row)
-        right_col.addWidget(self.import_section)
-        right_col.addStretch(1)
-
-        inspector_scroll.setWidget(inspector_host)
-
-        # ---- Main Workspace Row (Tool Rail | Canvas | Inspector) ----
         workspace_row = QHBoxLayout()
         workspace_row.setContentsMargins(0, 0, 0, 0)
         workspace_row.setSpacing(0)
         workspace_row.addWidget(tool_rail)
-        workspace_row.addWidget(self.canvas, 1)
-        workspace_row.addWidget(inspector_scroll)
+        workspace_row.addWidget(self.workspace_splitter, 1)
 
         # ---- Bottom Studio Status Bar & Action Footer ----
-        footer = QWidget()
-        footer.setStyleSheet(
-            f"background-color: {palette.surface_bg}; "
-            f"border-top: 1px solid {palette.border};"
+        footer, footer_layout, self.hint_label, self.zoom_label = build_studio_footer(
+            palette, initial_hint=TOOL_HINTS[BlockEditorTool.DRAW_SEAM]
         )
-        footer_layout = QVBoxLayout(footer)
-        footer_layout.setContentsMargins(10, 6, 10, 8)
-        footer_layout.setSpacing(6)
 
-        status_row = QHBoxLayout()
-        status_row.setContentsMargins(0, 0, 0, 0)
-        self.hint_label = QLabel(TOOL_HINTS[BlockEditorTool.DRAW_SEAM])
-        self.hint_label.setStyleSheet(f"color: {palette.text_secondary}; border: none;")
-        self.zoom_label = QLabel("Zoom: 100%")
-        self.zoom_label.setStyleSheet(f"color: {palette.text_secondary}; border: none;")
-        status_row.addWidget(self.hint_label, 1)
-        status_row.addWidget(self.zoom_label)
-        footer_layout.addLayout(status_row)
-
-        buttons = QDialogButtonBox(
-            QDialogButtonBox.StandardButton.Save | QDialogButtonBox.StandardButton.Cancel
+        btn_row = QHBoxLayout()
+        btn_row.addStretch(1)
+        self.save_btn = QPushButton(
+            "Save Changes" if self._edit_source_id is not None else "Save to Block Library"
         )
-        self._save_btn = buttons.button(QDialogButtonBox.StandardButton.Save)
-        buttons.accepted.connect(self.accept)
-        buttons.rejected.connect(self.reject)
-        footer_layout.addWidget(buttons)
+        self.save_btn.setDefault(True)
+        self.save_btn.clicked.connect(self._on_save_only)
+        self._save_btn = self.save_btn
+
+        self.save_as_new_btn = QPushButton("Save As New")
+        self.save_as_new_btn.setToolTip(
+            "Save as a brand-new block in your Library without overwriting the original"
+        )
+        self.save_as_new_btn.setVisible(self._edit_source_id is not None)
+        self.save_as_new_btn.setEnabled(self._edit_source_id is not None)
+        self.save_as_new_btn.clicked.connect(self._on_save_as_new)
+
+        self.save_use_btn = QPushButton("Save && Use on Quilt")
+        self.save_use_btn.setToolTip(
+            "Save block to your Library, select it, and switch to Place Block tool"
+        )
+        self.save_use_btn.clicked.connect(self._on_save_and_use)
+
+        self.cancel_btn = QPushButton("Close")
+        self.cancel_btn.clicked.connect(self.reject)
+        btn_row.addWidget(self.save_btn)
+        btn_row.addWidget(self.save_as_new_btn)
+        btn_row.addWidget(self.save_use_btn)
+        btn_row.addWidget(self.cancel_btn)
+        footer_layout.addLayout(btn_row)
 
         root = QVBoxLayout(self)
         root.setContentsMargins(0, 0, 0, 0)
@@ -726,20 +435,28 @@ class BlockDesignerDialog(BlockDialogActionsMixin, QDialog):
         root.addLayout(workspace_row, 1)
         root.addWidget(footer)
 
-        # Shortcuts (single-letter/digit shortcuts guarded against text inputs!)
-        QShortcut(QKeySequence.StandardKey.Undo, self, activated=self._on_undo)
-        QShortcut(QKeySequence.StandardKey.Redo, self, activated=self._on_redo)
-        QShortcut(QKeySequence("Ctrl+0"), self, activated=self.canvas.fit_view)
-        QShortcut(QKeySequence("Ctrl++"), self, activated=self.canvas.zoom_in)
-        QShortcut(QKeySequence("Ctrl+="), self, activated=self.canvas.zoom_in)
-        QShortcut(QKeySequence("Ctrl+-"), self, activated=self.canvas.zoom_out)
+        # Guarded Shortcuts (never hijack typing in Name, Search, or SpinBoxes)
+        bind_standard_studio_shortcuts(
+            self,
+            on_undo=self._on_undo,
+            on_redo=self._on_redo,
+            on_fit=self.canvas.fit_view,
+            on_zoom_in=self.canvas.zoom_in,
+            on_zoom_out=self.canvas.zoom_out,
+        )
         QShortcut(QKeySequence("S"), self, activated=lambda: self._select_tool_btn(self.btn_draw))
         QShortcut(QKeySequence("C"), self, activated=lambda: self._select_tool_btn(self.btn_curve))
         QShortcut(QKeySequence("U"), self, activated=lambda: self._select_tool_btn(self.btn_stamp))
         QShortcut(QKeySequence("P"), self, activated=lambda: self._select_tool_btn(self.btn_paint))
+        QShortcut(
+            QKeySequence("I"),
+            self,
+            activated=lambda: self._select_tool_btn(self.btn_eyedropper),
+        )
         QShortcut(QKeySequence("E"), self, activated=lambda: self._select_tool_btn(self.btn_erase))
+        QShortcut(QKeySequence("H"), self, activated=self._shortcut_toggle_ref_hidden)
         QShortcut(QKeySequence("R"), self, activated=self._on_cycle_stamp_rotation)
-        for slot_num in range(1, len(DEFAULT_SLOT_COLORS) + 1):
+        for slot_num in range(1, 10):
             QShortcut(
                 QKeySequence(str(slot_num)),
                 self,
@@ -750,41 +467,24 @@ class BlockDesignerDialog(BlockDialogActionsMixin, QDialog):
         self.canvas.status_hint_changed.connect(self.hint_label.setText)
         self.canvas.stamp_rotation_changed.connect(self._sync_stamp_rot_combo)
         self.canvas.zoom_changed.connect(self._on_zoom_changed)
+        self.canvas.slot_sampled.connect(self._on_slot_sampled)
         self.name_edit.textChanged.connect(self._sync_ui)
 
-        self._refresh_slot_palette_ui()
+        self._rebuild_slot_controls(active_slot=1)
         self._update_contextual_options(BlockEditorTool.DRAW_SEAM)
         self._sync_grid_controls()
         self._sync_ui()
 
+    @property
+    def use_after_save(self) -> bool:
+        return self._use_after_save
+
+    @property
+    def save_as_new(self) -> bool:
+        return self._save_as_new
+
     def _is_typing_in_input(self) -> bool:
-        return self.name_edit.hasFocus() or self.template_search_edit.hasFocus()
-
-    def _make_tool_btn(
-        self,
-        icon_name: str,
-        tooltip: str,
-        tool: BlockEditorTool,
-    ) -> QPushButton:
-        btn = QPushButton("")
-        btn.setProperty("iconOnly", True)
-        btn.setCheckable(True)
-        btn.setIcon(render_ui_icon(icon_name, size=18, dark_mode=self._dark_mode))
-        btn.setIconSize(QSize(18, 18))
-        btn.setFixedSize(34, 32)
-        btn.setToolTip(tooltip)
-        btn.clicked.connect(lambda _c=False, t=tool: self.set_tool(t))
-        self._tool_group.addButton(btn)
-        return btn
-
-    def _make_icon_action_btn(self, icon_name: str, tooltip: str) -> QPushButton:
-        btn = QPushButton("")
-        btn.setProperty("iconOnly", True)
-        btn.setIcon(render_ui_icon(icon_name, size=16, dark_mode=self._dark_mode))
-        btn.setIconSize(QSize(16, 16))
-        btn.setFixedSize(28, 26)
-        btn.setToolTip(tooltip)
-        return btn
+        return is_text_input_focused(self)
 
     def _select_tool_btn(self, btn: QPushButton) -> None:
         if self._is_typing_in_input():
@@ -794,9 +494,14 @@ class BlockDesignerDialog(BlockDialogActionsMixin, QDialog):
     def _shortcut_select_slot(self, slot: int) -> None:
         if self._is_typing_in_input():
             return
-        if 1 <= slot <= len(self.slot_buttons):
-            self.slot_buttons[slot - 1].setChecked(True)
-        self._set_active_slot(slot)
+        if 1 <= slot <= self._slot_count:
+            self._set_active_slot(slot)
+
+    def _shortcut_toggle_ref_hidden(self) -> None:
+        if self._is_typing_in_input():
+            return
+        if self.canvas.has_reference_image:
+            self.hide_ref_btn.toggle()
 
     def _on_zoom_changed(self, factor: float) -> None:
         self.zoom_label.setText(f"Zoom: {round(factor * 100.0)}%")
@@ -811,8 +516,9 @@ class BlockDesignerDialog(BlockDialogActionsMixin, QDialog):
         show_snap_opts = tool in (BlockEditorTool.DRAW_SEAM, BlockEditorTool.DRAW_CURVE)
         show_stamp = tool == BlockEditorTool.STAMP_UNIT
         show_slots = tool == BlockEditorTool.PAINT_SLOT
-        show_sym = tool != BlockEditorTool.ERASE_SEAM
+        show_sym = tool not in (BlockEditorTool.ERASE_SEAM, BlockEditorTool.EYEDROPPER)
         show_erase_hint = tool == BlockEditorTool.ERASE_SEAM
+        show_eye_hint = tool == BlockEditorTool.EYEDROPPER
 
         self._lbl_grid.setVisible(show_grid)
         self.grid_combo.setVisible(show_grid)
@@ -825,13 +531,15 @@ class BlockDesignerDialog(BlockDialogActionsMixin, QDialog):
         self.btn_rot_stamp.setVisible(show_stamp)
 
         self._lbl_slot.setVisible(show_slots)
-        for sbtn in self.slot_buttons:
-            sbtn.setVisible(show_slots)
+        self._slot_chips_host.setVisible(show_slots)
+        self.quick_slot_combo.setVisible(show_slots and self._slot_count > MAX_QUICK_SLOT_CHIPS)
+        self.btn_add_slot.setVisible(show_slots)
         self.btn_pick_slot_fabric.setVisible(show_slots)
 
         self._lbl_sym.setVisible(show_sym)
         self.symmetry_combo.setVisible(show_sym)
         self._erase_inline_label.setVisible(show_erase_hint)
+        self._eyedropper_inline_label.setVisible(show_eye_hint)
 
     def set_tool(self, tool: BlockEditorTool) -> None:
         self.canvas.cancel_active_interaction()
@@ -843,6 +551,7 @@ class BlockDesignerDialog(BlockDialogActionsMixin, QDialog):
             BlockEditorTool.DRAW_CURVE: self.btn_curve,
             BlockEditorTool.STAMP_UNIT: self.btn_stamp,
             BlockEditorTool.PAINT_SLOT: self.btn_paint,
+            BlockEditorTool.EYEDROPPER: self.btn_eyedropper,
             BlockEditorTool.ERASE_SEAM: self.btn_erase,
         }
         target_btn = btn_map.get(tool)
@@ -859,16 +568,17 @@ class BlockDesignerDialog(BlockDialogActionsMixin, QDialog):
             f"Patches: {len(self.state.patches)}  •  Color Slots: {len(slots)}"
         )
         self._update_sewability_readout()
-        if self._save_btn is not None:
-            self._save_btn.setEnabled(
-                bool(self.name_edit.text().strip()) and bool(self.state.patches)
-            )
+        can_save = bool(self.name_edit.text().strip()) and bool(self.state.patches)
+        for btn in (self.save_btn, self.save_use_btn):
+            btn.setEnabled(can_save)
+        if self._edit_source_id is not None:
+            self.save_as_new_btn.setEnabled(can_save)
         self.repeat_preview.update()
 
     def build_block(self) -> Block:
         blk = self.state.to_block(
             name=self.name_edit.text().strip(),
-            source_library_id=self._edit_source_id,
+            source_library_id=None if self._save_as_new else self._edit_source_id,
         )
         sugg_w = self.suggested_size_spin.value()
         sugg_h = self.suggested_height_spin.value()

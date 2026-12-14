@@ -12,6 +12,7 @@ from gracie_blue.geometry import (
     is_modular_grid,
 )
 from gracie_blue.models import (
+    BackgroundLayer,
     Block,
     BorderLayer,
     FreeformLayer,
@@ -359,15 +360,24 @@ class MainWindowContextMenuMixin:
             has_block = cell_key in target_layer.cells
             if has_block:
                 rot_act = menu.addAction(
-                    "Rotate 90° CW", lambda ck=cell_key: self._rotate_cell(ck, ccw=False)
+                    "Rotate 90° CW",
+                    lambda lid=layer_id, ck=cell_key: self._rotate_cell(
+                        ck, ccw=False, layer_id=lid
+                    ),
                 )
                 rot_act.setEnabled(not locked)
                 fh_act = menu.addAction(
-                    "Flip Horizontal", lambda ck=cell_key: self._flip_cell(ck, vertical=False)
+                    "Flip Horizontal",
+                    lambda lid=layer_id, ck=cell_key: self._flip_cell(
+                        ck, vertical=False, layer_id=lid
+                    ),
                 )
                 fh_act.setEnabled(not locked)
                 fv_act = menu.addAction(
-                    "Flip Vertical", lambda ck=cell_key: self._flip_cell(ck, vertical=True)
+                    "Flip Vertical",
+                    lambda lid=layer_id, ck=cell_key: self._flip_cell(
+                        ck, vertical=True, layer_id=lid
+                    ),
                 )
                 fv_act.setEnabled(not locked)
                 menu.addSeparator()
@@ -434,9 +444,24 @@ class MainWindowContextMenuMixin:
                     )
                     fc_act.setEnabled(not locked)
                 menu.addSeparator()
-                clr_act = menu.addAction(
-                    "Clear Cell", lambda ck=cell_key: self._clear_cell(ck)
+                sel_occupied = (
+                    [ck for ck in self.canvas.selected_cells if ck in target_layer.cells]
+                    if (
+                        layer_id == self.canvas.active_layer_id
+                        and cell_key in self.canvas.selected_cells
+                    )
+                    else []
                 )
+                if len(sel_occupied) > 1:
+                    clr_act = menu.addAction(
+                        f"Clear {len(sel_occupied)} Selected Cells",
+                        lambda lid=layer_id, cks=list(sel_occupied): self._clear_cells(lid, cks),
+                    )
+                else:
+                    clr_act = menu.addAction(
+                        "Clear Cell",
+                        lambda lid=layer_id, ck=cell_key: self._clear_cell(ck, layer_id=lid),
+                    )
                 clr_act.setEnabled(not locked)
             else:
                 fill_act = menu.addAction(
@@ -482,6 +507,21 @@ class MainWindowContextMenuMixin:
                             slot_fabrics=sf,
                         ),
                     )
+            menu.addSeparator()
+            menu.addAction("Fit Quilt in View", self.canvas.fit_quilt_in_view)
+            return menu
+
+        # 4b. Background Layer
+        if kind == "background" and isinstance(target_layer, BackgroundLayer):
+            menu.addAction(
+                f"Select Background Layer ({target_layer.name})",
+                lambda lid=layer_id: self.select_active_layer(lid),
+            )
+            pick_act = menu.addAction(
+                "Change Background Fabric / Color…",
+                lambda lid=layer_id: self._on_pick_background_fabric(lid),
+            )
+            pick_act.setEnabled(not locked)
             menu.addSeparator()
             menu.addAction("Fit Quilt in View", self.canvas.fit_quilt_in_view)
             return menu

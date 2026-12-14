@@ -19,6 +19,7 @@ LAYER_GRID_LINE_PALETTE: tuple[str, ...] = (
 
 BorderEdge = Literal["top", "right", "bottom", "left"]
 BorderCorner = Literal["top_left", "top_right", "bottom_right", "bottom_left"]
+BackgroundYardageMode = Literal["whole_piece", "visual_only"]
 CornerStyle = Literal["butt", "mitered", "cornerstone"]
 BorderFillMode = Literal["solid", "pieced"]
 BorderEdgeShape = Literal["straight", "scalloped", "rounded", "wavy", "sawtooth"]
@@ -40,6 +41,11 @@ PiecedBorderStyle = Literal[
 ]
 
 BORDER_EDGES: tuple[BorderEdge, ...] = ("top", "right", "bottom", "left")
+BACKGROUND_YARDAGE_MODES: tuple[BackgroundYardageMode, ...] = ("whole_piece", "visual_only")
+BACKGROUND_YARDAGE_MODE_LABELS: dict[BackgroundYardageMode, str] = {
+    "whole_piece": "Count as Whole Fabric Piece (Appliqué / Negative Space)",
+    "visual_only": "Visual Backdrop Only (Exclude from Yardage)",
+}
 BORDER_CORNERS: tuple[BorderCorner, ...] = (
     "top_left",
     "top_right",
@@ -606,6 +612,45 @@ class ReferenceLayer(Layer):
         if self.width_in <= 0 or self.height_in <= 0:
             raise ValueError("ReferenceLayer width_in and height_in must be positive.")
         self.rotation_deg = float(self.rotation_deg) % 360.0
+
+
+@dataclass
+class BackgroundLayer(Layer):
+    """Solid color or fabric background layer sitting behind other quilt layers."""
+
+    type: str = "background"
+    fabric_id: str | None = None
+    fit_to_canvas: bool = True
+    x_in: float = 0.0
+    y_in: float = 0.0
+    width_in: float = 48.0
+    height_in: float = 48.0
+    yardage_mode: BackgroundYardageMode = "whole_piece"
+
+    def __post_init__(self) -> None:
+        super().__post_init__()
+        if self.type != "background":
+            raise ValueError(f"BackgroundLayer must have type='background', got {self.type!r}.")
+        if self.width_in <= 0 or self.height_in <= 0:
+            raise ValueError("BackgroundLayer width_in and height_in must be positive.")
+        if self.yardage_mode not in BACKGROUND_YARDAGE_MODES:
+            raise ValueError(f"Unsupported BackgroundLayer yardage_mode: {self.yardage_mode!r}.")
+
+    def effective_bounds_in(self, quilt_width_in: float, quilt_height_in: float) -> RectBounds:
+        """Return effective bounds in quilt inches (full quilt when fit_to_canvas is True)."""
+        if self.fit_to_canvas:
+            return RectBounds(0.0, 0.0, float(quilt_width_in), float(quilt_height_in))
+        return RectBounds(self.x_in, self.y_in, self.width_in, self.height_in)
+
+    def polygon_points(self, quilt_width_in: float, quilt_height_in: float) -> list[Point]:
+        """Return clockwise corner points of this background layer in quilt inches."""
+        b = self.effective_bounds_in(quilt_width_in, quilt_height_in)
+        return [
+            (b.x, b.y),
+            (b.x + b.width, b.y),
+            (b.x + b.width, b.y + b.height),
+            (b.x, b.y + b.height),
+        ]
 
 
 @dataclass

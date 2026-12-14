@@ -21,20 +21,21 @@ from gracie_blue.models import (
     is_sketch_fabric,
     make_sketch_fabric,
 )
+from gracie_blue.ui.designer_common import (
+    MAX_QUICK_SLOT_CHIPS,
+    slot_default_color_hex,
+    slot_default_name,
+)
 from gracie_blue.ui.dialogs import IMAGE_FILE_FILTER
 from gracie_blue.ui.fabric_color_picker import FabricColorPickerDialog, MatchClosestFabricsDialog
 from gracie_blue.ui.fpp_designer.tools import (
-    EXTENDED_SLOT_COLORS,
     FPPEditorTool,
     section_accent_hex,
 )
-from gracie_blue.ui.icons import (
-    DEFAULT_SLOT_COLORS,
-)
 from gracie_blue.ui.theme import get_studio_palette
 
-_MAX_QUICK_SECTION_CHIPS = 10
-_MAX_QUICK_SLOT_CHIPS = 10
+_MAX_QUICK_SECTION_CHIPS = MAX_QUICK_SLOT_CHIPS
+_MAX_QUICK_SLOT_CHIPS = MAX_QUICK_SLOT_CHIPS
 
 
 class FPPDialogActionsMixin:
@@ -179,12 +180,11 @@ class FPPDialogActionsMixin:
         cur = max(1, int(active_slot or self.slot_combo.currentData() or 1))
         if cur > self._slot_count:
             self._slot_count = cur
-        all_cols = DEFAULT_SLOT_COLORS + EXTENDED_SLOT_COLORS
         for s_num in range(1, self._slot_count + 1):
             if s_num not in self._slot_fabrics:
                 self._slot_fabrics[s_num] = make_sketch_fabric(
-                    all_cols[(s_num - 1) % len(all_cols)],
-                    f"Slot {s_num}",
+                    slot_default_color_hex(s_num),
+                    slot_default_name(s_num),
                 )
 
         for combo in (self.slot_combo, self.quick_slot_combo):
@@ -268,9 +268,7 @@ class FPPDialogActionsMixin:
             fabrics=self._fabrics,
             current_fabric=cur,
             current_color_hex=(
-                cur.color_hex
-                if cur is not None
-                else DEFAULT_SLOT_COLORS[(slot - 1) % len(DEFAULT_SLOT_COLORS)]
+                cur.color_hex if cur is not None else slot_default_color_hex(slot)
             ),
             stash_ids=self._stash_ids,
             title=f"FPP Slot {slot} — Choose Fabric or Sketch Color",

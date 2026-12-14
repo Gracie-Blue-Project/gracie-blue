@@ -59,6 +59,7 @@ from gracie_blue.operations.photo_quilt import (
     generate_photo_mosaic_quilt,
 )
 from gracie_blue.operations.recolor import (
+    BackgroundTarget,
     BorderCornerstoneTarget,
     BorderEdgeTarget,
     BorderPiecedPatchTarget,
@@ -129,6 +130,7 @@ from gracie_blue.operations.yardage import (
 __all__ = [
     "AlignMode",
     "BackingStashCandidate",
+    "BackgroundTarget",
     "BorderCornerstoneTarget",
     "BorderEdgeTarget",
     "BorderPiecedPatchTarget",

@@ -21,6 +21,7 @@ from gracie_blue.geometry import (
     smooth_closed_polygon,
 )
 from gracie_blue.models import (
+    BackgroundLayer,
     BorderLayer,
     FPPLayer,
     FreeformLayer,
@@ -34,6 +35,7 @@ from gracie_blue.operations import (
     resolve_patch_fabric,
 )
 from gracie_blue.ui.canvas.items import (
+    BackgroundGraphicsItem,
     BorderGraphicsItem,
     CanvasTool,
     FloatingBlockPatchGraphicsItem,
@@ -80,10 +82,12 @@ class CanvasInputMixin:
         if self._active_tool == CanvasTool.RECOLOR:
             target = self._recolor_item_at_scene_pos(scene_pos)
             if self._paint_drag_on_recolor:
-                return target is None or (
-                    isinstance(target, PatchGraphicsItem) and target.layer_id == layer.id
+                return (
+                    target is None
+                    or isinstance(target, BackgroundGraphicsItem)
+                    or (isinstance(target, PatchGraphicsItem) and target.layer_id == layer.id)
                 )
-            return target is None
+            return target is None or isinstance(target, BackgroundGraphicsItem)
         return False
 
     def _paint_cell_at(self, x_in: float, y_in: float) -> None:
@@ -236,6 +240,16 @@ class CanvasInputMixin:
                             )
                         event.accept()
                         return
+        if (
+            self._active_tool == CanvasTool.SELECT_CELLS
+            and self._selected_cells
+            and event.key() in (Qt.Key.Key_Delete, Qt.Key.Key_Backspace)
+        ):
+            active_grid = self.active_grid_layer()
+            if active_grid is not None and not active_grid.locked and active_grid.visible:
+                self.grid_cells_delete_requested.emit(active_grid.id, list(self._selected_cells))
+                event.accept()
+                return
         super().keyPressEvent(event)
 
     def keyReleaseEvent(self, event: QKeyEvent) -> None:
@@ -281,6 +295,7 @@ class CanvasInputMixin:
         | FloatingBlockPatchGraphicsItem
         | FPPPieceGraphicsItem
         | SashingGraphicsItem
+        | BackgroundGraphicsItem
         | None
     ):
         items = self._scene.items(scene_pos)
@@ -291,6 +306,7 @@ class CanvasInputMixin:
             | FloatingBlockPatchGraphicsItem
             | FPPPieceGraphicsItem
             | SashingGraphicsItem
+            | BackgroundGraphicsItem
             | None
         ) = None
         for item in items:
@@ -303,6 +319,7 @@ class CanvasInputMixin:
                     FloatingBlockPatchGraphicsItem,
                     FPPPieceGraphicsItem,
                     SashingGraphicsItem,
+                    BackgroundGraphicsItem,
                 ),
             ):
                 if item.layer_id == self._active_layer_id:
@@ -656,6 +673,10 @@ class CanvasInputMixin:
                 if target.part == "cornerstone":
                     return (spec.sashing_cornerstone_fabric_id or spec.sashing_fabric_id or "", "")
                 return (spec.sashing_fabric_id or "", "")
+        elif isinstance(target, BackgroundGraphicsItem):
+            layer = doc.get_layer(target.layer_id)
+            if isinstance(layer, BackgroundLayer):
+                return (layer.fabric_id or "", "")
         return ("", "")
 
     def _sample_block_coloring_at_scene_pos(
@@ -816,8 +837,20 @@ class CanvasInputMixin:
                 button,
                 modifiers,
             )
+        elif isinstance(target_item, BackgroundGraphicsItem):
+            self.background_clicked.emit(
+                target_item.layer_id,
+                button,
+                modifiers,
+            )
 
-        if self._active_geometry is not None:
+        if (
+            self._active_tool == CanvasTool.CLEAR_CELL
+            and isinstance(target_item, PatchGraphicsItem)
+            and target_item.layer_id == self._active_layer_id
+        ):
+            self.cell_clicked.emit(target_item.cell_key, button, modifiers)
+        elif self._active_geometry is not None:
             cell_key = self._active_geometry.cell_at_point(x_in, y_in)
             if cell_key is not None:
                 self.cell_clicked.emit(cell_key, button, modifiers)
@@ -891,6 +924,13 @@ class CanvasInputMixin:
                     self.set_selected_cells([cell_key])
                 hit["kind"] = "grid_cell"
                 hit["cell_key"] = cell_key
+                self.canvas_context_menu_requested.emit(global_pos, hit)
+                return
+
+        for item in self._scene.items(scene_pos):
+            if isinstance(item, BackgroundGraphicsItem):
+                hit["kind"] = "background"
+                hit["layer_id"] = item.layer_id
                 self.canvas_context_menu_requested.emit(global_pos, hit)
                 return
 

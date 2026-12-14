@@ -18,6 +18,7 @@ from gracie_blue.models.document import (
     QuiltingOverlaySpec,
 )
 from gracie_blue.models.layers import (
+    BackgroundLayer,
     BorderLayer,
     BorderSpec,
     BorderWidths,
@@ -429,6 +430,18 @@ def _serialize_layer(layer: Layer) -> dict[str, Any]:
         }
         return base
 
+    if isinstance(layer, BackgroundLayer):
+        base["background_spec"] = {
+            "fabric_id": layer.fabric_id,
+            "fit_to_canvas": layer.fit_to_canvas,
+            "x_in": layer.x_in,
+            "y_in": layer.y_in,
+            "width_in": layer.width_in,
+            "height_in": layer.height_in,
+            "yardage_mode": layer.yardage_mode,
+        }
+        return base
+
     if isinstance(layer, FPPLayer):
         base["show_numbers"] = layer.show_numbers
         base["sections"] = [
@@ -638,6 +651,19 @@ def _deserialize_layer(data: dict[str, Any]) -> Layer:
             width_in=float(ref_spec.get("width_in", 48.0)),
             height_in=float(ref_spec.get("height_in", 48.0)),
             rotation_deg=float(ref_spec.get("rotation_deg", 0.0)),
+        )
+
+    if layer_type == "background":
+        bg_spec = data.get("background_spec", {})
+        return BackgroundLayer(
+            **common,
+            fabric_id=bg_spec.get("fabric_id"),
+            fit_to_canvas=bool(bg_spec.get("fit_to_canvas", True)),
+            x_in=float(bg_spec.get("x_in", 0.0)),
+            y_in=float(bg_spec.get("y_in", 0.0)),
+            width_in=float(bg_spec.get("width_in", 48.0)),
+            height_in=float(bg_spec.get("height_in", 48.0)),
+            yardage_mode=bg_spec.get("yardage_mode", "whole_piece"),
         )
 
     if layer_type == "fpp":

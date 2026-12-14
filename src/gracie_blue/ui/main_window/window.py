@@ -240,6 +240,7 @@ class MainWindow(
         self.canvas.freeform_item_clicked.connect(self._on_freeform_item_clicked)
         self.canvas.fpp_piece_clicked.connect(self._on_fpp_piece_clicked)
         self.canvas.sashing_clicked.connect(self._on_sashing_clicked)
+        self.canvas.background_clicked.connect(self._on_background_clicked)
         self.canvas.freeform_item_selected.connect(self._on_canvas_freeform_selected)
         self.canvas.freeform_item_transformed.connect(self._on_canvas_freeform_transformed)
         self.canvas.freeform_block_resized.connect(self._on_canvas_freeform_block_resized)
@@ -267,6 +268,7 @@ class MainWindow(
         )
         self.canvas.freeform_group_moved.connect(self._on_canvas_freeform_group_moved)
         self.canvas.freeform_multi_delete_requested.connect(self.delete_freeform_items)
+        self.canvas.grid_cells_delete_requested.connect(self._clear_cells)
 
         # Connect palette signals
         self.palette.block_selected.connect(self._on_palette_block_selected)
@@ -353,6 +355,7 @@ class MainWindow(
         self.layers_panel.layer_duplicated.connect(self.duplicate_layer)
         self.layers_panel.border_layer_added.connect(self._on_add_border_layer)
         self.layers_panel.freeform_layer_added.connect(self.add_freeform_layer)
+        self.layers_panel.background_layer_added.connect(self.add_background_layer)
         self.layers_panel.reference_layer_added.connect(self._on_add_reference_layer)
         self.layers_panel.fpp_layer_added.connect(self._on_add_fpp_layer)
         self.layers_panel.layer_deleted.connect(self.delete_layer)
@@ -406,6 +409,12 @@ class MainWindow(
         self.properties_panel.reference_spec_changed.connect(self.update_reference_layer)
         self.properties_panel.reference_fit_canvas_requested.connect(
             self.fit_reference_layer_to_canvas
+        )
+        self.properties_panel.background_fabric_pick_requested.connect(
+            self._on_pick_background_fabric
+        )
+        self.properties_panel.background_properties_changed.connect(
+            self._on_background_properties_changed
         )
         self.properties_panel.fpp_show_numbers_changed.connect(self.set_fpp_show_numbers)
         self.properties_panel.fpp_section_updated.connect(self.update_fpp_section)

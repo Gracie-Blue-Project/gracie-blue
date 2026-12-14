@@ -20,6 +20,8 @@ from gracie_blue.geometry import (
 from gracie_blue.models import (
     BORDER_CORNERS,
     BORDER_EDGES,
+    BackgroundLayer,
+    BackgroundYardageMode,
     Block,
     BorderEdgeShape,
     BorderFillMode,
@@ -35,12 +37,14 @@ from gracie_blue.models import (
     Layer,
     RectBounds,
     ReferenceLayer,
+    make_sketch_fabric,
 )
 from gracie_blue.ui.dialogs import (
     IMAGE_FILE_FILTER,
     AddBorderDialog,
     AddGridLayerDialog,
 )
+from gracie_blue.ui.fabric_color_picker import FabricColorPickerDialog
 from gracie_blue.ui.textures import load_swatch_pixmap
 
 
@@ -256,6 +260,91 @@ class MainWindowLayersMixin:
         self._refresh_layers_panel()
         return layer
 
+    def add_background_layer(
+        self,
+        name: str | None = None,
+        *,
+        fabric: Fabric | None = None,
+        insert_at_bottom: bool = True,
+        yardage_mode: BackgroundYardageMode = "whole_piece",
+    ) -> BackgroundLayer:
+        """Add a solid color or fabric BackgroundLayer beneath existing quilt layers."""
+        layer_id, _ = self._next_layer_id_and_name()
+        count = sum(1 for layer in self._document.layers if isinstance(layer, BackgroundLayer))
+        default_name = f"Background {count + 1}" if count > 0 else "Background"
+        chosen = fabric or self.palette.selected_fabric() or make_sketch_fabric(
+            "#F7F7F4", "Snow White"
+        )
+        fab_key = self._ensure_document_fabric_key(chosen)
+        layer = BackgroundLayer(
+            id=layer_id,
+            name=(name.strip() if name and name.strip() else default_name),
+            fabric_id=fab_key,
+            fit_to_canvas=True,
+            width_in=self._document.width_in,
+            height_in=self._document.height_in,
+            yardage_mode=yardage_mode,
+        )
+        if insert_at_bottom:
+            self._document.layers.insert(0, layer)
+        else:
+            self._document.add_layer(layer)
+        self.canvas.set_active_layer(layer.id)
+        self._mark_modified_and_redraw("Add Background Layer")
+        self._refresh_layers_panel()
+        return layer
+
+    def _on_pick_background_fabric(self, layer_id: str) -> None:
+        try:
+            layer = self._document.get_layer(layer_id)
+        except KeyError:
+            return
+        if not isinstance(layer, BackgroundLayer) or layer.locked:
+            return
+        cur_fab = self._document.fabrics.get(layer.fabric_id) if layer.fabric_id else None
+        dlg = FabricColorPickerDialog(
+            fabrics=self._library_repo.list_fabrics(),
+            current_fabric=cur_fab,
+            current_color_hex=cur_fab.color_hex if cur_fab is not None else None,
+            stash_ids=self._library_repo.stash_fabric_ids(),
+            title=f"{layer.name} — Choose Background Fabric / Color",
+            dark_mode=self.current_theme == "dark",
+            parent=self,
+        )
+        if dlg.exec() != FabricColorPickerDialog.DialogCode.Accepted:
+            return
+        chosen = dlg.selected_fabric()
+        if chosen is None:
+            return
+        layer.fabric_id = self._ensure_document_fabric_key(chosen)
+        self._mark_modified_and_redraw("Change Background Fill")
+        self._refresh_properties_panel()
+
+    def _on_background_properties_changed(
+        self,
+        layer_id: str,
+        fit_to_canvas: bool,
+        x_in: float,
+        y_in: float,
+        width_in: float,
+        height_in: float,
+        yardage_mode: str,
+    ) -> None:
+        try:
+            layer = self._document.get_layer(layer_id)
+        except KeyError:
+            return
+        if not isinstance(layer, BackgroundLayer) or layer.locked:
+            return
+        layer.fit_to_canvas = bool(fit_to_canvas)
+        layer.x_in = float(x_in)
+        layer.y_in = float(y_in)
+        layer.width_in = max(1.0, float(width_in))
+        layer.height_in = max(1.0, float(height_in))
+        if yardage_mode in ("whole_piece", "visual_only"):
+            layer.yardage_mode = yardage_mode  # type: ignore[assignment]
+        self._mark_modified_and_redraw("Update Background Layer")
+
     def add_reference_layer(
         self,
         image_path: Path | str,
@@ -356,6 +445,7 @@ class MainWindowLayersMixin:
         cloned = copy.deepcopy(src_layer)
 
         prefix_map = {
+            "background": "bg",
             "grid": "layer",
             "border": "border",
             "freeform": "freeform",

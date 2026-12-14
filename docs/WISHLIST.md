@@ -9,12 +9,13 @@ Referenced by [ROADMAP.md](ROADMAP.md).
 *Jot down anything that feels clunky, breaks, or doesn't behave the way you expected.*
 
 - [ ] *(Add new items here as you test!)*
+- [x] **Selection Tool / Clear Cell:** Right-clicking and selecting 'Clear Cell' does not clear FPP blocks. *(Fixed in Tier 1.1)*
 
 ---
 
 ## Questions
 
-- [ ] *(Add new questions here!)*
+- [ ] *(Add new questions here as you test!)*
 
 ---
 
@@ -26,14 +27,12 @@ Referenced by [ROADMAP.md](ROADMAP.md).
 ---
 
 ## Feature Wishlist & Exploratory R&D
-*Bigger features and future capabilities to consider beyond Phase 5.*
+*Bigger features and future capabilities to consider beyond Phases 5–6. Note: Designer UX Consistency, Solid Background Layers, Layer Relationships & Grouping, Strip Quilt Grids, Reusable Color Palettes, and Expanded Grid Rotations/Symmetries have been promoted to [ROADMAP.md](ROADMAP.md) (Milestones 27–33).*
 
+- [ ] *(Add new exploratory ideas here!)*
+- [ ] **Plugin / module system:** Allow users to write and load custom modules/plugins for Gracie Blue once core layer, motif, palette, and grid APIs stabilize.
 - [ ] **Pantograph Designer *(Low priority)*:** A designer for creating pantograph (edge-to-edge) quilting stitch patterns. This goes beyond the preset Quilting / Stitching Preview Overlay from Milestone 12.
 - [ ] **Import / Export Pantograph Files *(Low priority)*:** Load and save pantograph stitch pattern files.
-- [ ] *(Add new exploratory ideas here!)*
-- [ ] **Plugin / module system:** Allow users to write and load custom modules/plugins for Gracie Blue.
-Build and apply color palettes, expand the colorways options maybe
-More rotations, symmatries and patterns for blocks in grids or selections
 
 ---
 

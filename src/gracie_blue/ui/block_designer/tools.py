@@ -14,6 +14,7 @@ class BlockEditorTool(StrEnum):
     ERASE_SEAM = "erase_seam"
     STAMP_UNIT = "stamp_unit"
     PAINT_SLOT = "paint_slot"
+    EYEDROPPER = "eyedropper"
 
 
 BLOCK_TOOL_TITLES: dict[BlockEditorTool, str] = {
@@ -21,6 +22,7 @@ BLOCK_TOOL_TITLES: dict[BlockEditorTool, str] = {
     BlockEditorTool.DRAW_CURVE: "Draw Curve",
     BlockEditorTool.STAMP_UNIT: "Stamp Unit",
     BlockEditorTool.PAINT_SLOT: "Paint Slot",
+    BlockEditorTool.EYEDROPPER: "Eyedropper",
     BlockEditorTool.ERASE_SEAM: "Erase Seam",
 }
 
@@ -38,7 +40,11 @@ TOOL_HINTS: dict[BlockEditorTool, str] = {
         "Left-click to stamp, Right-click or R to rotate 90°."
     ),
     BlockEditorTool.PAINT_SLOT: (
-        "Paint Slot (P): Click or drag across patches to assign the active Color Slot (keys 1–6)."
+        "Paint Slot (P): Click or drag across patches to assign the active Color Slot "
+        "(keys 1–9; Alt+Click samples a patch's slot)."
+    ),
+    BlockEditorTool.EYEDROPPER: (
+        "Eyedropper (I): Click any patch to sample its Color Slot and switch to Paint."
     ),
     BlockEditorTool.ERASE_SEAM: (
         "Erase Seam (E): Hover a straight seam or curved arc (highlighted red) and click to remove."

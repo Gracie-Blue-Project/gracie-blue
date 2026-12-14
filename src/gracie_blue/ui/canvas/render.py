@@ -33,6 +33,7 @@ from gracie_blue.geometry import (
     world_fpp_piece_polygons,
 )
 from gracie_blue.models import (
+    BackgroundLayer,
     BorderLayer,
     FPPLayer,
     FreeformLayer,
@@ -51,6 +52,7 @@ from gracie_blue.operations import (
 )
 from gracie_blue.ui.canvas.items import (
     SCENE_UNITS_PER_INCH,
+    BackgroundGraphicsItem,
     BorderGraphicsItem,
     FloatingBlockPatchGraphicsItem,
     FPPPieceGraphicsItem,
@@ -203,6 +205,8 @@ class CanvasRenderMixin:
                 self._render_reference_layer(layer, z_base)
             elif isinstance(layer, FPPLayer):
                 self._render_fpp_layer(doc, layer, z_base)
+            elif isinstance(layer, BackgroundLayer):
+                self._render_background_layer(doc, layer, z_base)
 
         # Render non-destructive Quilting / Stitching Preview Overlay above all fabric layers
         self._render_quilting_overlay(doc)
@@ -740,6 +744,23 @@ class CanvasRenderMixin:
                         layer.opacity,
                         z_base + 4.5,
                     )
+
+    def _render_background_layer(
+        self, doc: QuiltDocument, layer: BackgroundLayer, z_base: float
+    ) -> None:
+        pts_in = layer.polygon_points(doc.width_in, doc.height_in)
+        poly = self._polygon_from_inches(pts_in)
+        item = BackgroundGraphicsItem(poly, layer_id=layer.id)
+        item.setBrush(self._brush_for_fabric(doc, layer.fabric_id))
+        if layer.fit_to_canvas:
+            item.setPen(QPen(Qt.PenStyle.NoPen))
+        else:
+            outline = QPen(QColor("#94A3B8"), 1.0)
+            outline.setCosmetic(True)
+            item.setPen(outline)
+        item.setOpacity(layer.opacity)
+        item.setZValue(z_base)
+        self._scene.addItem(item)
 
     def _render_reference_layer(self, layer: ReferenceLayer, z_base: float) -> None:
         pixmap = load_swatch_pixmap(layer.image_path)

@@ -9,6 +9,7 @@ from gracie_blue.geometry import (
     snap_modular_block_position,
 )
 from gracie_blue.models import (
+    BackgroundLayer,
     Block,
     BorderLayer,
     CellPlacement,
@@ -19,6 +20,7 @@ from gracie_blue.models import (
     RectBounds,
 )
 from gracie_blue.operations import (
+    BackgroundTarget,
     BorderCornerstoneTarget,
     BorderEdgeTarget,
     BorderPiecedPatchTarget,
@@ -200,6 +202,61 @@ class MainWindowCellsMixin:
             self._mark_modified_and_redraw("Fill Empty Cells")
         return filled
 
+    def _resolve_grid_layer(self, layer_id: str | None) -> GridLayer | None:
+        if layer_id:
+            try:
+                layer = self._document.get_layer(layer_id)
+            except KeyError:
+                return None
+            return layer if isinstance(layer, GridLayer) else None
+        return self.canvas.active_grid_layer()
+
+    def _clear_cells(
+        self,
+        layer_id: str,
+        cell_keys: list[str],
+        *,
+        action_label: str | None = None,
+    ) -> int:
+        """Clear one or more grid cells (including FPP blocks) as a single Undo step."""
+        layer = self._resolve_grid_layer(layer_id)
+        if layer is None or layer.locked or not layer.visible:
+            return 0
+        cleared: set[str] = set()
+        for ck in cell_keys:
+            if ck in layer.cells:
+                del layer.cells[ck]
+                cleared.add(ck)
+        if not cleared:
+            return 0
+        if layer.id == self.canvas.active_layer_id and self.canvas.selected_cells:
+            remaining = [k for k in self.canvas.selected_cells if k not in cleared]
+            self.canvas.set_selected_cells(remaining)
+        label = action_label or (
+            "Clear Cell" if len(cleared) == 1 else f"Clear {len(cleared)} Cells"
+        )
+        self._mark_modified_and_redraw(label)
+        self._refresh_properties_panel()
+        return len(cleared)
+
+    def _clear_cell(self, cell_key: str, *, layer_id: str | None = None) -> bool:
+        """Clear a single grid cell (expanding via symmetry when enabled)."""
+        layer = self._resolve_grid_layer(layer_id)
+        if layer is None or layer.locked or not layer.visible:
+            return False
+        targets = [cell_key]
+        if (
+            self.tool_options.symmetry_paint_enabled()
+            and layer.grid_spec.grid_type == "square"
+        ):
+            targets = [
+                k
+                for k, *_ in symmetric_cell_transforms(
+                    layer.grid_spec.cols, layer.grid_spec.rows, cell_key
+                )
+            ]
+        return self._clear_cells(layer.id, targets, action_label="Clear Cell") > 0
+
     def clear_all_cells_on_active_layer(self) -> int:
         """Remove all placed blocks from the active GridLayer."""
         layer = self.canvas.active_grid_layer()
@@ -295,24 +352,7 @@ class MainWindowCellsMixin:
             return
 
         if tool == CanvasTool.CLEAR_CELL and button == Qt.MouseButton.LeftButton:
-            targets = [cell_key]
-            if (
-                self.tool_options.symmetry_paint_enabled()
-                and layer.grid_spec.grid_type == "square"
-            ):
-                targets = [
-                    k
-                    for k, *_ in symmetric_cell_transforms(
-                        layer.grid_spec.cols, layer.grid_spec.rows, cell_key
-                    )
-                ]
-            removed = False
-            for tk in targets:
-                if tk in layer.cells:
-                    del layer.cells[tk]
-                    removed = True
-            if removed:
-                self._mark_modified_and_redraw("Clear Cell")
+            self._clear_cell(cell_key, layer_id=layer.id)
 
     def _place_or_rotate_cell(self, cell_key: str, *, ccw: bool = False) -> None:
         layer = self.canvas.active_grid_layer()
@@ -467,9 +507,11 @@ class MainWindowCellsMixin:
                     5000,
                 )
 
-    def _rotate_cell(self, cell_key: str, *, ccw: bool = False) -> None:
-        layer = self.canvas.active_grid_layer()
-        if layer is None or cell_key not in layer.cells:
+    def _rotate_cell(
+        self, cell_key: str, *, ccw: bool = False, layer_id: str | None = None
+    ) -> None:
+        layer = self._resolve_grid_layer(layer_id)
+        if layer is None or layer.locked or cell_key not in layer.cells:
             return
         base = layer.cells[cell_key]
         blk = self._document.blocks.get(base.block_key)
@@ -508,9 +550,11 @@ class MainWindowCellsMixin:
                     layer.cells[tk].flip_v = fv
         self._mark_modified_and_redraw("Rotate Block")
 
-    def _flip_cell(self, cell_key: str, *, vertical: bool = False) -> None:
-        layer = self.canvas.active_grid_layer()
-        if layer is None or cell_key not in layer.cells:
+    def _flip_cell(
+        self, cell_key: str, *, vertical: bool = False, layer_id: str | None = None
+    ) -> None:
+        layer = self._resolve_grid_layer(layer_id)
+        if layer is None or layer.locked or cell_key not in layer.cells:
             return
         cell = layer.cells[cell_key]
         if vertical:
@@ -705,6 +749,36 @@ class MainWindowCellsMixin:
         result = recolor(self._document, target, fabric_key, self._recolor_scope)
         if result.changed_count > 0:
             self._mark_modified_and_redraw()
+        elif result.skipped_locked_layer_ids:
+            self.statusBar().showMessage("Target layer is locked.", 2000)
+
+    def _on_background_clicked(
+        self,
+        layer_id: str,
+        button: Qt.MouseButton,
+        _modifiers: Qt.KeyboardModifiers,
+    ) -> None:
+        if not self._is_recolor_click(self.canvas.active_tool, button):
+            return
+        try:
+            layer = self._document.get_layer(layer_id)
+        except KeyError:
+            return
+        if not isinstance(layer, BackgroundLayer):
+            return
+        fabric = self.palette.selected_fabric()
+        if fabric is None:
+            return
+        fabric_key = self._ensure_document_fabric_key(fabric)
+        result = recolor(
+            self._document,
+            BackgroundTarget(layer_id=layer_id),
+            fabric_key,
+            self._recolor_scope,
+        )
+        if result.changed_count > 0:
+            self._mark_modified_and_redraw("Recolor Background")
+            self._refresh_properties_panel()
         elif result.skipped_locked_layer_ids:
             self.statusBar().showMessage("Target layer is locked.", 2000)
 

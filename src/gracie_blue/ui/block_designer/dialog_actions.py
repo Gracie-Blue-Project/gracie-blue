@@ -2,13 +2,12 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from PySide6.QtGui import (
-    QColor,
-)
+from PySide6.QtCore import QSize, Qt
 from PySide6.QtWidgets import (
     QDialog,
     QFileDialog,
     QMessageBox,
+    QPushButton,
 )
 
 from gracie_blue.geometry import (
@@ -27,10 +26,16 @@ from gracie_blue.ui.block_designer.tools import (
     SVG_FILE_FILTER,
     BlockEditorTool,
 )
+from gracie_blue.ui.designer_common import (
+    MAX_QUICK_SLOT_CHIPS,
+    make_default_slot_fabrics,
+    slot_default_color_hex,
+    slot_default_name,
+    style_slot_chip_button,
+)
 from gracie_blue.ui.dialogs import IMAGE_FILE_FILTER
 from gracie_blue.ui.fabric_color_picker import FabricColorPickerDialog, MatchClosestFabricsDialog
 from gracie_blue.ui.icons import (
-    DEFAULT_SLOT_COLORS,
     render_block_icon,
     render_fabric_icon,
 )
@@ -41,15 +46,110 @@ class BlockDialogActionsMixin:
     """Slot, template, grid, symmetry, transform, reference, and sizing handlers."""
 
     def _set_active_slot(self, slot: int) -> None:
+        slot = max(1, int(slot))
+        if slot > self._slot_count:
+            self.add_color_slot(slot, switch_tool=False)
         self.canvas.active_color_slot = slot
+        if 1 <= slot <= len(self.slot_buttons):
+            self.slot_buttons[slot - 1].setChecked(True)
+        idx = self.quick_slot_combo.findData(slot)
+        if idx >= 0:
+            self.quick_slot_combo.blockSignals(True)
+            self.quick_slot_combo.setCurrentIndex(idx)
+            self.quick_slot_combo.blockSignals(False)
         self._refresh_slot_palette_ui()
         self.set_tool(BlockEditorTool.PAINT_SLOT)
+
+    def _rebuild_slot_controls(self, *, active_slot: int | None = None) -> None:
+        cur = max(1, int(active_slot or self.canvas.active_color_slot or 1))
+        if cur > self._slot_count:
+            self._slot_count = cur
+        for s_num in range(1, self._slot_count + 1):
+            if s_num not in self._slot_fabrics:
+                self._slot_fabrics[s_num] = make_sketch_fabric(
+                    slot_default_color_hex(s_num),
+                    slot_default_name(s_num),
+                )
+
+        self.quick_slot_combo.blockSignals(True)
+        self.quick_slot_combo.clear()
+        for s_num in range(1, self._slot_count + 1):
+            self.quick_slot_combo.addItem(f"Color Slot {s_num}", s_num)
+        idx = self.quick_slot_combo.findData(cur)
+        if idx >= 0:
+            self.quick_slot_combo.setCurrentIndex(idx)
+        self.quick_slot_combo.blockSignals(False)
+
+        for btn in list(self.slot_buttons):
+            self._slot_group.removeButton(btn)
+            self._slot_chips_layout.removeWidget(btn)
+            btn.deleteLater()
+        self.slot_buttons.clear()
+
+        chip_count = min(self._slot_count, MAX_QUICK_SLOT_CHIPS)
+        for s_num in range(1, chip_count + 1):
+            sbtn = QPushButton(str(s_num))
+            sbtn.setCheckable(True)
+            sbtn.setFixedSize(26, 24)
+            sbtn.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+            sbtn.customContextMenuRequested.connect(
+                lambda _pos, s=s_num: self.pick_slot_fabric(s)
+            )
+            sbtn.clicked.connect(lambda _c=False, s=s_num: self._set_active_slot(s))
+            self._slot_group.addButton(sbtn, s_num)
+            self._slot_chips_layout.addWidget(sbtn)
+            self.slot_buttons.append(sbtn)
+            if s_num == cur:
+                sbtn.setChecked(True)
+
+        for old_btn in self._slot_row_buttons.values():
+            self._slot_rows_layout.removeWidget(old_btn)
+            old_btn.deleteLater()
+        self._slot_row_buttons.clear()
+
+        for s_num in range(1, self._slot_count + 1):
+            row_btn = QPushButton()
+            row_btn.setIconSize(QSize(18, 18))
+            row_btn.setStyleSheet("text-align: left; padding: 3px 6px;")
+            row_btn.setToolTip(
+                f"Click to choose a Library Fabric or Sketch Color for Slot {s_num}"
+            )
+            row_btn.clicked.connect(lambda _c=False, s=s_num: self.pick_slot_fabric(s))
+            self._slot_rows_layout.addWidget(row_btn)
+            self._slot_row_buttons[s_num] = row_btn
+
+        show_slots = self.canvas.tool == BlockEditorTool.PAINT_SLOT
+        self.quick_slot_combo.setVisible(show_slots and self._slot_count > MAX_QUICK_SLOT_CHIPS)
+        self.canvas.active_color_slot = cur
+        self._refresh_slot_palette_ui()
+
+    def add_color_slot(self, slot_num: int | None = None, *, switch_tool: bool = False) -> int:
+        """Add another color/fabric slot (7, 8, 9…) and select it."""
+        target = int(slot_num) if slot_num is not None else self._slot_count + 1
+        if target > self._slot_count:
+            self._slot_count = target
+        self._rebuild_slot_controls(active_slot=target)
+        if switch_tool:
+            self.set_tool(BlockEditorTool.PAINT_SLOT)
+        return target
+
+    def _on_quick_slot_combo_changed(self) -> None:
+        slot = int(self.quick_slot_combo.currentData() or 1)
+        self._set_active_slot(slot)
+
+    def _on_slot_sampled(self, slot: int) -> None:
+        self._set_active_slot(slot)
+        fab = self._slot_fabrics.get(slot)
+        name = fab.name if fab is not None else f"Slot {slot}"
+        self.hint_label.setText(f"Sampled Slot {slot}: {name}")
 
     def slot_fabric(self, slot: int) -> Fabric | None:
         return self._slot_fabrics.get(slot)
 
     def set_slot_fabric(self, slot: int, fabric: Fabric) -> None:
         """Assign a Library Fabric or Sketch Color to a block slot and update previews."""
+        if slot > self._slot_count:
+            self.add_color_slot(slot, switch_tool=False)
         self._slot_fabrics[slot] = fabric
         self._refresh_slot_palette_ui()
         self.canvas.rebuild_scene()
@@ -62,9 +162,7 @@ class BlockDialogActionsMixin:
             fabrics=self._library_fabrics,
             current_fabric=current,
             current_color_hex=(
-                current.color_hex
-                if current is not None
-                else DEFAULT_SLOT_COLORS[(slot - 1) % len(DEFAULT_SLOT_COLORS)]
+                current.color_hex if current is not None else slot_default_color_hex(slot)
             ),
             stash_ids=self._stash_ids,
             title=f"Slot {slot} — Choose Fabric or Sketch Color",
@@ -79,8 +177,8 @@ class BlockDialogActionsMixin:
         self.set_slot_fabric(slot, chosen)
         if 1 <= slot <= len(self.slot_buttons):
             self.slot_buttons[slot - 1].setChecked(True)
-            self.canvas.active_color_slot = slot
-            self._refresh_slot_palette_ui()
+        self.canvas.active_color_slot = slot
+        self._refresh_slot_palette_ui()
         return True
 
     def _on_match_active_slot_fabric(self) -> None:
@@ -104,12 +202,8 @@ class BlockDialogActionsMixin:
                 self.set_slot_fabric(slot, matched)
 
     def _on_reset_slot_fabrics(self) -> None:
-        default_slot_names = ("Indigo", "Snow", "Ochre", "Sage", "Terracotta", "Slate")
-        for slot_num, hex_col in enumerate(DEFAULT_SLOT_COLORS, start=1):
-            self._slot_fabrics[slot_num] = make_sketch_fabric(
-                hex_col,
-                default_slot_names[(slot_num - 1) % len(default_slot_names)],
-            )
+        self._slot_fabrics.clear()
+        self._slot_fabrics.update(make_default_slot_fabrics(self._slot_count))
         self._refresh_slot_palette_ui()
         self.canvas.rebuild_scene()
         self.repeat_preview.update()
@@ -118,26 +212,21 @@ class BlockDialogActionsMixin:
         palette = get_studio_palette("dark" if self._dark_mode else "light")
         for slot_num, sbtn in enumerate(self.slot_buttons, start=1):
             fab = self._slot_fabrics.get(slot_num)
-            hex_col = (
-                fab.color_hex
-                if fab is not None
-                else DEFAULT_SLOT_COLORS[(slot_num - 1) % len(DEFAULT_SLOT_COLORS)]
-            )
+            hex_col = fab.color_hex if fab is not None else slot_default_color_hex(slot_num)
             label = fab.name if fab is not None else f"Slot {slot_num}"
-            text_color = "#111827" if QColor(hex_col).lightness() > 150 else "#FFFFFF"
-            sbtn.setStyleSheet(
-                f"QPushButton {{ background-color: {hex_col}; color: {text_color}; "
-                f"padding: 0px; border: 1px solid {palette.border_strong}; "
-                "border-radius: 3px; font-weight: 600; } "
-                f"QPushButton:checked {{ border: 2.5px solid {palette.accent}; }}"
+            style_slot_chip_button(
+                sbtn,
+                slot_num=slot_num,
+                hex_col=hex_col,
+                label=label,
+                palette=palette,
+                shortcut_hint=f"Key {slot_num}" if slot_num <= 9 else None,
             )
-            sbtn.setToolTip(
-                f"Slot {slot_num}: {label} (Key {slot_num}) — right-click to change fabric/color"
-            )
-            row_btn = self._slot_row_buttons.get(slot_num)
-            if row_btn is not None and fab is not None:
+        for slot_num, row_btn in self._slot_row_buttons.items():
+            fab = self._slot_fabrics.get(slot_num)
+            if fab is not None:
                 row_btn.setIcon(render_fabric_icon(fab, 18))
-                short = label if len(label) <= 22 else f"{label[:21]}…"
+                short = fab.name if len(fab.name) <= 22 else f"{fab.name[:21]}…"
                 suffix = " (sketch)" if is_sketch_fabric(fab) else ""
                 row_btn.setText(f"Slot {slot_num}: {short}{suffix}")
 
@@ -189,10 +278,16 @@ class BlockDialogActionsMixin:
             self.suggested_height_spin.blockSignals(False)
             self.min_size_spin.blockSignals(False)
             self.min_height_spin.blockSignals(False)
+        self._sync_slot_count_from_state()
         self._sync_grid_controls()
         self.canvas.rebuild_scene()
         self._sync_ui()
         return True
+
+    def _sync_slot_count_from_state(self) -> None:
+        max_slot = max((p.color_slot for p in self.state.patches), default=6)
+        if max_slot > self._slot_count:
+            self.add_color_slot(max_slot, switch_tool=False)
 
     def _on_load_template_clicked(self) -> None:
         data = self.template_combo.currentData()
@@ -412,6 +507,11 @@ class BlockDialogActionsMixin:
             str(file_path), opacity=self.ref_opacity_slider.value() / 100.0
         )
         self.clear_ref_btn.setEnabled(True)
+        self.hide_ref_btn.setEnabled(True)
+        self.hide_ref_btn.blockSignals(True)
+        self.hide_ref_btn.setChecked(False)
+        self.hide_ref_btn.setText("Hide (H)")
+        self.hide_ref_btn.blockSignals(False)
         self.ref_opacity_slider.setEnabled(True)
         self.import_section.set_expanded(True)
         return True
@@ -426,7 +526,31 @@ class BlockDialogActionsMixin:
     def _on_clear_reference_image(self) -> None:
         self.canvas.set_reference_image(None)
         self.clear_ref_btn.setEnabled(False)
+        self.hide_ref_btn.setEnabled(False)
+        self.hide_ref_btn.blockSignals(True)
+        self.hide_ref_btn.setChecked(False)
+        self.hide_ref_btn.setText("Hide (H)")
+        self.hide_ref_btn.blockSignals(False)
         self.ref_opacity_slider.setEnabled(False)
+
+    def _on_toggle_ref_hidden(self, checked: bool) -> None:
+        self.canvas.set_reference_hidden(checked)
+        self.hide_ref_btn.setText("Show (H)" if checked else "Hide (H)")
+
+    def _on_save_only(self) -> None:
+        self._save_as_new = False
+        self._use_after_save = False
+        self.accept()
+
+    def _on_save_as_new(self) -> None:
+        self._save_as_new = True
+        self._use_after_save = False
+        self.accept()
+
+    def _on_save_and_use(self) -> None:
+        self._save_as_new = False
+        self._use_after_save = True
+        self.accept()
 
     def _on_ref_opacity_changed(self, value: int) -> None:
         self.canvas.set_reference_opacity(value / 100.0)
@@ -494,6 +618,7 @@ class BlockDialogActionsMixin:
             QMessageBox.critical(self, "SVG Import Failed", f"Could not import SVG:\n{exc}")
             return False
         self.state.load_from_block(imported, push_undo=True)
+        self._sync_slot_count_from_state()
         if not self.name_edit.text().strip():
             self.name_edit.setText(imported.name)
         self.canvas.rebuild_scene()

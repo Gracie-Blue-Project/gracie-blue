@@ -32,6 +32,7 @@ from gracie_blue.geometry.grid import (
 )
 from gracie_blue.models import (
     DEFAULT_SINGLE_GRID_LINE_COLOR,
+    BackgroundLayer,
     BorderLayer,
     Fabric,
     FPPLayer,
@@ -278,6 +279,11 @@ def _collect_render_groups(
                             anchor_in=_bounds_center(pts) if fc is not None else None,
                         )
                     )
+
+        elif isinstance(layer, BackgroundLayer):
+            fab = doc.fabrics.get(layer.fabric_id) if layer.fabric_id is not None else None
+            pts = layer.polygon_points(doc.width_in, doc.height_in)
+            polys.append(_RenderPolygon(points=pts, fabric=fab))
 
         else:
             # Reference layers are design-aid underlays, skipped in pattern/quilt exports

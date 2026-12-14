@@ -433,6 +433,13 @@ class MainWindowActionsMixin:
         )
         self.action_add_freeform.triggered.connect(lambda: self.add_freeform_layer())
 
+        self.action_add_background = QAction("Add Back&ground Layer", self)
+        self._set_action_help(
+            self.action_add_background,
+            "Add Background Layer — place a solid color or fabric layer beneath other layers",
+        )
+        self.action_add_background.triggered.connect(lambda: self.add_background_layer())
+
         self.action_add_reference = QAction("Add &Reference Tracing Image...", self)
         self.action_add_reference.setShortcut(QKeySequence("Ctrl+Shift+R"))
         self._set_action_help(

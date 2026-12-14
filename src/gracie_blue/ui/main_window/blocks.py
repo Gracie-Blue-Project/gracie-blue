@@ -28,6 +28,7 @@ from gracie_blue.storage import (
     import_blocks_pack,
 )
 from gracie_blue.ui.block_designer import SVG_FILE_FILTER, BlockDesignerDialog
+from gracie_blue.ui.canvas import CanvasTool
 from gracie_blue.ui.fabric_color_picker import (
     FabricColorPickerDialog,
 )
@@ -128,6 +129,15 @@ class MainWindowBlocksMixin:
         self.tool_options.set_selection_count(len(selected))
         self._refresh_block_fpp_properties()
 
+    def _accept_block_designer(self, dialog: BlockDesignerDialog) -> Block | None:
+        if dialog.exec() != BlockDesignerDialog.DialogCode.Accepted:
+            return None
+        saved = self.save_block_to_library(dialog.build_block())
+        if dialog.use_after_save:
+            self.palette.select_block_by_name(saved.name)
+            self.set_tool(CanvasTool.PLACE_BLOCK)
+        return saved
+
     def _on_design_new_block(self) -> None:
         dialog = BlockDesignerDialog(
             library_blocks=self._library_repo.list_blocks(),
@@ -135,8 +145,7 @@ class MainWindowBlocksMixin:
             stash_ids=self._library_repo.stash_fabric_ids(),
             parent=self,
         )
-        if dialog.exec() == BlockDesignerDialog.DialogCode.Accepted:
-            self.save_block_to_library(dialog.build_block())
+        self._accept_block_designer(dialog)
 
     def _on_edit_selected_block(self) -> None:
         block = self.palette.selected_block()
@@ -153,8 +162,7 @@ class MainWindowBlocksMixin:
             stash_ids=self._library_repo.stash_fabric_ids(),
             parent=self,
         )
-        if dialog.exec() == BlockDesignerDialog.DialogCode.Accepted:
-            self.save_block_to_library(dialog.build_block())
+        self._accept_block_designer(dialog)
 
     def _on_delete_block(self, block: Block) -> None:
         if block.is_builtin:
@@ -187,8 +195,7 @@ class MainWindowBlocksMixin:
             parent=self,
         )
         dialog.name_edit.setText("Composed Block")
-        if dialog.exec() == BlockDesignerDialog.DialogCode.Accepted:
-            self.save_block_to_library(dialog.build_block())
+        if self._accept_block_designer(dialog) is not None:
             self.canvas.clear_selection()
 
     def _on_import_svg_block(self) -> None:
@@ -211,8 +218,7 @@ class MainWindowBlocksMixin:
             parent=self,
         )
         dialog.name_edit.setText(imported.name)
-        if dialog.exec() == BlockDesignerDialog.DialogCode.Accepted:
-            self.save_block_to_library(dialog.build_block())
+        self._accept_block_designer(dialog)
 
     def _on_import_block_pack(self) -> None:
         selected, _ = QFileDialog.getOpenFileName(

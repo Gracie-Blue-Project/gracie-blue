@@ -25,6 +25,8 @@ from gracie_blue.models.document import (
     cutting_strip_key,
 )
 from gracie_blue.models.layers import (
+    BACKGROUND_YARDAGE_MODE_LABELS,
+    BACKGROUND_YARDAGE_MODES,
     BORDER_CORNERS,
     BORDER_EDGE_SHAPE_LABELS,
     BORDER_EDGE_SHAPES,
@@ -43,6 +45,8 @@ from gracie_blue.models.layers import (
     PIECED_EDGE_SYMMETRY_LABELS,
     PIECED_QUILT_SYMMETRIES,
     PIECED_QUILT_SYMMETRY_LABELS,
+    BackgroundLayer,
+    BackgroundYardageMode,
     BorderCorner,
     BorderEdge,
     BorderEdgeShape,
@@ -85,6 +89,8 @@ from gracie_blue.models.stash import (
 )
 
 __all__ = [
+    "BACKGROUND_YARDAGE_MODE_LABELS",
+    "BACKGROUND_YARDAGE_MODES",
     "BLOCK_GEOMETRY_ASPECT_RATIOS",
     "BLOCK_GEOMETRY_BADGES",
     "BLOCK_GEOMETRY_FAMILIES",
@@ -113,6 +119,8 @@ __all__ = [
     "STASH_CUT_KINDS",
     "STASH_CUT_LABELS",
     "STASH_CUT_PRESETS",
+    "BackgroundLayer",
+    "BackgroundYardageMode",
     "Block",
     "BorderCorner",
     "BorderEdge",

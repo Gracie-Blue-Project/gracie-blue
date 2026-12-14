@@ -19,6 +19,7 @@ from gracie_blue.geometry.grid import (
 )
 from gracie_blue.models import (
     BORDER_EDGE_SHAPE_LABELS,
+    BackgroundLayer,
     BorderLayer,
     FPPLayer,
     FreeformLayer,
@@ -712,6 +713,19 @@ def estimate_yardage(
             for section in layer.sections:
                 for piece, pts in world_fpp_piece_polygons(section):
                     collected.append((piece.fabric_id, pts, "FPP"))
+
+        elif isinstance(layer, BackgroundLayer):
+            if layer.yardage_mode == "whole_piece":
+                b = layer.effective_bounds_in(doc.width_in, doc.height_in)
+                premeasured.append(
+                    (
+                        layer.fabric_id,
+                        b.width * b.height,
+                        min(b.width, b.height),
+                        max(b.width, b.height),
+                        "Background",
+                    )
+                )
 
     # Aggregate per fabric
     unassigned_count = 0

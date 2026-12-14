@@ -95,6 +95,7 @@ class MainWindowMenusMixin:
         layer_menu.addSeparator()
         layer_menu.addAction(self.action_add_border)
         layer_menu.addAction(self.action_add_freeform)
+        layer_menu.addAction(self.action_add_background)
         layer_menu.addAction(self.action_import_svg_applique)
         layer_menu.addAction(self.action_add_text_applique)
         layer_menu.addAction(self.action_add_fpp)

@@ -26,6 +26,23 @@ DEFAULT_SLOT_COLORS: tuple[str, ...] = (
     "#6B8299",  # Slot 6: Slate
 )
 
+EXTENDED_SLOT_COLORS: tuple[str, ...] = (
+    "#15803D",  # 7 - Forest
+    "#9333EA",  # 8 - Violet
+    "#E11D48",  # 9 - Crimson
+    "#0284C7",  # 10 - Azure
+    "#CA8A04",  # 11 - Mustard
+    "#0D9488",  # 12 - Teal
+    "#EA580C",  # 13 - Tangerine
+    "#4F46E5",  # 14 - Cobalt
+    "#65A30D",  # 15 - Olive
+    "#BE185D",  # 16 - Berry
+    "#334155",  # 17 - Charcoal
+    "#D97706",  # 18 - Marigold
+)
+
+ALL_SLOT_COLORS: tuple[str, ...] = DEFAULT_SLOT_COLORS + EXTENDED_SLOT_COLORS
+
 UI_ICON_NAMES: tuple[str, ...] = (
     "arrow_up",
     "arrow_down",
@@ -64,8 +81,8 @@ UI_ICON_NAMES: tuple[str, ...] = (
 
 
 def slot_preview_color(color_slot: int) -> QColor:
-    index = (max(1, color_slot) - 1) % len(DEFAULT_SLOT_COLORS)
-    return QColor(DEFAULT_SLOT_COLORS[index])
+    index = (max(1, color_slot) - 1) % len(ALL_SLOT_COLORS)
+    return QColor(ALL_SLOT_COLORS[index])
 
 
 def render_block_icon(

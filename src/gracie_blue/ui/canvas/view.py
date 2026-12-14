@@ -79,6 +79,9 @@ class QuiltCanvasView(
     sashing_clicked = Signal(
         str, str, object, object
     )  # layer_id, part ("strip"|"cornerstone"), button, modifiers
+    background_clicked = Signal(
+        str, object, object
+    )  # layer_id, button, modifiers
     freeform_item_selected = Signal(str, str, str)  # layer_id, item_kind, item_id (empty = none)
     freeform_multi_selection_changed = Signal(list)  # list[tuple[str, str, str]]
     freeform_item_transformed = Signal(
@@ -97,6 +100,7 @@ class QuiltCanvasView(
     cell_transform_finished = Signal()
     freeform_item_delete_requested = Signal(str, str, str)  # layer_id, item_kind, item_id
     freeform_multi_delete_requested = Signal(str, list)  # layer_id, list[tuple[str, str]]
+    grid_cells_delete_requested = Signal(str, list)  # layer_id, list[str] cell_keys
     canvas_point_clicked = Signal(
         float, float, object, object
     )  # x_in, y_in, button, modifiers

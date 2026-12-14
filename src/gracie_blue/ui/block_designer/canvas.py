@@ -63,6 +63,7 @@ class BlockEditorCanvas(QGraphicsView):
     status_hint_changed = Signal(str)
     stamp_rotation_changed = Signal(int)
     zoom_changed = Signal(float)
+    slot_sampled = Signal(int)
 
     def __init__(
         self,
@@ -86,6 +87,7 @@ class BlockEditorCanvas(QGraphicsView):
         self.stamp_rotation_deg: int = 0
         self.reference_image_path: str | None = None
         self.reference_opacity: float = 0.55
+        self.reference_hidden: bool = False
 
         # Zoom & Pan state
         self._zoom_factor: float = 1.0
@@ -225,10 +227,19 @@ class BlockEditorCanvas(QGraphicsView):
         self._clear_preview_items()
         self.status_hint_changed.emit(TOOL_HINTS[self.tool])
 
+    @property
+    def has_reference_image(self) -> bool:
+        return bool(self.reference_image_path)
+
     def set_reference_image(self, image_path: str | None, *, opacity: float | None = None) -> None:
         self.reference_image_path = image_path
+        self.reference_hidden = False
         if opacity is not None:
             self.reference_opacity = max(0.0, min(1.0, opacity))
+        self.rebuild_scene()
+
+    def set_reference_hidden(self, hidden: bool) -> None:
+        self.reference_hidden = bool(hidden)
         self.rebuild_scene()
 
     def set_reference_opacity(self, opacity: float) -> None:
@@ -280,7 +291,9 @@ class BlockEditorCanvas(QGraphicsView):
         self._scene.addItem(backing)
 
         # Optional translucent reference image underlay
-        ref_pixmap = load_swatch_pixmap(self.reference_image_path)
+        ref_pixmap = (
+            None if self.reference_hidden else load_swatch_pixmap(self.reference_image_path)
+        )
         has_ref = ref_pixmap is not None and ref_pixmap.width() > 0 and ref_pixmap.height() > 0
         if has_ref and ref_pixmap is not None:
             from PySide6.QtGui import QTransform
@@ -535,14 +548,17 @@ class BlockEditorCanvas(QGraphicsView):
                 self._add_preview_segments(targets, color_hex="#DC2626", width=3.2)
             return
 
-        # 5. Paint Slot hover preview — subtle outline on patch(es) under cursor
-        if self.tool == BlockEditorTool.PAINT_SLOT:
+        # 5. Paint Slot / Eyedropper hover preview — outline on patch(es) under cursor
+        if self.tool in (BlockEditorTool.PAINT_SLOT, BlockEditorTool.EYEDROPPER):
             idx = self._state.patch_index_at(norm_pt)
             if idx is not None:
                 patch = next((p for p in self._state.patches if p.patch_index == idx), None)
                 if patch is not None:
                     indices = {idx}
-                    if self._state.symmetry != SymmetryMode.NONE:
+                    if (
+                        self.tool == BlockEditorTool.PAINT_SLOT
+                        and self._state.symmetry != SymmetryMode.NONE
+                    ):
                         sample = polygon_interior_point(patch.points)
                         for sym_pt in apply_symmetry_to_point(
                             sample,
@@ -553,11 +569,16 @@ class BlockEditorCanvas(QGraphicsView):
                             if s_idx is not None:
                                 indices.add(s_idx)
                     hi_pen = QPen(QColor("#2563EB"), 2.4)
-                    active_fab = self._slot_fabrics.get(self.active_color_slot)
+                    sample_slot = (
+                        patch.color_slot
+                        if self.tool == BlockEditorTool.EYEDROPPER
+                        else self.active_color_slot
+                    )
+                    active_fab = self._slot_fabrics.get(sample_slot)
                     hi_col = (
                         QColor(active_fab.color_hex)
                         if active_fab is not None
-                        else slot_preview_color(self.active_color_slot)
+                        else slot_preview_color(sample_slot)
                     )
                     hi_col.setAlpha(75)
                     for p in self._state.patches:
@@ -694,6 +715,22 @@ class BlockEditorCanvas(QGraphicsView):
                     self._update_hover_preview(norm_pt)
                 event.accept()
                 return
+
+        # Eyedropper (or Alt+Click while Painting) samples the clicked patch's slot
+        alt_sample = (
+            self.tool == BlockEditorTool.PAINT_SLOT
+            and bool(event.modifiers() & Qt.KeyboardModifier.AltModifier)
+        )
+        if (
+            self.tool == BlockEditorTool.EYEDROPPER or alt_sample
+        ) and event.button() == Qt.MouseButton.LeftButton:
+            patch_idx = self._state.patch_index_at(norm_pt)
+            if patch_idx is not None:
+                patch = next((p for p in self._state.patches if p.patch_index == patch_idx), None)
+                if patch is not None:
+                    self.slot_sampled.emit(patch.color_slot)
+            event.accept()
+            return
 
         # Paint Color Slot (supports click-and-drag across patches in 1 Undo step!)
         if self.tool == BlockEditorTool.PAINT_SLOT and event.button() == Qt.MouseButton.LeftButton:

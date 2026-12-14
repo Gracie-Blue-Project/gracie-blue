@@ -4,6 +4,7 @@ import copy
 from typing import Any
 
 from gracie_blue.models import (
+    BackgroundLayer,
     BorderLayer,
     ColorwayVariation,
     FPPLayer,
@@ -75,6 +76,8 @@ def capture_colorway(
                     for sec in layer.sections
                 }
             }
+        elif isinstance(layer, BackgroundLayer):
+            layer_state[layer.id] = {"fabric_id": layer.fabric_id}
 
     return ColorwayVariation(
         id=colorway_id or _next_colorway_id(doc),
@@ -196,6 +199,9 @@ def apply_colorway(doc: QuiltDocument, colorway_id: str) -> ColorwayVariation:
                         for piece in sec.pieces:
                             if piece.piece_number in sdata:
                                 piece.fabric_id = sdata[piece.piece_number]
+        elif isinstance(layer, BackgroundLayer):
+            if "fabric_id" in state:
+                layer.fabric_id = state["fabric_id"]
 
     doc.active_colorway_id = target.id
     return target

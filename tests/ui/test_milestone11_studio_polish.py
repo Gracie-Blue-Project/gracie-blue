@@ -81,12 +81,13 @@ def test_consolidated_layers_menu_active_cues_and_collapsible_properties(
     window: MainWindow,
 ) -> None:
     lp = window.layers_panel
-    # Consolidated + Add Layer menu exposes all 5 layer types
+    # Consolidated + Add Layer menu exposes all 6 layer types
     menu_texts = [act.text() for act in lp.add_layer_menu.actions() if not act.isSeparator()]
-    assert len(menu_texts) == 5
+    assert len(menu_texts) == 6
     assert any("Grid" in t for t in menu_texts)
     assert any("Border" in t for t in menu_texts)
     assert any("Freeform" in t for t in menu_texts)
+    assert any("Background" in t for t in menu_texts)
     assert any("Reference" in t for t in menu_texts)
     assert any("FPP" in t for t in menu_texts)
 
