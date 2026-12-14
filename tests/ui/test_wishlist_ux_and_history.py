@@ -8,12 +8,12 @@ from pathlib import Path
 
 import pytest
 from PIL import Image
-from PySide6.QtCore import QPointF, Qt
+from PySide6.QtCore import QPoint, QPointF, Qt
 from PySide6.QtGui import QKeyEvent, QWheelEvent
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
 
-from gracie_blue.models import Fabric, QuiltDocument
+from gracie_blue.models import Fabric, GridLayer, QuiltDocument
 from gracie_blue.operations import DocumentHistory
 from gracie_blue.storage import LibraryRepository
 from gracie_blue.ui.fabric_manager import FabricManagerDialog, FabricManagerMode
@@ -85,6 +85,7 @@ def test_palette_and_swatch_preview_zoom_controls(
         prev.reset_zoom()
         assert prev.zoom_percent() == 100
     finally:
+        win._is_modified = False
         win.close()
         repo.close()
 
@@ -115,7 +116,7 @@ def test_layers_and_properties_ux_polish_solo_and_unlock(qt_app: QApplication) -
     try:
         g1 = win._document.layers[0]
         g2 = win.add_grid_layer("Top Blocks")
-        border = win.add_border_layer("Outer Border")
+        border = win.add_border_layer(name="Outer Border")
         assert g1.visible and g2.visible and border.visible
 
         # Non-grid layer gets a crisp type icon while single/multi-grid keeps color badge contract
@@ -165,16 +166,23 @@ def test_layers_and_properties_ux_polish_solo_and_unlock(qt_app: QApplication) -
         # Keyboard shortcuts in Layers tree (Space toggles visibility, Delete/F2 wired)
         win.select_active_layer(g2.id)
         vis_before = win._document.get_layer(g2.id).visible
-        space_evt = QKeyEvent(QKeyEvent.Type.KeyPress, Qt.Key.Key_Space, Qt.KeyboardModifier.NoModifier)
+        space_evt = QKeyEvent(
+            QKeyEvent.Type.KeyPress, Qt.Key.Key_Space, Qt.KeyboardModifier.NoModifier
+        )
         win.layers_panel.tree.keyPressEvent(space_evt)
         assert win._document.get_layer(g2.id).visible is (not vis_before)
     finally:
+        win._is_modified = False
         win.close()
         repo.close()
 
 
 def test_document_history_snapshots_timestamps_trim_and_clear() -> None:
-    doc = QuiltDocument.create_default(width_in=48.0, height_in=48.0)
+    doc = QuiltDocument(
+        width_in=48.0,
+        height_in=48.0,
+        layers=[GridLayer(id="layer_1", name="Main Grid")],
+    )
     hist = DocumentHistory(max_steps=4)
     hist.reset(doc, active_layer_id=doc.layers[0].id, label="Initial State")
     assert hist.entries[0].created_at != ""
@@ -266,8 +274,8 @@ def test_history_panel_filter_snapshots_and_main_window_actions(
         wheel_evt = QWheelEvent(
             QPointF(10, 10),
             QPointF(10, 10),
-            QPointF(0, 0),
-            QPointF(0, 120),  # type: ignore[arg-type]
+            QPoint(0, 0),
+            QPoint(0, 120),
             Qt.MouseButton.NoButton,
             Qt.KeyboardModifier.ControlModifier,
             Qt.ScrollPhase.NoScrollPhase,
@@ -277,5 +285,6 @@ def test_history_panel_filter_snapshots_and_main_window_actions(
         win.palette.fabric_list.wheelEvent(wheel_evt)
         assert win.palette.fabric_zoom_slider.value() > before_zoom
     finally:
+        win._is_modified = False
         win.close()
         repo.close()

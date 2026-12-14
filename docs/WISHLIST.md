@@ -23,8 +23,8 @@ Referenced by [ROADMAP.md](ROADMAP.md).
 *Small quality-of-life improvements, shortcuts, labels, or layout adjustments.*
 
 - [ ] *(Add new UX tweaks here as you test!)*
-- [ ] **Fabric Thumbnail Zoom:** Add ability to zoom/scale fabric thumbnails and previews
-- [ ] **Layers & Properties Panel Polish:** Clean up the whole layers / properties area on the UI/UX to make it less clunky.
+- [x] **Fabric Thumbnail Zoom:** Add ability to zoom/scale fabric thumbnails and previews
+- [x] **Layers & Properties Panel Polish:** Clean up the whole layers / properties area on the UI/UX to make it less clunky.
 
 ---
 
@@ -35,7 +35,7 @@ Referenced by [ROADMAP.md](ROADMAP.md).
 - [ ] **Plugin / module system:** Allow users to write and load custom modules/plugins for Gracie Blue once core layer, motif, palette, and grid APIs stabilize.
 - [ ] **Pantograph Designer *(Low priority)*:** A designer for creating pantograph (edge-to-edge) quilting stitch patterns. This goes beyond the preset Quilting / Stitching Preview Overlay from Milestone 12.
 - [ ] **Import / Export Pantograph Files *(Low priority)*:** Load and save pantograph stitch pattern files.
-- [ ] **Common History Features:** Add standard history/undo/redo and revision features for design steps.
+- [x] **Common History Features:** Add standard history/undo/redo and revision features for design steps.
 
 ---
 
