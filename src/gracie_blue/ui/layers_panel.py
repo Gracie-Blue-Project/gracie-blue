@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from PySide6.QtCore import QPoint, QRectF, QSize, Qt, Signal
-from PySide6.QtGui import QAction, QColor, QDropEvent, QIcon, QPainter, QPen, QPixmap
+from PySide6.QtGui import QAction, QColor, QDropEvent, QIcon, QKeyEvent, QPainter, QPen, QPixmap
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QHBoxLayout,
@@ -24,8 +24,8 @@ from gracie_blue.models import (
     resolve_grid_line_color,
     should_show_grid_color_badge,
 )
-from gracie_blue.ui.icons import render_ui_icon
-from gracie_blue.ui.theme import ThemeName
+from gracie_blue.ui.icons import render_tool_icon, render_ui_icon
+from gracie_blue.ui.theme import ThemeName, get_studio_palette
 
 COL_VISIBLE = 0
 COL_LOCKED = 1
@@ -65,14 +65,19 @@ def _make_grid_color_icon(color_hex: str, *, visible: bool = True) -> QIcon:
 
 
 class _LayerTreeWidget(QTreeWidget):
-    """Flat top-level tree widget supporting drag-and-drop sibling reordering."""
+    """Flat top-level tree widget supporting drag-and-drop sibling reordering & shortcuts."""
 
     rows_reordered = Signal()
+    delete_requested = Signal()
+    rename_requested = Signal()
+    toggle_visibility_requested = Signal()
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self.setRootIsDecorated(False)
         self.setIndentation(0)
+        self.setUniformRowHeights(True)
+        self.setIconSize(QSize(14, 14))
         self.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
         self.setDragEnabled(True)
         self.setAcceptDrops(True)
@@ -83,6 +88,22 @@ class _LayerTreeWidget(QTreeWidget):
     def dropEvent(self, event: QDropEvent) -> None:
         super().dropEvent(event)
         self.rows_reordered.emit()
+
+    def keyPressEvent(self, event: QKeyEvent) -> None:
+        if self.state() != QAbstractItemView.State.EditingState:
+            if event.key() in (Qt.Key.Key_Delete, Qt.Key.Key_Backspace):
+                self.delete_requested.emit()
+                event.accept()
+                return
+            if event.key() == Qt.Key.Key_F2:
+                self.rename_requested.emit()
+                event.accept()
+                return
+            if event.key() == Qt.Key.Key_Space and not event.modifiers():
+                self.toggle_visibility_requested.emit()
+                event.accept()
+                return
+        super().keyPressEvent(event)
 
 
 class LayersPanelWidget(QWidget):
@@ -104,6 +125,9 @@ class LayersPanelWidget(QWidget):
     layer_reordered = Signal(list)  # list[str] in bottom-to-top document order
     layer_grid_color_requested = Signal(str)  # layer_id
     layer_convert_to_modular_requested = Signal(str)  # layer_id
+    layer_solo_requested = Signal(str)  # layer_id
+    show_all_layers_requested = Signal()
+    unlock_all_layers_requested = Signal()
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -113,13 +137,12 @@ class LayersPanelWidget(QWidget):
 
         # Active-layer status strip + Opacity row
         self.active_layer_badge = QLabel("Active: —")
-        self.active_layer_badge.setStyleSheet(
-            "font-weight: 600; padding: 3px 8px; border-radius: 3px;"
-        )
+        self._style_active_badge()
         self.active_layer_badge.setToolTip("Currently active layer receiving canvas edits")
 
         opacity_row = QHBoxLayout()
-        opacity_row.setContentsMargins(6, 4, 6, 2)
+        opacity_row.setContentsMargins(6, 2, 6, 2)
+        opacity_row.setSpacing(6)
         opacity_label = QLabel("Opacity:")
         self.opacity_slider = QSlider(Qt.Orientation.Horizontal)
         self.opacity_slider.setRange(0, 100)
@@ -239,6 +262,9 @@ class LayersPanelWidget(QWidget):
         self.tree.itemChanged.connect(self._on_item_changed)
         self.tree.itemDoubleClicked.connect(self._on_item_double_clicked)
         self.tree.rows_reordered.connect(self._on_rows_reordered)
+        self.tree.delete_requested.connect(self._on_delete_clicked)
+        self.tree.rename_requested.connect(self._on_rename_clicked)
+        self.tree.toggle_visibility_requested.connect(self._on_toggle_selected_visibility)
         self.opacity_slider.valueChanged.connect(self._on_opacity_slider_changed)
 
         self.add_layer_button.clicked.connect(self.layer_added.emit)
@@ -264,7 +290,30 @@ class LayersPanelWidget(QWidget):
     def set_theme(self, theme: ThemeName) -> None:
         """Refresh vector icon colors for Light or Dark Studio theme."""
         self._dark_mode = theme == "dark"
+        self._style_active_badge()
         self._refresh_icons()
+
+    def _style_active_badge(self) -> None:
+        pal = get_studio_palette("dark" if self._dark_mode else "light")
+        self.active_layer_badge.setStyleSheet(
+            f"font-weight: 600; padding: 4px 8px; margin: 2px 4px 0px 4px; "
+            f"border-radius: 4px; background-color: {pal.window_bg}; "
+            f"border: 1px solid {pal.border}; color: {pal.text_primary};"
+        )
+
+    def _layer_type_icon(self, layer_type: str) -> QIcon:
+        dm = self._dark_mode
+        if layer_type == "border":
+            return render_tool_icon("add_border", size=14, dark_mode=dm)
+        if layer_type == "freeform":
+            return render_tool_icon("draw_freeform", size=14, dark_mode=dm)
+        if layer_type == "fpp":
+            return render_tool_icon("fpp_designer", size=14, dark_mode=dm)
+        if layer_type == "background":
+            return render_ui_icon("color_map", size=14, dark_mode=dm)
+        if layer_type == "reference":
+            return render_ui_icon("folder", size=14, dark_mode=dm)
+        return QIcon()
 
     def _refresh_icons(self) -> None:
         dm = self._dark_mode
@@ -320,14 +369,18 @@ class LayersPanelWidget(QWidget):
                     item.setCheckState(COL_LOCKED, lock_state)
                 if item.text(COL_NAME) != layer.name:
                     item.setText(COL_NAME, layer.name)
+                item.setSizeHint(COL_NAME, QSize(0, 26))
                 if isinstance(layer, GridLayer) and should_show_grid_color_badge(layers, layer):
                     g_hex = resolve_grid_line_color(layers, layer)
                     item.setIcon(COL_NAME, _make_grid_color_icon(g_hex, visible=layer.visible))
                     mode = "Custom" if layer.grid_spec.grid_line_color is not None else "Auto"
                     item.setToolTip(COL_NAME, f"{layer.name} — Grid line color: {g_hex} ({mode})")
-                else:
+                elif isinstance(layer, GridLayer):
                     item.setIcon(COL_NAME, QIcon())
                     item.setToolTip(COL_NAME, layer.name)
+                else:
+                    item.setIcon(COL_NAME, self._layer_type_icon(layer.type))
+                    item.setToolTip(COL_NAME, f"{layer.name} ({format_layer_type(layer.type)})")
                 type_label = format_layer_type(layer.type)
                 if item.text(COL_TYPE) != type_label:
                     item.setText(COL_TYPE, type_label)
@@ -450,6 +503,13 @@ class LayersPanelWidget(QWidget):
         )
         menu.addAction(vis_act)
 
+        solo_act = QAction("Solo Layer (Toggle Others)", menu)
+        solo_act.setToolTip("Hide all other layers or restore them if already soloed")
+        solo_act.triggered.connect(
+            lambda _c=False, lid=layer.id: self.layer_solo_requested.emit(lid)
+        )
+        menu.addAction(solo_act)
+
         lock_act = QAction("Unlock Layer" if layer.locked else "Lock Layer", menu)
         lock_act.triggered.connect(
             lambda _c=False, lid=layer.id, nl=(not layer.locked): self.layer_lock_changed.emit(
@@ -457,6 +517,16 @@ class LayersPanelWidget(QWidget):
             )
         )
         menu.addAction(lock_act)
+
+        if any(not ly.visible for ly in self._layers_by_id.values()):
+            show_all_act = QAction("Show All Layers", menu)
+            show_all_act.triggered.connect(self.show_all_layers_requested.emit)
+            menu.addAction(show_all_act)
+
+        if any(ly.locked for ly in self._layers_by_id.values()):
+            unlock_all_act = QAction("Unlock All Layers", menu)
+            unlock_all_act.triggered.connect(self.unlock_all_layers_requested.emit)
+            menu.addAction(unlock_all_act)
 
         menu.addSeparator()
         row_idx = -1
@@ -604,6 +674,14 @@ class LayersPanelWidget(QWidget):
             return
         self._sync_controls_for_selection()
         self._emit_reordered()
+
+    def _on_toggle_selected_visibility(self) -> None:
+        layer_id = self.selected_layer_id()
+        if layer_id is None:
+            return
+        layer = self._layers_by_id.get(layer_id)
+        if layer is not None:
+            self.layer_visibility_changed.emit(layer_id, not layer.visible)
 
     def _on_opacity_slider_changed(self, value: int) -> None:
         self.opacity_value_label.setText(f"{value}%")

@@ -1105,6 +1105,37 @@ def _render_ui_pixmap(
         )
         painter.setBrush(Qt.BrushStyle.NoBrush)
         painter.drawPolyline(tray)
+    elif name == "snapshot":
+        # Camera / pinned bookmark frame with shutter dot
+        painter.setBrush(QBrush(QColor(accent.red(), accent.green(), accent.blue(), 40)))
+        painter.drawRoundedRect(QRectF(s * 0.16, s * 0.28, s * 0.68, s * 0.52), 2.5, 2.5)
+        painter.drawPolyline(
+            QPolygonF(
+                [
+                    QPointF(s * 0.34, s * 0.28),
+                    QPointF(s * 0.40, s * 0.18),
+                    QPointF(s * 0.60, s * 0.18),
+                    QPointF(s * 0.66, s * 0.28),
+                ]
+            )
+        )
+        painter.setBrush(Qt.BrushStyle.NoBrush)
+        painter.drawEllipse(QPointF(s * 0.50, s * 0.54), s * 0.14, s * 0.14)
+    elif name == "revert":
+        # Vertical bar + left-pointing step-to-start triangle
+        rpen = QPen(fg, max(1.6, s * 0.095))
+        rpen.setCapStyle(Qt.PenCapStyle.RoundCap)
+        painter.setPen(rpen)
+        painter.drawLine(QPointF(s * 0.24, s * 0.24), QPointF(s * 0.24, s * 0.76))
+        tri = QPolygonF(
+            [
+                QPointF(s * 0.76, s * 0.24),
+                QPointF(s * 0.36, s * 0.50),
+                QPointF(s * 0.76, s * 0.76),
+            ]
+        )
+        painter.setBrush(QBrush(accent))
+        painter.drawPolygon(tri)
 
     painter.end()
     return pixmap

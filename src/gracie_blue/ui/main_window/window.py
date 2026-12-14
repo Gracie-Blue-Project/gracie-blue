@@ -208,6 +208,9 @@ class MainWindow(
         self.properties_dock.setWidget(self.properties_panel)
         self.addDockWidget(Qt.DockWidgetArea.RightDockWidgetArea, self.properties_dock)
         self.splitDockWidget(self.layers_dock, self.properties_dock, Qt.Orientation.Vertical)
+        self.resizeDocks(
+            [self.layers_dock, self.properties_dock], [220, 440], Qt.Orientation.Vertical
+        )
 
         # Dockable History Palette (tabbed behind Layers by default, toggleable in View -> Panels)
         self.history_panel = HistoryPanelWidget(self)
@@ -310,6 +313,15 @@ class MainWindow(
         self.history_panel.jump_requested.connect(self.jump_to_history)
         self.history_panel.undo_requested.connect(self.undo)
         self.history_panel.redo_requested.connect(self.redo)
+        self.history_panel.save_snapshot_requested.connect(
+            self._on_save_snapshot_from_panel
+        )
+        self.history_panel.restore_snapshot_requested.connect(self.restore_history_snapshot)
+        self.history_panel.rename_snapshot_requested.connect(self.rename_history_snapshot)
+        self.history_panel.delete_snapshot_requested.connect(self.delete_history_snapshot)
+        self.history_panel.rename_step_requested.connect(self.rename_history_step)
+        self.history_panel.trim_after_requested.connect(self.trim_history_after)
+        self.history_panel.clear_history_requested.connect(self.clear_history)
 
         # Connect context-sensitive Tool Options signals
         self.tool_options.block_selected_by_name.connect(self.palette.select_block_by_name)
@@ -370,6 +382,9 @@ class MainWindow(
         self.layers_panel.layer_convert_to_modular_requested.connect(
             self._on_layer_convert_to_modular_from_context_menu
         )
+        self.layers_panel.layer_solo_requested.connect(self.solo_layer)
+        self.layers_panel.show_all_layers_requested.connect(self.show_all_layers)
+        self.layers_panel.unlock_all_layers_requested.connect(self.unlock_all_layers)
 
         # Connect properties panel signals
         self.properties_panel.quilt_size_changed.connect(self.set_quilt_size)
@@ -545,6 +560,7 @@ class MainWindow(
     def _sync_history_actions(self) -> None:
         self.action_undo.setEnabled(self.history.can_undo)
         self.action_redo.setEnabled(self.history.can_redo)
+        self.action_clear_history.setEnabled(len(self.history.entries) > 1)
         undo_lbl = self.history.undo_label
         redo_lbl = self.history.redo_label
         self.action_undo.setText(f"&Undo {undo_lbl}" if undo_lbl else "&Undo")
@@ -595,4 +611,89 @@ class MainWindow(
             return False
         self._apply_history_entry(entry)
         self.statusBar().showMessage(f"Jumped to history: {entry.label}", 2500)
+        return True
+
+    def _on_save_snapshot_action(self) -> None:
+        self._on_save_snapshot_from_panel(-1)
+
+    def _on_save_snapshot_from_panel(self, entry_index: int) -> None:
+        from PySide6.QtWidgets import QInputDialog
+
+        default_name = f"Snapshot {len(self.history.snapshots) + 1}"
+        name, accepted = QInputDialog.getText(
+            self,
+            "Save History Snapshot",
+            "Snapshot name:",
+            text=default_name,
+        )
+        if not accepted:
+            return
+        idx = None if entry_index < 0 else entry_index
+        self.save_history_snapshot(name=name.strip() or default_name, entry_index=idx)
+
+    def save_history_snapshot(
+        self,
+        name: str | None = None,
+        *,
+        entry_index: int | None = None,
+    ) -> str | None:
+        """Pin a named history snapshot and return its id."""
+        snap = self.history.save_snapshot(name=name, entry_index=entry_index)
+        if snap is None:
+            return None
+        self._sync_history_actions()
+        self.statusBar().showMessage(f"Saved snapshot: {snap.name}", 2500)
+        return snap.id
+
+    def restore_history_snapshot(self, snapshot_id: str) -> bool:
+        """Restore a pinned snapshot as a new undoable history entry."""
+        entry = self.history.restore_snapshot(snapshot_id)
+        if entry is None:
+            return False
+        self._apply_history_entry(entry)
+        self.statusBar().showMessage(f"Restored: {entry.label}", 2500)
+        return True
+
+    def rename_history_snapshot(self, snapshot_id: str, new_name: str) -> bool:
+        """Rename a pinned snapshot."""
+        if not self.history.rename_snapshot(snapshot_id, new_name):
+            return False
+        self._sync_history_actions()
+        return True
+
+    def delete_history_snapshot(self, snapshot_id: str) -> bool:
+        """Delete a pinned snapshot."""
+        if not self.history.delete_snapshot(snapshot_id):
+            return False
+        self._sync_history_actions()
+        return True
+
+    def rename_history_step(self, index: int, new_label: str) -> bool:
+        """Rename a timeline step label."""
+        if not self.history.rename_entry(index, new_label):
+            return False
+        self._sync_history_actions()
+        return True
+
+    def trim_history_after(self, index: int) -> int:
+        """Trim timeline steps after index while updating the active canvas if needed."""
+        prev_idx = self.history.current_index
+        trimmed = self.history.trim_after(index)
+        if trimmed <= 0:
+            return 0
+        if prev_idx > index:
+            entry = self.history.jump_to(self.history.current_index)
+            if entry is not None:
+                self._apply_history_entry(entry)
+                return trimmed
+        self._sync_history_actions()
+        self.statusBar().showMessage(f"Trimmed {trimmed} future history state(s)", 2500)
+        return trimmed
+
+    def clear_history(self) -> bool:
+        """Clear past/future undo steps while keeping the current quilt state and snapshots."""
+        if not self.history.clear_history():
+            return False
+        self._sync_history_actions()
+        self.statusBar().showMessage("Cleared undo history (pinned snapshots kept)", 2500)
         return True

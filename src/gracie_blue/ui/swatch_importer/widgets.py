@@ -14,6 +14,7 @@ from PySide6.QtGui import (
     QPaintEvent,
     QPen,
     QPixmap,
+    QWheelEvent,
 )
 from PySide6.QtWidgets import (
     QWidget,
@@ -549,7 +550,9 @@ class SwatchCropCalibratorWidget(QWidget):
 
 
 class SwatchTilePreviewWidget(QWidget):
-    """Live 3x3 (or 1x1) repeat preview so users can check tiling seams before importing."""
+    """Live 3x3 (or 1x1) repeat preview with zoom controls so users can inspect weave & seams."""
+
+    zoom_changed = Signal(int)  # percent (50..300)
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -557,6 +560,7 @@ class SwatchTilePreviewWidget(QWidget):
         self._tile_pixmap: QPixmap | None = None
         self._solid_hex: str = "#2B4C7E"
         self._repeat_count: int = 3
+        self._zoom: float = 1.0
 
     def set_repeat_count(self, count: int) -> None:
         self._repeat_count = 1 if int(count) <= 1 else 3
@@ -566,6 +570,37 @@ class SwatchTilePreviewWidget(QWidget):
         self._solid_hex = solid_hex
         self._tile_pixmap = _pil_to_qpixmap(img) if img is not None else None
         self.update()
+
+    def zoom(self) -> float:
+        return self._zoom
+
+    def zoom_percent(self) -> int:
+        return round(self._zoom * 100.0)
+
+    def set_zoom(self, factor: float) -> None:
+        clamped = max(0.5, min(3.0, round(float(factor), 2)))
+        if abs(clamped - self._zoom) < 1e-4:
+            return
+        self._zoom = clamped
+        self.zoom_changed.emit(self.zoom_percent())
+        self.update()
+
+    def zoom_in(self) -> None:
+        self.set_zoom(self._zoom + 0.25)
+
+    def zoom_out(self) -> None:
+        self.set_zoom(self._zoom - 0.25)
+
+    def reset_zoom(self) -> None:
+        self.set_zoom(1.0)
+
+    def wheelEvent(self, event: QWheelEvent) -> None:
+        dy = event.angleDelta().y()
+        if dy != 0:
+            self.set_zoom(self._zoom + (0.15 if dy > 0 else -0.15))
+            event.accept()
+            return
+        super().wheelEvent(event)
 
     def paintEvent(self, _event: QPaintEvent) -> None:
         painter = QPainter(self)
@@ -592,22 +627,40 @@ class SwatchTilePreviewWidget(QWidget):
             painter.fillRect(frame, col)
         else:
             n = self._repeat_count
-            cw = fw / float(n)
-            ch = fh / float(n)
-            for r in range(n):
-                for c in range(n):
-                    cell_rect = QRectF(ox + c * cw, oy + r * ch, cw, ch)
-                    painter.drawPixmap(cell_rect.toRect(), self._tile_pixmap)
+            cw = max(6.0, (fw / float(n)) * self._zoom)
+            ch = max(6.0, (fh / float(n)) * self._zoom)
+            cx = ox + fw * 0.5
+            cy = oy + fh * 0.5
+            half_cols = int(math.ceil((fw * 0.5) / cw)) + 1
+            half_rows = int(math.ceil((fh * 0.5) / ch)) + 1
+            start_x = cx - (cw * (n * 0.5))
+            start_y = cy - (ch * (n * 0.5))
+            min_c = -half_cols
+            max_c = n + half_cols
+            min_r = -half_rows
+            max_r = n + half_rows
+            painter.save()
+            painter.setClipRect(frame)
+            for r in range(min_r, max_r):
+                ry = start_y + r * ch
+                if ry > frame.bottom() or ry + ch < frame.top():
+                    continue
+                for c in range(min_c, max_c):
+                    rx = start_x + c * cw
+                    if rx > frame.right() or rx + cw < frame.left():
+                        continue
+                    painter.drawPixmap(QRectF(rx, ry, cw, ch).toRect(), self._tile_pixmap)
             if n > 1:
-                # Subtle guide hairlines
                 painter.setPen(QPen(QColor(255, 255, 255, 110), 1.0, Qt.PenStyle.DotLine))
-                for i in range(1, n):
-                    painter.drawLine(
-                        QPointF(ox + i * cw, oy), QPointF(ox + i * cw, oy + fh)
-                    )
-                    painter.drawLine(
-                        QPointF(ox, oy + i * ch), QPointF(ox + fw, oy + i * ch)
-                    )
+                for c in range(min_c, max_c + 1):
+                    gx = start_x + c * cw
+                    if frame.left() < gx < frame.right():
+                        painter.drawLine(QPointF(gx, oy), QPointF(gx, oy + fh))
+                for r in range(min_r, max_r + 1):
+                    gy = start_y + r * ch
+                    if frame.top() < gy < frame.bottom():
+                        painter.drawLine(QPointF(ox, gy), QPointF(ox + fw, gy))
+            painter.restore()
 
         painter.setPen(QPen(QColor("#374151"), 1.2))
         painter.setBrush(Qt.BrushStyle.NoBrush)

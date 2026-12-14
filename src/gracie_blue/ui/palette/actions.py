@@ -85,9 +85,31 @@ class PaletteActionsMixin:
             self.fabric_favorite_toggled.emit(fab, checked)
 
     def _on_grid_mode_toggled(self, enabled: bool) -> None:
-        self.fabric_list.set_grid_mode(enabled)
-        self.fabric_model.set_icon_size(44 if enabled else 28)
+        default_px = 44 if enabled else 28
+        current_px = self.fabric_zoom_slider.value()
+        # Keep manual zoom if user customized it, otherwise snap between List/Grid defaults
+        if (enabled and current_px == 28) or (not enabled and current_px == 44):
+            self.fabric_zoom_slider.blockSignals(True)
+            self.fabric_zoom_slider.setValue(default_px)
+            self.fabric_zoom_slider.blockSignals(False)
+            current_px = default_px
+        self._apply_fabric_zoom(current_px, grid_mode=enabled)
         self._refresh_toggle_icons()
+
+    def _on_fabric_zoom_changed(self, px: int) -> None:
+        self._apply_fabric_zoom(px, grid_mode=self.grid_mode_button.isChecked())
+
+    def _on_fabric_zoom_step(self, step: int) -> None:
+        self.set_fabric_zoom(self.fabric_zoom_slider.value() + int(step) * 8)
+
+    def set_fabric_zoom(self, px: int) -> None:
+        clamped = max(self.fabric_zoom_slider.minimum(), min(self.fabric_zoom_slider.maximum(), px))
+        self.fabric_zoom_slider.setValue(clamped)
+
+    def _apply_fabric_zoom(self, px: int, *, grid_mode: bool | None = None) -> None:
+        self.fabric_zoom_label.setText(f"{int(px)}px")
+        self.fabric_list.set_icon_scale(px, grid_mode=grid_mode)
+        self.fabric_model.set_icon_size(px)
 
     def _on_edit_block_clicked(self) -> None:
         block = self.selected_block()

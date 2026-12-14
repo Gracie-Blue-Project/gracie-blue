@@ -5,9 +5,11 @@ from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
     QFormLayout,
+    QFrame,
     QHBoxLayout,
     QLabel,
     QLineEdit,
+    QPushButton,
     QScrollArea,
     QSlider,
     QSpinBox,
@@ -52,8 +54,9 @@ from gracie_blue.ui.properties_panel.widgets import (
     AutoHeightStackedWidget,
     CollapsibleSection,
     _LengthSpinBox,
+    configure_compact_form,
 )
-from gracie_blue.ui.theme import ThemeName
+from gracie_blue.ui.theme import ThemeName, get_studio_palette
 
 
 class PropertiesPanelWidget(
@@ -139,14 +142,14 @@ class PropertiesPanelWidget(
 
         content = QWidget()
         root = QVBoxLayout(content)
-        root.setContentsMargins(6, 6, 6, 6)
-        root.setSpacing(8)
+        root.setContentsMargins(4, 4, 4, 4)
+        root.setSpacing(6)
 
         # Quilt Canvas Size Section (collapsible, always available)
         self.quilt_section = CollapsibleSection("Quilt Canvas", expanded=True)
         self.quilt_group = self.quilt_section.body
         quilt_form = QFormLayout(self.quilt_group)
-        quilt_form.setContentsMargins(6, 6, 6, 6)
+        configure_compact_form(quilt_form)
         self.display_units_combo = QComboBox()
         self.display_units_combo.addItem("Inches (in)", "in")
         self.display_units_combo.addItem("Millimeters (mm)", "mm")
@@ -156,16 +159,23 @@ class PropertiesPanelWidget(
         self.quilt_height_spin = self._make_inch_spin(4.0, 300.0, 48.0)
         self.quilt_width_spin.valueChanged.connect(self._on_quilt_size_changed)
         self.quilt_height_spin.valueChanged.connect(self._on_quilt_size_changed)
-        quilt_form.addRow("Display Units:", self.display_units_combo)
-        quilt_form.addRow("Max Width:", self.quilt_width_spin)
-        quilt_form.addRow("Max Height:", self.quilt_height_spin)
+        quilt_dim_row = QHBoxLayout()
+        quilt_dim_row.setContentsMargins(0, 0, 0, 0)
+        quilt_dim_row.setSpacing(4)
+        times_lbl = QLabel("×")
+        times_lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        quilt_dim_row.addWidget(self.quilt_width_spin, 1)
+        quilt_dim_row.addWidget(times_lbl)
+        quilt_dim_row.addWidget(self.quilt_height_spin, 1)
+        quilt_form.addRow("Units:", self.display_units_combo)
+        quilt_form.addRow("Canvas Size:", quilt_dim_row)
         root.addWidget(self.quilt_section)
 
         # Common Layer Section (collapsible)
         self.common_section = CollapsibleSection("Layer", expanded=True)
         self.common_group = self.common_section.body
         common_form = QFormLayout(self.common_group)
-        common_form.setContentsMargins(6, 6, 6, 6)
+        configure_compact_form(common_form)
 
         self.name_edit = QLineEdit()
         self.name_edit.editingFinished.connect(self._on_name_edited)
@@ -194,6 +204,24 @@ class PropertiesPanelWidget(
         common_form.addRow("State:", flags_row)
         common_form.addRow("Opacity:", opacity_row)
         root.addWidget(self.common_section)
+
+        # Contextual locked notice with 1-click Unlock button
+        self.locked_banner = QFrame()
+        banner_layout = QHBoxLayout(self.locked_banner)
+        banner_layout.setContentsMargins(8, 5, 8, 5)
+        banner_layout.setSpacing(6)
+        self.locked_banner_label = QLabel("Layer locked — layout controls read-only.")
+        self.locked_banner_label.setWordWrap(True)
+        self.unlock_banner_btn = QPushButton("Unlock")
+        self.unlock_banner_btn.setToolTip(
+            "Unlock this layer so its properties and canvas items can be edited"
+        )
+        self.unlock_banner_btn.clicked.connect(lambda: self.locked_check.setChecked(False))
+        banner_layout.addWidget(self.locked_banner_label, 1)
+        banner_layout.addWidget(self.unlock_banner_btn)
+        self._style_locked_banner()
+        self.locked_banner.setVisible(False)
+        root.addWidget(self.locked_banner)
 
         # Type-specific stack
         self.type_stack = AutoHeightStackedWidget()
@@ -246,6 +274,7 @@ class PropertiesPanelWidget(
                 self.display_units_combo.setCurrentIndex(idx)
             for spin in self._length_spins:
                 spin.set_display_units(units)
+            self._refresh_quilt_summary()
         finally:
             self._syncing = False
 
@@ -328,19 +357,33 @@ class PropertiesPanelWidget(
                         spin.set_display_units(document.display_units)
                 self.quilt_width_spin.set_inches(document.width_in)
                 self.quilt_height_spin.set_inches(document.height_in)
+                self._refresh_quilt_summary()
             else:
                 self.quilt_group.setEnabled(False)
+                self.quilt_section.set_summary("")
 
             if layer is None:
                 self.common_group.setEnabled(False)
+                self.common_section.set_summary("")
+                self.locked_banner.setVisible(False)
                 self.name_edit.clear()
                 self.type_stack.setCurrentIndex(PAGE_EMPTY)
                 return
 
             self.common_group.setEnabled(True)
+            type_names = {
+                "grid": "Grid",
+                "border": "Border",
+                "freeform": "Freeform",
+                "reference": "Reference",
+                "fpp": "FPP",
+                "background": "Background",
+            }
+            self.common_section.set_summary(type_names.get(layer.type, layer.type.title()))
             self.name_edit.setText(layer.name)
             self.visible_check.setChecked(layer.visible)
             self.locked_check.setChecked(layer.locked)
+            self.locked_banner.setVisible(layer.locked)
             pct = round(layer.opacity * 100)
             self.opacity_slider.setValue(pct)
             self.opacity_spin.setValue(pct)
@@ -523,6 +566,7 @@ class PropertiesPanelWidget(
 
     def _sync_locked_layer_state(self, locked: bool) -> None:
         """Disable editable piecing/layout forms when locked (Reference layers stay adjustable)."""
+        self.locked_banner.setVisible(locked)
         editable = not locked
         for body in (
             self.grid_section.body,
@@ -539,7 +583,13 @@ class PropertiesPanelWidget(
     # Internal change emitters
     # ------------------------------------------------------------------
 
+    def _refresh_quilt_summary(self) -> None:
+        w_txt = self.quilt_width_spin.text().strip()
+        h_txt = self.quilt_height_spin.text().strip()
+        self.quilt_section.set_summary(f"{w_txt} × {h_txt}")
+
     def _on_quilt_size_changed(self) -> None:
+        self._refresh_quilt_summary()
         if self._syncing:
             return
         self.quilt_size_changed.emit(
@@ -584,6 +634,7 @@ class PropertiesPanelWidget(
     def set_theme(self, theme: ThemeName) -> None:
         """Refresh vector icon colors and section dividers for Light or Dark Studio theme."""
         self._dark_mode = theme == "dark"
+        self._style_locked_banner()
         for section in (
             self.quilt_section,
             self.common_section,
@@ -606,3 +657,17 @@ class PropertiesPanelWidget(
         self.ref_browse_btn.setIcon(render_ui_icon("folder", size=16, dark_mode=dm))
         self.fpp_move_up_btn.setIcon(render_ui_icon("arrow_up", size=14, dark_mode=dm))
         self.fpp_move_down_btn.setIcon(render_ui_icon("arrow_down", size=14, dark_mode=dm))
+
+    def _style_locked_banner(self) -> None:
+        pal = get_studio_palette("dark" if self._dark_mode else "light")
+        bg = "#3B2F1B" if self._dark_mode else "#FEF3C7"
+        border = "#92400E" if self._dark_mode else "#F59E0B"
+        fg = "#FDE68A" if self._dark_mode else "#92400E"
+        self.locked_banner.setStyleSheet(
+            f"QFrame {{ background-color: {bg}; border: 1px solid {border}; border-radius: 4px; }}"
+        )
+        self.locked_banner_label.setStyleSheet(f"color: {fg}; border: none; font-size: 11px;")
+        self.unlock_banner_btn.setStyleSheet(
+            f"QPushButton {{ padding: 2px 8px; border: 1px solid {border}; border-radius: 3px; "
+            f"background-color: {pal.surface_bg}; color: {pal.text_primary}; font-weight: 600; }}"
+        )

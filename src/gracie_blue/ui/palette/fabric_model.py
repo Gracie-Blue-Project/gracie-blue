@@ -116,7 +116,8 @@ class _ThumbLoaderRunnable(QRunnable):
             return
         try:
             with Image.open(p) as img:
-                img.thumbnail((self._size * 2, self._size * 2), Image.Resampling.LANCZOS)
+                target_px = max(128, self._size * 2)
+                img.thumbnail((target_px, target_px), Image.Resampling.LANCZOS)
                 rgba = img.convert("RGBA")
                 w, h = rgba.size
                 raw = rgba.tobytes("raw", "RGBA")
@@ -149,11 +150,25 @@ class FabricListModel(QAbstractListModel):
         self._signals = _ThumbSignals(self)
         self._signals.loaded.connect(self._on_thumb_loaded)
 
+    def _source_path_for(self, fab: Fabric) -> str:
+        if self._icon_size > 64 and fab.image_path and Path(fab.image_path).is_file():
+            return fab.image_path
+        return fab.thumb_path or fab.image_path
+
+    def _rebuild_key_map(self) -> None:
+        self._key_to_rows.clear()
+        for row, fab in enumerate(self._fabrics):
+            thumb_src = self._source_path_for(fab)
+            if thumb_src:
+                key = f"{thumb_src}@{self._icon_size}"
+                self._key_to_rows.setdefault(key, []).append(row)
+
     def set_icon_size(self, size: int) -> None:
         if self._icon_size != size:
             self._icon_size = size
             self._icon_cache.clear()
             self._solid_cache.clear()
+            self._rebuild_key_map()
             if self._fabrics:
                 self.dataChanged.emit(
                     self.index(0, 0),
@@ -174,12 +189,7 @@ class FabricListModel(QAbstractListModel):
     def set_fabrics(self, fabrics: list[Fabric]) -> None:
         self.beginResetModel()
         self._fabrics = list(fabrics)
-        self._key_to_rows.clear()
-        for row, fab in enumerate(self._fabrics):
-            thumb_src = fab.thumb_path or fab.image_path
-            if thumb_src:
-                key = f"{thumb_src}@{self._icon_size}"
-                self._key_to_rows.setdefault(key, []).append(row)
+        self._rebuild_key_map()
         self.endResetModel()
 
     def fabrics(self) -> list[Fabric]:
@@ -267,7 +277,7 @@ class FabricListModel(QAbstractListModel):
         return icon
 
     def _icon_for_fabric(self, fab: Fabric) -> QIcon:
-        thumb_src = fab.thumb_path or fab.image_path
+        thumb_src = self._source_path_for(fab)
         if not thumb_src:
             return self._get_solid_icon(fab.color_hex)
 
@@ -348,6 +358,7 @@ class _VirtualizedFabricView(QListView):
     """QListView exposing count(), fast batched icon/list switching, and responsive wheel scroll."""
 
     delete_pressed = Signal()
+    zoom_step_requested = Signal(int)
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -365,24 +376,40 @@ class _VirtualizedFabricView(QListView):
         return model.rowCount() if model is not None else 0
 
     def set_grid_mode(self, enabled: bool) -> None:
-        if enabled:
+        self.set_icon_scale(44 if enabled else 28, grid_mode=enabled)
+
+    def set_icon_scale(self, icon_px: int, *, grid_mode: bool | None = None) -> None:
+        """Apply scaled swatch icon size and matching grid cell geometry."""
+        px = max(20, min(180, int(icon_px)))
+        is_grid = (
+            self.viewMode() == QListView.ViewMode.IconMode
+            if grid_mode is None
+            else bool(grid_mode)
+        )
+        if is_grid:
             self.setViewMode(QListView.ViewMode.IconMode)
             self.setResizeMode(QListView.ResizeMode.Adjust)
             self.setMovement(QListView.Movement.Static)
             self.setWrapping(True)
-            self.setIconSize(QSize(44, 44))
-            self.setGridSize(QSize(72, 68))
+            self.setIconSize(QSize(px, px))
+            self.setGridSize(QSize(px + 28, px + 24))
             self.setVerticalScrollMode(QAbstractItemView.ScrollMode.ScrollPerPixel)
-            self.verticalScrollBar().setSingleStep(34)
+            self.verticalScrollBar().setSingleStep(max(24, px // 2 + 12))
         else:
             self.setViewMode(QListView.ViewMode.ListMode)
             self.setWrapping(False)
-            self.setIconSize(QSize(28, 28))
+            self.setIconSize(QSize(px, px))
             self.setGridSize(QSize())
             self.setVerticalScrollMode(QAbstractItemView.ScrollMode.ScrollPerPixel)
-            self.verticalScrollBar().setSingleStep(28)
+            self.verticalScrollBar().setSingleStep(max(24, px // 2 + 14))
 
     def wheelEvent(self, event: QWheelEvent) -> None:
+        if event.modifiers() & Qt.KeyboardModifier.ControlModifier:
+            angle_dy = event.angleDelta().y()
+            if angle_dy != 0:
+                self.zoom_step_requested.emit(1 if angle_dy > 0 else -1)
+                event.accept()
+                return
         if self.viewMode() == QListView.ViewMode.IconMode and _handle_grid_wheel_event(self, event):
             return
         super().wheelEvent(event)

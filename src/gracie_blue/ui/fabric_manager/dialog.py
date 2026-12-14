@@ -96,6 +96,7 @@ class FabricManagerDialog(FabricInspectorMixin, FabricManagerActionsMixin, QDial
         self._inspector_dirty: bool = False
         self._syncing_filters: bool = False
         self._gallery_tile_px: int = 84
+        self._stash_icon_px: int = 36
         self._undo_stack: list[tuple[str, list[Fabric], list[Fabric]]] = []
         self._redo_stack: list[tuple[str, list[Fabric], list[Fabric]]] = []
 
@@ -298,15 +299,20 @@ class FabricManagerDialog(FabricInspectorMixin, FabricManagerActionsMixin, QDial
         self.gallery_count_label = QLabel("Fabrics")
         self.gallery_count_label.setStyleSheet("font-weight: 600;")
         self.tile_size_slider = QSlider(Qt.Orientation.Horizontal)
-        self.tile_size_slider.setRange(56, 144)
+        self.tile_size_slider.setRange(48, 180)
         self.tile_size_slider.setValue(self._gallery_tile_px)
-        self.tile_size_slider.setFixedWidth(110)
-        self.tile_size_slider.setToolTip("Adjust swatch tile size in Gallery")
+        self.tile_size_slider.setFixedWidth(130)
+        self.tile_size_slider.setToolTip(
+            "Adjust swatch tile size in Gallery (48–180 px, or Ctrl+Scroll)"
+        )
         self.tile_size_slider.valueChanged.connect(self._on_tile_size_changed)
+        self.tile_size_label = QLabel(f"{self._gallery_tile_px}px")
+        self.tile_size_label.setMinimumWidth(36)
         gal_top.addWidget(self.gallery_count_label)
         gal_top.addStretch(1)
         gal_top.addWidget(QLabel("Tile:"))
         gal_top.addWidget(self.tile_size_slider)
+        gal_top.addWidget(self.tile_size_label)
         gal_layout.addLayout(gal_top)
 
         self.gallery_model = FabricListModel(self, icon_size=64)
@@ -318,6 +324,7 @@ class FabricManagerDialog(FabricInspectorMixin, FabricManagerActionsMixin, QDial
         self.gallery_view.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self.gallery_view.customContextMenuRequested.connect(self._on_gallery_context_menu)
         self.gallery_view.delete_pressed.connect(self._on_delete_selected)
+        self.gallery_view.zoom_step_requested.connect(self._on_gallery_zoom_step)
         self.gallery_view.doubleClicked.connect(self._on_gallery_double_clicked)
         self.gallery_view.selectionModel().selectionChanged.connect(
             self._on_gallery_selection_changed
@@ -361,10 +368,12 @@ class FabricManagerDialog(FabricInspectorMixin, FabricManagerActionsMixin, QDial
         self.stash_shorthand_feedback = QLabel("")
         self.stash_shorthand_feedback.setStyleSheet(f"color: {palette.text_secondary};")
         self.stash_view = _VirtualizedFabricView(self)
-        self.stash_model = FabricListModel(self, icon_size=36)
+        self.stash_model = FabricListModel(self, icon_size=self._stash_icon_px)
         self.stash_view.setModel(self.stash_model)
+        self.stash_view.set_icon_scale(self._stash_icon_px, grid_mode=False)
         self.stash_view.setSelectionMode(QAbstractItemView.SelectionMode.ExtendedSelection)
         self.stash_view.delete_pressed.connect(self._on_delete_selected)
+        self.stash_view.zoom_step_requested.connect(self._on_stash_zoom_step)
         self.stash_view.selectionModel().selectionChanged.connect(
             self._on_stash_view_selection_changed
         )
@@ -792,14 +801,29 @@ class FabricManagerDialog(FabricInspectorMixin, FabricManagerActionsMixin, QDial
 
     def _on_tile_size_changed(self, px: int) -> None:
         self._gallery_tile_px = px
-        if not self.gallery_view_toggle.isChecked():
-            self._apply_gallery_tile_size(px)
+        self.tile_size_label.setText(f"{px}px")
+        self._apply_gallery_tile_size(px)
+
+    def _on_gallery_zoom_step(self, step: int) -> None:
+        self.tile_size_slider.setValue(
+            max(48, min(180, self.tile_size_slider.value() + int(step) * 12))
+        )
+
+    def _on_stash_zoom_step(self, step: int) -> None:
+        self._stash_icon_px = max(24, min(96, self._stash_icon_px + int(step) * 8))
+        self.stash_model.set_icon_size(self._stash_icon_px)
+        self.stash_view.set_icon_scale(self._stash_icon_px, grid_mode=False)
+        self.zoom_label.setText(f"Thumb: {self._stash_icon_px}px")
 
     def _apply_gallery_tile_size(self, px: int) -> None:
-        icon_px = max(36, px - 22)
+        icon_px = max(28, px - 22)
+        grid_mode = not self.gallery_view_toggle.isChecked()
         self.gallery_model.set_icon_size(icon_px)
-        self.gallery_view.setIconSize(QSize(icon_px, icon_px))
-        self.gallery_view.setGridSize(QSize(px + 12, px + 18))
+        self.gallery_view.set_icon_scale(icon_px, grid_mode=grid_mode)
+        if grid_mode:
+            self.gallery_view.setGridSize(QSize(px + 12, px + 18))
+        if self._mode == FabricManagerMode.GALLERY and hasattr(self, "zoom_label"):
+            self.zoom_label.setText(f"Tile: {px}px")
 
     def _on_map_layout_changed(self) -> None:
         mode = str(self.map_layout_combo.currentData() or "hue_value")
@@ -844,7 +868,9 @@ class FabricManagerDialog(FabricInspectorMixin, FabricManagerActionsMixin, QDial
         elif self._mode == FabricManagerMode.COMPARE:
             self.compare_canvas.zoom_in()
         elif self._mode == FabricManagerMode.GALLERY:
-            self.tile_size_slider.setValue(min(144, self.tile_size_slider.value() + 12))
+            self.tile_size_slider.setValue(min(180, self.tile_size_slider.value() + 12))
+        elif self._mode == FabricManagerMode.STASH:
+            self._on_stash_zoom_step(1)
 
     def _on_zoom_out(self) -> None:
         if self._mode == FabricManagerMode.COLOR_MAP:
@@ -852,7 +878,9 @@ class FabricManagerDialog(FabricInspectorMixin, FabricManagerActionsMixin, QDial
         elif self._mode == FabricManagerMode.COMPARE:
             self.compare_canvas.zoom_out()
         elif self._mode == FabricManagerMode.GALLERY:
-            self.tile_size_slider.setValue(max(56, self.tile_size_slider.value() - 12))
+            self.tile_size_slider.setValue(max(48, self.tile_size_slider.value() - 12))
+        elif self._mode == FabricManagerMode.STASH:
+            self._on_stash_zoom_step(-1)
 
     def _on_zoom_fit(self) -> None:
         if self._mode == FabricManagerMode.COLOR_MAP:
@@ -861,6 +889,11 @@ class FabricManagerDialog(FabricInspectorMixin, FabricManagerActionsMixin, QDial
             self.compare_canvas.fit_view()
         elif self._mode == FabricManagerMode.GALLERY:
             self.tile_size_slider.setValue(84)
+        elif self._mode == FabricManagerMode.STASH:
+            self._stash_icon_px = 36
+            self.stash_model.set_icon_size(36)
+            self.stash_view.set_icon_scale(36, grid_mode=False)
+            self.zoom_label.setText("Thumb: 36px")
 
     def _on_gallery_context_menu(self, pos: QPoint) -> None:
         idx = self.gallery_view.indexAt(pos)

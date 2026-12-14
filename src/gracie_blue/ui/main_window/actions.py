@@ -190,6 +190,24 @@ class MainWindowActionsMixin:
         )
         self.action_redo.triggered.connect(self.redo)
 
+        self.action_save_snapshot = QAction("Save History &Snapshot…", self)
+        self.action_save_snapshot.setIcon(render_ui_icon("snapshot", size=22))
+        self.action_save_snapshot.setShortcut(QKeySequence("Ctrl+Alt+S"))
+        self._set_action_help(
+            self.action_save_snapshot,
+            "Save Snapshot (Ctrl+Alt+S) — pin a named checkpoint in History",
+        )
+        self.action_save_snapshot.triggered.connect(self._on_save_snapshot_action)
+
+        self.action_clear_history = QAction("Clear History", self)
+        self.action_clear_history.setIcon(render_ui_icon("clear", size=22))
+        self.action_clear_history.setEnabled(False)
+        self._set_action_help(
+            self.action_clear_history,
+            "Clear History — keep the current state & snapshots and drop older undo steps",
+        )
+        self.action_clear_history.triggered.connect(self.clear_history)
+
         self.action_copy_cells = QAction("&Copy Selection", self)
         self.action_copy_cells.setShortcut(QKeySequence.StandardKey.Copy)
         self._set_action_help(

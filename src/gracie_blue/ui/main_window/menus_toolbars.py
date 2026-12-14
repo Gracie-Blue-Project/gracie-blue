@@ -72,6 +72,8 @@ class MainWindowMenusMixin:
         all_menus.append(edit_menu)
         edit_menu.addAction(self.action_undo)
         edit_menu.addAction(self.action_redo)
+        edit_menu.addAction(self.action_save_snapshot)
+        edit_menu.addAction(self.action_clear_history)
         edit_menu.addSeparator()
         edit_menu.addAction(self.action_copy_cells)
         edit_menu.addAction(self.action_paste_cells)

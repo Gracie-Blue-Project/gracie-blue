@@ -93,6 +93,8 @@ class MainWindowSettingsMixin:
         self.action_yardage.setIcon(render_tool_icon("yardage", dark_mode=dark_mode))
         self.action_undo.setIcon(render_ui_icon("undo", size=22, dark_mode=dark_mode))
         self.action_redo.setIcon(render_ui_icon("redo", size=22, dark_mode=dark_mode))
+        self.action_save_snapshot.setIcon(render_ui_icon("snapshot", size=22, dark_mode=dark_mode))
+        self.action_clear_history.setIcon(render_ui_icon("clear", size=22, dark_mode=dark_mode))
         self.action_zoom_in.setIcon(render_ui_icon("zoom_in", size=22, dark_mode=dark_mode))
         self.action_zoom_out.setIcon(render_ui_icon("zoom_out", size=22, dark_mode=dark_mode))
         self.action_fit_view.setIcon(render_ui_icon("zoom_fit", size=22, dark_mode=dark_mode))

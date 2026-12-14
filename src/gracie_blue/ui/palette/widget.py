@@ -16,6 +16,7 @@ from PySide6.QtWidgets import (
     QLineEdit,
     QListWidget,
     QPushButton,
+    QSlider,
     QSplitter,
     QTabWidget,
     QVBoxLayout,
@@ -414,11 +415,37 @@ class AssetPaletteWidget(PaletteFilterMixin, PaletteActionsMixin, QWidget):
         self.fabric_list.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self.fabric_list.customContextMenuRequested.connect(self._on_fabric_context_menu)
         self.fabric_list.delete_pressed.connect(self._on_delete_fabric_clicked)
+        self.fabric_list.zoom_step_requested.connect(self._on_fabric_zoom_step)
+
+        zoom_row = QHBoxLayout()
+        zoom_row.setContentsMargins(0, 0, 0, 0)
+        zoom_row.setSpacing(6)
+        zoom_caption = QLabel("Thumb:")
+        zoom_caption.setStyleSheet("font-size: 11px;")
+        self.fabric_zoom_slider = QSlider(Qt.Orientation.Horizontal)
+        self.fabric_zoom_slider.setRange(24, 96)
+        self.fabric_zoom_slider.setSingleStep(4)
+        self.fabric_zoom_slider.setPageStep(12)
+        self.fabric_zoom_slider.setValue(28)
+        self.fabric_zoom_slider.setToolTip(
+            "Scale fabric thumbnail size (24–96 px) or Ctrl+Scroll over list"
+        )
+        self.fabric_zoom_slider.valueChanged.connect(self._on_fabric_zoom_changed)
+        self.fabric_zoom_label = QLabel("28px")
+        self.fabric_zoom_label.setMinimumWidth(34)
+        self.fabric_zoom_label.setAlignment(
+            Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter
+        )
+        self.fabric_zoom_label.setStyleSheet("font-size: 11px;")
+        zoom_row.addWidget(zoom_caption)
+        zoom_row.addWidget(self.fabric_zoom_slider, 1)
+        zoom_row.addWidget(self.fabric_zoom_label)
 
         fabrics_layout.addLayout(fabrics_header_row)
         fabrics_layout.addWidget(self.fabric_search_edit)
         fabrics_layout.addLayout(filter_row)
         fabrics_layout.addLayout(meta_filter_row)
+        fabrics_layout.addLayout(zoom_row)
         fabrics_layout.addWidget(self.fabric_list)
 
         # Sketch Colors tab (parallel to Fabrics tab in the lower fills dock)

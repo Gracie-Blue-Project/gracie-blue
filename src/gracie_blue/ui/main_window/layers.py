@@ -537,6 +537,41 @@ class MainWindowLayersMixin:
         self._mark_modified_and_redraw()
         self._refresh_layers_panel()
 
+    def solo_layer(self, layer_id: str) -> None:
+        """Toggle solo visibility on layer_id (hide others, or restore all if already soloed)."""
+        target = self._document.get_layer(layer_id)
+        others = [ly for ly in self._document.layers if ly.id != layer_id]
+        already_solo = target.visible and all(not ly.visible for ly in others)
+        if already_solo:
+            for ly in self._document.layers:
+                ly.visible = True
+            label = f"Show All Layers (Unsolo {target.name})"
+        else:
+            for ly in self._document.layers:
+                ly.visible = ly.id == layer_id
+            label = f"Solo Layer: {target.name}"
+        self.canvas.set_active_layer(target.id)
+        self._mark_modified_and_redraw(label)
+        self._refresh_layers_panel()
+
+    def show_all_layers(self) -> None:
+        """Make every layer in the document visible."""
+        if all(ly.visible for ly in self._document.layers):
+            return
+        for ly in self._document.layers:
+            ly.visible = True
+        self._mark_modified_and_redraw("Show All Layers")
+        self._refresh_layers_panel()
+
+    def unlock_all_layers(self) -> None:
+        """Unlock every locked layer in the document."""
+        if all(not ly.locked for ly in self._document.layers):
+            return
+        for ly in self._document.layers:
+            ly.locked = False
+        self._mark_modified_and_redraw("Unlock All Layers")
+        self._refresh_layers_panel()
+
     def set_layer_opacity(self, layer_id: str, opacity: float) -> None:
         clamped = max(0.0, min(1.0, float(opacity)))
         layer = self._document.get_layer(layer_id)

@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from PySide6.QtCore import QSize
+from PySide6.QtCore import QSize, Qt
 from PySide6.QtWidgets import (
     QDoubleSpinBox,
     QFormLayout,
@@ -15,6 +15,16 @@ from gracie_blue.models import (
     DisplayUnits,
 )
 from gracie_blue.operations.units import display_to_inches, inches_to_display, unit_suffix
+from gracie_blue.ui.theme import get_studio_palette
+
+
+def configure_compact_form(form: QFormLayout) -> None:
+    """Apply consistent studio form margins, spacing, and alignment."""
+    form.setContentsMargins(6, 5, 6, 5)
+    form.setHorizontalSpacing(8)
+    form.setVerticalSpacing(5)
+    form.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.ExpandingFieldsGrow)
+    form.setLabelAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
 
 PAGE_EMPTY = 0
 PAGE_GRID = 1
@@ -98,6 +108,7 @@ class CollapsibleSection(QWidget):
         super().__init__(parent)
         self._title = title
         self._expanded = expanded
+        self._summary = ""
 
         self.toggle_button = QPushButton()
         self.toggle_button.setCheckable(True)
@@ -117,16 +128,22 @@ class CollapsibleSection(QWidget):
         self._refresh_header()
 
     def set_dark_mode(self, dark_mode: bool) -> None:
-        border_col = "#3A4556" if dark_mode else "#D1D5DB"
-        text_col = "#F3F4F6" if dark_mode else "#111827"
-        hover_bg = "#2E3440" if dark_mode else "#F3F4F6"
+        pal = get_studio_palette("dark" if dark_mode else "light")
         self.toggle_button.setStyleSheet(
             "QPushButton, QPushButton:checked, QPushButton:pressed { "
-            "text-align: left; font-weight: 600; padding: 5px 6px; "
-            f"background-color: transparent; color: {text_col}; "
-            f"border: none; border-bottom: 1px solid {border_col}; border-radius: 0px; }} "
-            f"QPushButton:hover {{ background-color: {hover_bg}; color: {text_col}; }}"
+            "text-align: left; font-weight: 600; padding: 5px 8px; "
+            f"background-color: {pal.window_bg}; color: {pal.text_primary}; "
+            f"border: none; border-bottom: 1px solid {pal.border}; border-radius: 3px; }} "
+            f"QPushButton:hover {{ background-color: {pal.accent_soft}; "
+            f"color: {pal.text_primary}; }}"
         )
+
+    def set_summary(self, summary: str) -> None:
+        """Set optional right-side metadata shown inline in the section header."""
+        cleaned = summary.strip()
+        if cleaned != self._summary:
+            self._summary = cleaned
+            self._refresh_header()
 
     def is_expanded(self) -> bool:
         return self._expanded
@@ -151,7 +168,11 @@ class CollapsibleSection(QWidget):
     def _refresh_header(self) -> None:
         arrow = "▾" if self._expanded else "▸"
         safe_title = self._title.replace("&", "&&")
-        self.toggle_button.setText(f"{arrow}  {safe_title}")
+        if self._summary:
+            safe_summary = self._summary.replace("&", "&&")
+            self.toggle_button.setText(f"{arrow}  {safe_title}   ·   {safe_summary}")
+        else:
+            self.toggle_button.setText(f"{arrow}  {safe_title}")
 
 
 class _LengthSpinBox(QDoubleSpinBox):

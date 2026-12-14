@@ -22,7 +22,7 @@ from gracie_blue.operations.colorways import (
     delete_colorway,
     save_colorway,
 )
-from gracie_blue.operations.history import DocumentHistory, HistoryEntry
+from gracie_blue.operations.history import DocumentHistory, HistoryEntry, HistorySnapshot
 from gracie_blue.operations.layout_helpers import (
     CellClipboard,
     copy_grid_cells,
@@ -157,6 +157,7 @@ __all__ = [
     "HeroPaletteMatch",
     "HeroPaletteResult",
     "HistoryEntry",
+    "HistorySnapshot",
     "INCH_TO_CM",
     "INCH_TO_MM",
     "MosaicCellStyle",
