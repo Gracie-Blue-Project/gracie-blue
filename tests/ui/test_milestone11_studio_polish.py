@@ -22,6 +22,7 @@ from gracie_blue.ui import (
     StartScreenDialog,
 )
 from gracie_blue.ui.layers_panel import COL_NAME
+from gracie_blue.ui.properties_panel.widgets import PAGE_BACKGROUND, PAGE_BORDER, PAGE_GRID
 
 
 @pytest.fixture(scope="session")
@@ -281,3 +282,40 @@ def test_settings_dialog_preferences_roundtrip_and_startup_welcome(
     win2._is_modified = False
     win2.close()
     repo2.close()
+
+
+def test_properties_panel_type_stack_tracks_active_page_height(window: MainWindow) -> None:
+    app = QApplication.instance()
+    assert app is not None
+    window.resize(1280, 860)
+    window.show()
+    window.fill_empty_cells_on_active_layer()
+    window.canvas.set_selected_cells(["0,0"])
+    app.processEvents()
+
+    props = window.properties_panel
+    assert props.type_stack.currentIndex() == PAGE_GRID
+    assert props.block_props_section.isVisible()
+
+    grid_page = props.type_stack.widget(PAGE_GRID)
+    border_page = props.type_stack.widget(PAGE_BORDER)
+    assert props.type_stack.sizeHint().height() <= grid_page.sizeHint().height() + 4
+    assert props.type_stack.sizeHint().height() < border_page.sizeHint().height()
+    gap = props.block_props_section.y() - (props.type_stack.y() + props.type_stack.height())
+    assert gap < 24
+
+    # Switching to shorter Background page shrinks type_stack further
+    window.add_background_layer("Ground")
+    app.processEvents()
+    assert props.type_stack.currentIndex() == PAGE_BACKGROUND
+    bg_page = props.type_stack.widget(PAGE_BACKGROUND)
+    assert props.type_stack.sizeHint().height() <= bg_page.sizeHint().height() + 4
+    assert props.type_stack.sizeHint().height() < grid_page.sizeHint().height()
+
+    # Collapsing grid_section while on PAGE_GRID shrinks type_stack immediately
+    window.select_active_layer(window._document.layers[1].id)
+    app.processEvents()
+    before_collapse_h = props.type_stack.sizeHint().height()
+    props.grid_section.set_expanded(False)
+    app.processEvents()
+    assert props.type_stack.sizeHint().height() < before_collapse_h

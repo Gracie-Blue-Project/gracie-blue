@@ -1,9 +1,12 @@
 from __future__ import annotations
 
+from PySide6.QtCore import QSize
 from PySide6.QtWidgets import (
     QDoubleSpinBox,
     QFormLayout,
     QPushButton,
+    QSizePolicy,
+    QStackedWidget,
     QVBoxLayout,
     QWidget,
 )
@@ -20,6 +23,44 @@ PAGE_FREEFORM = 3
 PAGE_REFERENCE = 4
 PAGE_FPP = 5
 PAGE_BACKGROUND = 6
+
+
+class AutoHeightStackedWidget(QStackedWidget):
+    """QStackedWidget whose sizeHint tracks only the currently active page."""
+
+    def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Maximum)
+        self.currentChanged.connect(self._sync_page_policies)
+
+    def addWidget(self, widget: QWidget) -> int:
+        idx = super().addWidget(widget)
+        self._sync_page_policies()
+        return idx
+
+    def _sync_page_policies(self) -> None:
+        cur = self.currentWidget()
+        for idx in range(self.count()):
+            page = self.widget(idx)
+            if page is cur:
+                page.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Maximum)
+            else:
+                page.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Ignored)
+        if cur is not None:
+            cur.adjustSize()
+        self.updateGeometry()
+
+    def sizeHint(self) -> QSize:
+        cur = self.currentWidget()
+        if cur is not None:
+            return cur.sizeHint()
+        return super().sizeHint()
+
+    def minimumSizeHint(self) -> QSize:
+        cur = self.currentWidget()
+        if cur is not None:
+            return cur.minimumSizeHint()
+        return super().minimumSizeHint()
 
 
 def sync_form_row_enabled(
@@ -97,6 +138,15 @@ class CollapsibleSection(QWidget):
         self.toggle_button.setChecked(self._expanded)
         self.toggle_button.blockSignals(False)
         self._refresh_header()
+        self.updateGeometry()
+        parent = self.parentWidget()
+        while parent is not None:
+            parent.updateGeometry()
+            if isinstance(parent, AutoHeightStackedWidget):
+                if parent.parentWidget() is not None:
+                    parent.parentWidget().updateGeometry()
+                break
+            parent = parent.parentWidget()
 
     def _refresh_header(self) -> None:
         arrow = "▾" if self._expanded else "▸"

@@ -11,7 +11,6 @@ from PySide6.QtWidgets import (
     QScrollArea,
     QSlider,
     QSpinBox,
-    QStackedWidget,
     QVBoxLayout,
     QWidget,
 )
@@ -50,6 +49,7 @@ from gracie_blue.ui.properties_panel.widgets import (
     PAGE_FREEFORM,
     PAGE_GRID,
     PAGE_REFERENCE,
+    AutoHeightStackedWidget,
     CollapsibleSection,
     _LengthSpinBox,
 )
@@ -196,7 +196,7 @@ class PropertiesPanelWidget(
         root.addWidget(self.common_section)
 
         # Type-specific stack
-        self.type_stack = QStackedWidget()
+        self.type_stack = AutoHeightStackedWidget()
         self._build_empty_page()
         self._build_grid_page()
         self._build_border_page()
