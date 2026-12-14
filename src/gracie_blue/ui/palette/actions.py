@@ -65,11 +65,18 @@ class PaletteActionsMixin:
 
     def _sync_favorite_button(self) -> None:
         fab = self.selected_fabric()
+        has_lib_id = fab is not None and fab.source_library_id is not None
         self.favorite_button.blockSignals(True)
-        self.favorite_button.setEnabled(fab is not None and fab.source_library_id is not None)
+        self.favorite_button.setEnabled(has_lib_id)
         self.favorite_button.setChecked(bool(fab.is_favorite) if fab is not None else False)
         self.favorite_button.blockSignals(False)
+        self.delete_fabric_button.setEnabled(has_lib_id)
         self._refresh_toggle_icons()
+
+    def _on_delete_fabric_clicked(self) -> None:
+        fab = self.selected_fabric()
+        if fab is not None and fab.source_library_id is not None:
+            self.delete_fabric_requested.emit(fab)
 
     def _on_favorite_clicked(self, checked: bool) -> None:
         self._refresh_toggle_icons()
@@ -296,6 +303,13 @@ class PaletteActionsMixin:
         wof = max(20.0, fabric.width_in)
         menu = QMenu(self)
         menu.setToolTipsVisible(True)
+        edit_act = QAction("Edit in Fabric Manager…", menu)
+        edit_act.triggered.connect(lambda: self.edit_fabric_requested.emit(fabric))
+        menu.addAction(edit_act)
+        dup_act = QAction("Duplicate Fabric", menu)
+        dup_act.triggered.connect(lambda: self.duplicate_fabric_requested.emit(fabric))
+        menu.addAction(dup_act)
+        menu.addSeparator()
         for label, kind, w, length in (
             ('+ Add Fat Quarter (18" × 22")', "fat_quarter", 22.0, 18.0),
             (f'+ Add ½ Yard ({wof:.0f}" WOF)', "half_yard", wof, 18.0),
@@ -329,4 +343,8 @@ class PaletteActionsMixin:
             lambda: self.fabric_favorite_toggled.emit(fabric, not fabric.is_favorite)
         )
         menu.addAction(fav_act)
+        menu.addSeparator()
+        del_act = QAction("Delete Fabric…", menu)
+        del_act.triggered.connect(lambda: self.delete_fabric_requested.emit(fabric))
+        menu.addAction(del_act)
         menu.exec(self.fabric_list.viewport().mapToGlobal(pos))

@@ -80,6 +80,15 @@ class LibraryRepository(
         if version < 4:
             self._migrate_to_v4()
         self._ensure_block_size_columns()
+        with self._conn:
+            self._conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS library_meta (
+                    key   TEXT PRIMARY KEY,
+                    value TEXT NOT NULL
+                );
+                """
+            )
 
     def _ensure_block_size_columns(self) -> None:
         """Idempotently add optional suggested/minimum size columns on blocks."""
@@ -324,17 +333,26 @@ class LibraryRepository(
 
     def seed_defaults(self) -> None:
         """Idempotently populate built-in starter fabrics and blocks."""
-        existing_fabric_names = {
-            row["name"]
-            for row in self._conn.execute("SELECT name FROM fabrics").fetchall()
-        }
-        missing_fabrics = [
-            fabric
-            for fabric in builtin_starter_fabrics()
-            if fabric.name not in existing_fabric_names
-        ]
-        if missing_fabrics:
-            self.add_fabrics_bulk(missing_fabrics)
+        meta_row = self._conn.execute(
+            "SELECT value FROM library_meta WHERE key = 'starter_fabrics_seeded'"
+        ).fetchone()
+        if meta_row is None or str(meta_row["value"]) != "1":
+            existing_fabric_names = {
+                row["name"]
+                for row in self._conn.execute("SELECT name FROM fabrics").fetchall()
+            }
+            missing_fabrics = [
+                fabric
+                for fabric in builtin_starter_fabrics()
+                if fabric.name not in existing_fabric_names
+            ]
+            if missing_fabrics:
+                self.add_fabrics_bulk(missing_fabrics)
+            with self._conn:
+                self._conn.execute(
+                    "INSERT OR REPLACE INTO library_meta (key, value) "
+                    "VALUES ('starter_fabrics_seeded', '1')"
+                )
 
         starter_blocks = builtin_starter_blocks()
         starter_by_name = {block.name: block for block in starter_blocks}
@@ -403,3 +421,22 @@ class LibraryRepository(
         for pat in builtin_starter_fpp_patterns():
             if pat.name not in existing_fpp_names:
                 self.add_fpp_pattern(pat)
+
+    def restore_starter_fabrics(self) -> int:
+        """Restore any deleted built-in starter fabrics without duplicating existing ones."""
+        existing_fabric_names = {
+            row["name"]
+            for row in self._conn.execute("SELECT name FROM fabrics").fetchall()
+        }
+        missing_fabrics = [
+            fabric
+            for fabric in builtin_starter_fabrics()
+            if fabric.name not in existing_fabric_names
+        ]
+        inserted = self.add_fabrics_bulk(missing_fabrics)
+        with self._conn:
+            self._conn.execute(
+                "INSERT OR REPLACE INTO library_meta (key, value) "
+                "VALUES ('starter_fabrics_seeded', '1')"
+            )
+        return inserted

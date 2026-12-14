@@ -283,6 +283,10 @@ class MainWindow(
             self._on_match_quilt_sketch_colors
         )
         self.palette.fabric_favorite_toggled.connect(self._on_toggle_fabric_favorite)
+        self.palette.delete_fabric_requested.connect(self._on_delete_fabric)
+        self.palette.manage_fabrics_requested.connect(self.open_fabric_manager)
+        self.palette.edit_fabric_requested.connect(self.open_fabric_manager)
+        self.palette.duplicate_fabric_requested.connect(self._on_duplicate_fabric)
         self.palette.design_block_requested.connect(self._on_design_new_block)
         self.palette.edit_block_requested.connect(self._on_edit_block)
         self.palette.delete_block_requested.connect(self._on_delete_block)

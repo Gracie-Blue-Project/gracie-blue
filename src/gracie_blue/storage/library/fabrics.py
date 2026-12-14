@@ -2,8 +2,11 @@ from __future__ import annotations
 
 import re
 import sqlite3
+from collections.abc import Sequence
 
 from gracie_blue.models.assets import Fabric
+
+_UNSET = object()
 
 
 class LibraryFabricsMixin:
@@ -161,6 +164,7 @@ class LibraryFabricsMixin:
         tag: str | None = None,
         favorites_only: bool = False,
         in_stash_only: bool = False,
+        has_image: bool | None = None,
         library_ids: list[int] | set[int] | None = None,
         sort_by: str = "id",
         limit: int | None = None,
@@ -203,6 +207,10 @@ class LibraryFabricsMixin:
                 "EXISTS (SELECT 1 FROM stash_items si "
                 "WHERE si.fabric_id = f.id AND si.quantity > 0 AND si.length_in > 0)"
             )
+        if has_image is True:
+            where.append("f.image_path IS NOT NULL AND TRIM(f.image_path) != ''")
+        elif has_image is False:
+            where.append("(f.image_path IS NULL OR TRIM(f.image_path) = '')")
         if tag:
             joins.append("JOIN fabric_tags ft ON ft.fabric_id = f.id")
             joins.append("JOIN tags t ON t.id = ft.tag_id")
@@ -216,12 +224,27 @@ class LibraryFabricsMixin:
             where.append(f"f.id IN ({placeholders})")
             params.extend(id_list)
 
+        if sort_by == "stash_desc":
+            joins.append(
+                "LEFT JOIN ("
+                "SELECT si.fabric_id, "
+                "SUM(si.width_in * si.length_in * si.quantity) AS stash_area "
+                "FROM stash_items si "
+                "WHERE si.quantity > 0 AND si.length_in > 0 "
+                "GROUP BY si.fabric_id"
+                ") st_sum ON st_sum.fabric_id = f.id"
+            )
+
         sort_map = {
             "id": "f.id ASC",
             "name": "f.name COLLATE NOCASE ASC",
             "hue": "f.color_hue ASC, f.color_value DESC, f.name COLLATE NOCASE ASC",
             "value_asc": "f.color_value ASC, f.name COLLATE NOCASE ASC",
             "value_desc": "f.color_value DESC, f.name COLLATE NOCASE ASC",
+            "stash_desc": (
+                "COALESCE(st_sum.stash_area, 0.0) / (MAX(1.0, COALESCE(f.width_in, 42.0)) * 36.0) "
+                "DESC, f.name COLLATE NOCASE ASC"
+            ),
         }
         order_sql = sort_map.get(sort_by, "f.id ASC")
         join_sql = " ".join(joins)
@@ -326,9 +349,420 @@ class LibraryFabricsMixin:
         assert updated is not None
         return updated
 
+    def _prune_orphan_tags_in_tx(self) -> None:
+        self._conn.execute(
+            "DELETE FROM tags WHERE id NOT IN (SELECT DISTINCT tag_id FROM fabric_tags)"
+        )
+
     def delete_fabric(self, fabric_id: int) -> bool:
         with self._conn:
             cursor = self._conn.execute("DELETE FROM fabrics WHERE id = ?", (fabric_id,))
-            if cursor.rowcount > 0 and self._fts_enabled:
-                self._conn.execute("DELETE FROM fabrics_fts WHERE rowid = ?", (fabric_id,))
+            if cursor.rowcount > 0:
+                if self._fts_enabled:
+                    self._conn.execute("DELETE FROM fabrics_fts WHERE rowid = ?", (fabric_id,))
+                self._prune_orphan_tags_in_tx()
         return cursor.rowcount > 0
+
+    def delete_fabrics_bulk(self, fabric_ids: Sequence[int]) -> int:
+        """Delete multiple fabrics atomically, cascading stash/tags and cleaning FTS/orphans."""
+        ids = sorted({int(fid) for fid in fabric_ids})
+        if not ids:
+            return 0
+        deleted = 0
+        with self._conn:
+            chunk_size = 500
+            for start in range(0, len(ids), chunk_size):
+                chunk = ids[start : start + chunk_size]
+                placeholders = ",".join("?" for _ in chunk)
+                cursor = self._conn.execute(
+                    f"DELETE FROM fabrics WHERE id IN ({placeholders})",
+                    chunk,
+                )
+                deleted += max(0, int(cursor.rowcount))
+                if self._fts_enabled:
+                    self._conn.execute(
+                        f"DELETE FROM fabrics_fts WHERE rowid IN ({placeholders})",
+                        chunk,
+                    )
+            if deleted > 0:
+                self._prune_orphan_tags_in_tx()
+        return deleted
+
+    def duplicate_fabric(self, fabric_id: int, *, new_name: str | None = None) -> Fabric:
+        """Create an editable copy of a library fabric with a unique name."""
+        src = self.get_fabric(fabric_id)
+        if src is None:
+            raise KeyError(f"Fabric id {fabric_id} not found.")
+        existing_lower = {
+            str(r["name"]).strip().lower()
+            for r in self._conn.execute("SELECT name FROM fabrics").fetchall()
+        }
+        if new_name is not None and new_name.strip():
+            candidate = new_name.strip()
+        else:
+            base = f"{src.name} Copy"
+            candidate = base
+            idx = 2
+            while candidate.lower() in existing_lower:
+                candidate = f"{base} {idx}"
+                idx += 1
+        return self.add_fabric(
+            Fabric(
+                name=candidate,
+                manufacturer=src.manufacturer,
+                collection=src.collection,
+                fabric_type=src.fabric_type,
+                color_hex=src.color_hex,
+                image_path=src.image_path,
+                thumb_path=src.thumb_path,
+                swatch_hash=src.swatch_hash,
+                swatch_scale_in=src.swatch_scale_in,
+                width_in=src.width_in,
+                notes=src.notes,
+                color_hue=src.color_hue,
+                color_value=src.color_value,
+                is_favorite=src.is_favorite,
+                tags=list(src.tags),
+            )
+        )
+
+    def bulk_update_fabrics(
+        self,
+        fabric_ids: Sequence[int],
+        *,
+        manufacturer: str | None | object = _UNSET,
+        collection: str | None | object = _UNSET,
+        fabric_type: str | None | object = _UNSET,
+        width_in: float | None | object = _UNSET,
+        swatch_scale_in: float | None | object = _UNSET,
+        is_favorite: bool | None | object = _UNSET,
+        add_tags: Sequence[str] | None = None,
+        remove_tags: Sequence[str] | None = None,
+    ) -> int:
+        """Atomically apply metadata and tag updates across multiple fabrics."""
+        ids = sorted({int(fid) for fid in fabric_ids})
+        if not ids:
+            return 0
+        add_clean = [t.strip() for t in (add_tags or ()) if t and t.strip()]
+        rem_lower = {t.strip().lower() for t in (remove_tags or ()) if t and t.strip()}
+        updated_count = 0
+        with self._conn:
+            for fid in ids:
+                fab = self.get_fabric(fid)
+                if fab is None:
+                    continue
+                if manufacturer is not _UNSET:
+                    fab.manufacturer = (
+                        str(manufacturer).strip() or None if manufacturer is not None else None
+                    )
+                if collection is not _UNSET:
+                    fab.collection = (
+                        str(collection).strip() or None if collection is not None else None
+                    )
+                if fabric_type is not _UNSET and fabric_type:
+                    fab.fabric_type = str(fabric_type).strip()
+                if width_in is not _UNSET and width_in is not None:
+                    fab.width_in = max(1.0, float(width_in))  # type: ignore[arg-type]
+                if swatch_scale_in is not _UNSET and swatch_scale_in is not None:
+                    fab.swatch_scale_in = max(0.1, float(swatch_scale_in))  # type: ignore[arg-type]
+                if is_favorite is not _UNSET and is_favorite is not None:
+                    fab.is_favorite = bool(is_favorite)
+
+                tags = [t for t in fab.tags if t.lower() not in rem_lower]
+                existing_lower = {t.lower() for t in tags}
+                for t in add_clean:
+                    if t.lower() not in existing_lower:
+                        tags.append(t)
+                        existing_lower.add(t.lower())
+
+                self._conn.execute(
+                    """
+                    UPDATE fabrics
+                    SET manufacturer = ?, collection = ?, fabric_type = ?,
+                        width_in = ?, swatch_scale_in = ?, is_favorite = ?
+                    WHERE id = ?
+                    """,
+                    (
+                        fab.manufacturer,
+                        fab.collection,
+                        fab.fabric_type,
+                        fab.width_in,
+                        fab.swatch_scale_in,
+                        1 if fab.is_favorite else 0,
+                        fid,
+                    ),
+                )
+                fab.tags = self._set_fabric_tags_in_tx(fid, tags)
+                self._sync_fabric_fts_in_tx(fid, fab)
+                updated_count += 1
+            if updated_count > 0:
+                self._prune_orphan_tags_in_tx()
+        return updated_count
+
+    def merge_fabrics(self, keep_fabric_id: int, merge_fabric_ids: Sequence[int]) -> int:
+        """Merge duplicate fabrics into ``keep_fabric_id``, preserving stash & tags."""
+        keep = self.get_fabric(keep_fabric_id)
+        if keep is None:
+            raise KeyError(f"Keep fabric id {keep_fabric_id} not found.")
+        merge_ids = sorted({int(fid) for fid in merge_fabric_ids if int(fid) != keep_fabric_id})
+        if not merge_ids:
+            return 0
+
+        merged_tags = list(keep.tags)
+        seen_tags = {t.lower() for t in merged_tags}
+        is_fav = bool(keep.is_favorite)
+        actual_merge_ids: list[int] = []
+
+        with self._conn:
+            for mid in merge_ids:
+                other = self.get_fabric(mid)
+                if other is None:
+                    continue
+                actual_merge_ids.append(mid)
+                if other.is_favorite:
+                    is_fav = True
+                for t in other.tags:
+                    if t.lower() not in seen_tags:
+                        merged_tags.append(t)
+                        seen_tags.add(t.lower())
+                # Reassign stash records BEFORE deleting merged fabric to avoid CASCADE loss
+                self._conn.execute(
+                    "UPDATE stash_items SET fabric_id = ? WHERE fabric_id = ?",
+                    (keep_fabric_id, mid),
+                )
+                self._conn.execute(
+                    "UPDATE stash_transactions SET fabric_id = ? WHERE fabric_id = ?",
+                    (keep_fabric_id, mid),
+                )
+
+            if not actual_merge_ids:
+                return 0
+
+            placeholders = ",".join("?" for _ in actual_merge_ids)
+            self._conn.execute(
+                f"DELETE FROM fabrics WHERE id IN ({placeholders})",
+                actual_merge_ids,
+            )
+            if self._fts_enabled:
+                self._conn.execute(
+                    f"DELETE FROM fabrics_fts WHERE rowid IN ({placeholders})",
+                    actual_merge_ids,
+                )
+
+            self._conn.execute(
+                "UPDATE fabrics SET is_favorite = ? WHERE id = ?",
+                (1 if is_fav else 0, keep_fabric_id),
+            )
+            keep.is_favorite = is_fav
+            keep.tags = self._set_fabric_tags_in_tx(keep_fabric_id, merged_tags)
+            self._sync_fabric_fts_in_tx(keep_fabric_id, keep)
+            self._prune_orphan_tags_in_tx()
+        return len(actual_merge_ids)
+
+    def find_duplicate_fabrics(self, *, delta_e_threshold: float = 2.0) -> list[list[Fabric]]:
+        """Detect exact-hash, duplicate-name, and near-identical same-brand solid clusters."""
+        from gracie_blue.operations.color_harmony import cielab_distance
+
+        fabrics = self.list_fabrics()
+        n = len(fabrics)
+        if n < 2:
+            return []
+
+        parent = list(range(n))
+
+        def find(x: int) -> int:
+            while parent[x] != x:
+                parent[x] = parent[parent[x]]
+                x = parent[x]
+            return x
+
+        def union(a: int, b: int) -> None:
+            ra, rb = find(a), find(b)
+            if ra != rb:
+                parent[rb] = ra
+
+        by_hash: dict[str, int] = {}
+        by_name: dict[str, int] = {}
+        by_brand_type: dict[tuple[str, str], list[int]] = {}
+
+        for idx, fab in enumerate(fabrics):
+            h = (fab.swatch_hash or "").strip()
+            if h:
+                if h in by_hash:
+                    union(idx, by_hash[h])
+                else:
+                    by_hash[h] = idx
+
+            norm_name = fab.name.strip().lower()
+            if norm_name:
+                if norm_name in by_name:
+                    union(idx, by_name[norm_name])
+                else:
+                    by_name[norm_name] = idx
+
+            mfr = (fab.manufacturer or "").strip().lower()
+            ftype = (fab.fabric_type or "").strip().lower()
+            if mfr and not h:
+                by_brand_type.setdefault((mfr, ftype), []).append(idx)
+
+        for indices in by_brand_type.values():
+            if len(indices) < 2:
+                continue
+            for i in range(len(indices)):
+                idx_a = indices[i]
+                hex_a = fabrics[idx_a].color_hex
+                for j in range(i + 1, len(indices)):
+                    idx_b = indices[j]
+                    if cielab_distance(hex_a, fabrics[idx_b].color_hex) <= delta_e_threshold:
+                        union(idx_a, idx_b)
+
+        groups: dict[int, list[Fabric]] = {}
+        for idx, fab in enumerate(fabrics):
+            groups.setdefault(find(idx), []).append(fab)
+
+        clusters = [grp for grp in groups.values() if len(grp) >= 2]
+        clusters.sort(key=lambda grp: (-len(grp), grp[0].name.lower()))
+        return clusters
+
+    def rename_tag(self, old_tag: str, new_tag: str) -> int:
+        """Rename or merge ``old_tag`` into ``new_tag``, returning affected fabric count."""
+        old_clean = old_tag.strip()
+        new_clean = new_tag.strip()
+        if not old_clean or not new_clean:
+            return 0
+        old_row = self._conn.execute(
+            "SELECT id, name FROM tags WHERE name = ? COLLATE NOCASE",
+            (old_clean,),
+        ).fetchone()
+        if old_row is None:
+            return 0
+        old_id = int(old_row["id"])
+        affected_rows = self._conn.execute(
+            "SELECT fabric_id FROM fabric_tags WHERE tag_id = ?",
+            (old_id,),
+        ).fetchall()
+        affected_ids = [int(r["fabric_id"]) for r in affected_rows]
+
+        with self._conn:
+            target_row = self._conn.execute(
+                "SELECT id FROM tags WHERE name = ? COLLATE NOCASE",
+                (new_clean,),
+            ).fetchone()
+            if target_row is None or int(target_row["id"]) == old_id:
+                self._conn.execute(
+                    "UPDATE tags SET name = ? WHERE id = ?",
+                    (new_clean, old_id),
+                )
+            else:
+                target_id = int(target_row["id"])
+                for fid in affected_ids:
+                    self._conn.execute(
+                        "INSERT OR IGNORE INTO fabric_tags (fabric_id, tag_id) VALUES (?, ?)",
+                        (fid, target_id),
+                    )
+                self._conn.execute("DELETE FROM tags WHERE id = ?", (old_id,))
+
+            for fid in affected_ids:
+                fab = self.get_fabric(fid)
+                if fab is not None:
+                    self._sync_fabric_fts_in_tx(fid, fab)
+        return len(affected_ids)
+
+    def delete_tag(self, tag_name: str) -> bool:
+        """Delete a tag from the library and update FTS for affected fabrics."""
+        cleaned = tag_name.strip()
+        if not cleaned:
+            return False
+        row = self._conn.execute(
+            "SELECT id FROM tags WHERE name = ? COLLATE NOCASE",
+            (cleaned,),
+        ).fetchone()
+        if row is None:
+            return False
+        tag_id = int(row["id"])
+        affected_ids = [
+            int(r["fabric_id"])
+            for r in self._conn.execute(
+                "SELECT fabric_id FROM fabric_tags WHERE tag_id = ?",
+                (tag_id,),
+            ).fetchall()
+        ]
+        with self._conn:
+            cursor = self._conn.execute("DELETE FROM tags WHERE id = ?", (tag_id,))
+            for fid in affected_ids:
+                fab = self.get_fabric(fid)
+                if fab is not None:
+                    self._sync_fabric_fts_in_tx(fid, fab)
+        return cursor.rowcount > 0
+
+    def list_tag_counts(self) -> list[tuple[str, int]]:
+        rows = self._conn.execute(
+            """
+            SELECT t.name, COUNT(ft.fabric_id) AS cnt
+            FROM tags t
+            LEFT JOIN fabric_tags ft ON ft.tag_id = t.id
+            GROUP BY t.id
+            ORDER BY cnt DESC, t.name COLLATE NOCASE ASC
+            """
+        ).fetchall()
+        return [(str(r["name"]), int(r["cnt"])) for r in rows]
+
+    def list_manufacturer_counts(self) -> list[tuple[str, int]]:
+        rows = self._conn.execute(
+            """
+            SELECT manufacturer, COUNT(*) AS cnt
+            FROM fabrics
+            WHERE manufacturer IS NOT NULL AND TRIM(manufacturer) != ''
+            GROUP BY manufacturer
+            ORDER BY cnt DESC, manufacturer COLLATE NOCASE ASC
+            """
+        ).fetchall()
+        return [(str(r["manufacturer"]), int(r["cnt"])) for r in rows]
+
+    def list_collection_counts(self) -> list[tuple[str, int]]:
+        rows = self._conn.execute(
+            """
+            SELECT collection, COUNT(*) AS cnt
+            FROM fabrics
+            WHERE collection IS NOT NULL AND TRIM(collection) != ''
+            GROUP BY collection
+            ORDER BY cnt DESC, collection COLLATE NOCASE ASC
+            """
+        ).fetchall()
+        return [(str(r["collection"]), int(r["cnt"])) for r in rows]
+
+    def library_fabric_stats(self) -> dict[str, int | float]:
+        """Return aggregate counts and stash yardage metrics for the fabric library."""
+        row = self._conn.execute(
+            """
+            SELECT
+                COUNT(*) AS total,
+                SUM(CASE WHEN image_path IS NOT NULL AND TRIM(image_path) != ''
+                    THEN 1 ELSE 0 END) AS image_swatches,
+                SUM(CASE WHEN is_favorite = 1 THEN 1 ELSE 0 END) AS favorites,
+                COUNT(DISTINCT NULLIF(TRIM(COALESCE(manufacturer, '')), '')) AS manufacturers,
+                COUNT(DISTINCT NULLIF(TRIM(COALESCE(collection, '')), '')) AS collections
+            FROM fabrics
+            """
+        ).fetchone()
+        total = int(row["total"]) if row is not None else 0
+        image_swatches = int(row["image_swatches"] or 0) if row is not None else 0
+        favorites = int(row["favorites"] or 0) if row is not None else 0
+        manufacturers = int(row["manufacturers"] or 0) if row is not None else 0
+        collections = int(row["collections"] or 0) if row is not None else 0
+
+        tag_row = self._conn.execute("SELECT COUNT(*) AS cnt FROM tags").fetchone()
+        tags_count = int(tag_row["cnt"]) if tag_row is not None else 0
+
+        stash_map = self.stash_summary_by_fabric()  # type: ignore[attr-defined]
+        return {
+            "total": total,
+            "image_swatches": image_swatches,
+            "solids": max(0, total - image_swatches),
+            "favorites": favorites,
+            "in_stash": len(stash_map),
+            "total_stash_yards": round(sum(stash_map.values()), 3),
+            "manufacturers": manufacturers,
+            "collections": collections,
+            "tags": tags_count,
+        }

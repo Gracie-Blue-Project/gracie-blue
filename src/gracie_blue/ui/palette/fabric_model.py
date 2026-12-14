@@ -20,6 +20,7 @@ from PySide6.QtGui import (
     QColor,
     QIcon,
     QImage,
+    QKeyEvent,
     QPainter,
     QPainterPath,
     QPen,
@@ -335,9 +336,18 @@ class _SmoothPaletteListWidget(QListWidget):
             return
         super().wheelEvent(event)
 
+    def keyPressEvent(self, event: QKeyEvent) -> None:
+        if event.key() in (Qt.Key.Key_Delete, Qt.Key.Key_Backspace):
+            self.delete_pressed.emit()
+            event.accept()
+            return
+        super().keyPressEvent(event)
+
 
 class _VirtualizedFabricView(QListView):
     """QListView exposing count(), fast batched icon/list switching, and responsive wheel scroll."""
+
+    delete_pressed = Signal()
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -376,3 +386,10 @@ class _VirtualizedFabricView(QListView):
         if self.viewMode() == QListView.ViewMode.IconMode and _handle_grid_wheel_event(self, event):
             return
         super().wheelEvent(event)
+
+    def keyPressEvent(self, event: QKeyEvent) -> None:
+        if event.key() in (Qt.Key.Key_Delete, Qt.Key.Key_Backspace):
+            self.delete_pressed.emit()
+            event.accept()
+            return
+        super().keyPressEvent(event)

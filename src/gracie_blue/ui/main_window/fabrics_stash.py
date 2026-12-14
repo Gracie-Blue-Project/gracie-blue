@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections.abc import Sequence
 from pathlib import Path
 
 from PySide6.QtWidgets import (
@@ -8,6 +9,7 @@ from PySide6.QtWidgets import (
 )
 
 from gracie_blue.models import (
+    BackgroundLayer,
     Block,
     Fabric,
     FPPPattern,
@@ -497,3 +499,149 @@ class MainWindowFabricsStashMixin:
         self._library_repo.set_fabric_favorite(fabric.source_library_id, is_favorite)
         self._refresh_palette()
         self.palette.select_fabric_by_name(fabric.name)
+
+    def _document_used_fabric_keys(self) -> set[str]:
+        report = estimate_yardage(self._document, waste_factor=1.0, include_hidden=True)
+        used = {entry.fabric_id for entry in report.entries if entry.piece_count > 0}
+        for layer in self._document.layers:
+            if isinstance(layer, BackgroundLayer) and layer.fabric_id:
+                used.add(layer.fabric_id)
+        return used
+
+    def _detach_or_prune_deleted_document_fabrics(self, deleted_ids: Sequence[int]) -> None:
+        deleted_set = {int(fid) for fid in deleted_ids}
+        if not deleted_set:
+            return
+        used_keys = self._document_used_fabric_keys()
+        for key, doc_fab in list(self._document.fabrics.items()):
+            if doc_fab.source_library_id in deleted_set:
+                if key in used_keys:
+                    doc_fab.source_library_id = None
+                else:
+                    self._document.fabrics.pop(key, None)
+        for cw in getattr(self._document, "colorways", []):
+            for cw_fab in cw.fabrics.values():
+                if cw_fab.source_library_id in deleted_set:
+                    cw_fab.source_library_id = None
+        for overrides in self._place_slot_overrides.values():
+            for slot_num in [
+                s for s, f in overrides.items() if f.source_library_id in deleted_set
+            ]:
+                overrides.pop(slot_num, None)
+
+    def _on_library_fabric_updated(self, updated: Fabric) -> None:
+        if updated.source_library_id is None:
+            return
+        changed_doc = False
+        for key, doc_fab in self._document.fabrics.items():
+            if doc_fab.source_library_id == updated.source_library_id:
+                self._document.fabrics[key] = Fabric(
+                    source_library_id=updated.source_library_id,
+                    name=updated.name,
+                    manufacturer=updated.manufacturer,
+                    color_hex=updated.color_hex,
+                    image_path=updated.image_path,
+                    swatch_scale_in=updated.swatch_scale_in,
+                    width_in=updated.width_in,
+                    notes=updated.notes,
+                    created_at=updated.created_at,
+                    collection=updated.collection,
+                    fabric_type=updated.fabric_type,
+                    swatch_hash=updated.swatch_hash,
+                    thumb_path=updated.thumb_path,
+                    color_hue=updated.color_hue,
+                    color_value=updated.color_value,
+                    is_favorite=updated.is_favorite,
+                    tags=list(updated.tags),
+                )
+                changed_doc = True
+        if changed_doc:
+            self.canvas.rebuild()
+            self.update_live_stash_meter()
+
+    def delete_fabric_from_library(self, fabric: Fabric) -> bool:
+        """Delete a fabric from library.db, detach/prune document copies, and refresh UI."""
+        if fabric.source_library_id is None:
+            return False
+        fid = fabric.source_library_id
+        deleted = self._library_repo.delete_fabric(fid)
+        if not deleted:
+            return False
+        self._detach_or_prune_deleted_document_fabrics([fid])
+        self._refresh_palette()
+        self.statusBar().showMessage(f"Deleted fabric '{fabric.name}'", 2500)
+        return True
+
+    def _on_delete_fabric(self, fabric: object) -> None:
+        if not isinstance(fabric, Fabric) or fabric.source_library_id is None:
+            return
+        fid = fabric.source_library_id
+        stash_yds = self._library_repo.stash_summary_by_fabric().get(fid, 0.0)
+        in_quilt = any(
+            doc_fab.source_library_id == fid for doc_fab in self._document.fabrics.values()
+        )
+        lines = [f"Delete fabric '{fabric.name}' from your library?"]
+        if stash_yds > 1e-6:
+            lines.append(
+                f"Warning: {stash_yds:.2f} eq. yd in your Personal Stash will also be deleted."
+            )
+        if in_quilt:
+            lines.append("Quilts that already use this fabric will keep their own snapshot.")
+        reply = QMessageBox.question(
+            self,
+            "Delete Fabric",
+            "\n\n".join(lines),
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.Cancel,
+            QMessageBox.StandardButton.Cancel,
+        )
+        if reply == QMessageBox.StandardButton.Yes:
+            self.delete_fabric_from_library(fabric)
+
+    def _on_duplicate_fabric(self, fabric: object) -> None:
+        if not isinstance(fabric, Fabric) or fabric.source_library_id is None:
+            return
+        copy_fab = self._library_repo.duplicate_fabric(fabric.source_library_id)
+        self._refresh_palette()
+        self.palette.select_fabric_by_name(copy_fab.name)
+        self.statusBar().showMessage(f"Duplicated fabric '{copy_fab.name}'", 2500)
+
+    def open_fabric_manager(self, initial_fabric: object = None) -> None:
+        """Open the studio-consistent Fabric Library Studio dialog."""
+        from gracie_blue.ui.canvas import CanvasTool
+        from gracie_blue.ui.fabric_manager import FabricManagerDialog
+
+        sel = (
+            initial_fabric
+            if isinstance(initial_fabric, Fabric)
+            else self.palette.selected_fabric()
+        )
+        init_id = sel.source_library_id if sel is not None else None
+        dialog = FabricManagerDialog(
+            self._library_repo,
+            swatch_store=self._swatch_store,
+            document=self._document,
+            blocks=self._library_repo.list_blocks(),
+            initial_fabric_id=init_id,
+            dark_mode=self.current_theme == "dark",
+            parent=self,
+        )
+        dialog.library_changed.connect(self._refresh_palette)
+        dialog.stash_changed.connect(self.refresh_stash_indicators)
+        dialog.fabric_updated.connect(self._on_library_fabric_updated)
+        dialog.fabrics_deleted.connect(
+            lambda ids: (
+                self._detach_or_prune_deleted_document_fabrics(ids),
+                self._refresh_palette(),
+            )
+        )
+
+        def _on_use(fab: object) -> None:
+            if isinstance(fab, Fabric):
+                self._refresh_palette()
+                self.palette.select_fabric_by_name(fab.name)
+                self.set_tool(CanvasTool.RECOLOR)
+                self.statusBar().showMessage(f"Selected fabric '{fab.name}'", 2500)
+
+        dialog.fabric_use_requested.connect(_on_use)
+        dialog.exec()
+        self._refresh_palette()

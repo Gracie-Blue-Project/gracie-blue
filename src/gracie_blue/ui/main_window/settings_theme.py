@@ -81,6 +81,7 @@ class MainWindowSettingsMixin:
                 action.setIcon(render_tool_icon(tool, dark_mode=dark_mode))
         self.action_design_block.setIcon(render_tool_icon("design_block", dark_mode=dark_mode))
         self.action_fpp_designer.setIcon(render_tool_icon("fpp_designer", dark_mode=dark_mode))
+        self.action_fabric_manager.setIcon(render_tool_icon("fabric_manager", dark_mode=dark_mode))
         self.action_photo_to_quilt.setIcon(render_tool_icon("photo_quilt", dark_mode=dark_mode))
         self.action_stash_planner.setIcon(render_tool_icon("stash_planner", dark_mode=dark_mode))
         self.action_hero_palette.setIcon(render_tool_icon("hero_palette", dark_mode=dark_mode))

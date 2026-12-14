@@ -13,6 +13,15 @@ from pathlib import Path
 from PIL import Image, ImageFilter, ImageOps
 
 from gracie_blue.models.assets import Fabric
+from gracie_blue.storage.ruler_detect import (
+    DetectedRuler as DetectedRuler,
+)
+from gracie_blue.storage.ruler_detect import (
+    crop_norm_excluding_ruler_segment as crop_norm_excluding_ruler_segment,
+)
+from gracie_blue.storage.ruler_detect import (
+    detect_ruler_in_image as detect_ruler_in_image,
+)
 from gracie_blue.storage.session import default_data_dir
 
 SUPPORTED_SWATCH_EXTENSIONS: frozenset[str] = frozenset(
@@ -467,11 +476,14 @@ def prepare_swatch_image(
         x1 = max(x0 + 1, min(w, round((nx + nw) * w)))
         y1 = max(y0 + 1, min(h, round((ny + nh) * h)))
         oriented = oriented.crop((x0, y0, x1, y1))
-    elif square_crop and w != h:
-        side = min(w, h)
-        x0 = (w - side) // 2
-        y0 = (h - side) // 2
-        oriented = oriented.crop((x0, y0, x0 + side, y0 + side))
+
+    if square_crop:
+        cw, ch = oriented.size
+        if cw != ch:
+            side = min(cw, ch)
+            sx0 = (cw - side) // 2
+            sy0 = (ch - side) // 2
+            oriented = oriented.crop((sx0, sy0, sx0 + side, sy0 + side))
 
     if level_lighting:
         oriented = _level_image_lighting(oriented)
@@ -807,3 +819,61 @@ def import_solids_file(
         default_collection=default_collection,
         default_width_in=default_width_in,
     )
+
+
+def export_fabrics_csv(fabrics: Sequence[Fabric]) -> str:
+    """Serialize fabrics to a CSV color/catalog sheet compatible with ``parse_solids_csv``."""
+    buf = io.StringIO()
+    writer = csv.writer(buf, lineterminator="\n")
+    writer.writerow(
+        [
+            "name",
+            "color_hex",
+            "manufacturer",
+            "collection",
+            "fabric_type",
+            "width_in",
+            "swatch_scale_in",
+            "tags",
+            "notes",
+            "is_favorite",
+        ]
+    )
+    for fab in fabrics:
+        writer.writerow(
+            [
+                fab.name,
+                fab.color_hex,
+                fab.manufacturer or "",
+                fab.collection or "",
+                fab.fabric_type,
+                f"{fab.width_in:g}",
+                f"{fab.swatch_scale_in:g}",
+                ", ".join(fab.tags),
+                fab.notes or "",
+                "1" if fab.is_favorite else "0",
+            ]
+        )
+    return buf.getvalue()
+
+
+def export_fabrics_json(fabrics: Sequence[Fabric]) -> str:
+    """Serialize fabrics to a JSON catalog object compatible with ``parse_solids_json``."""
+    payload = {
+        "fabrics": [
+            {
+                "name": fab.name,
+                "color_hex": fab.color_hex,
+                "manufacturer": fab.manufacturer,
+                "collection": fab.collection,
+                "fabric_type": fab.fabric_type,
+                "width_in": fab.width_in,
+                "swatch_scale_in": fab.swatch_scale_in,
+                "tags": list(fab.tags),
+                "notes": fab.notes,
+                "is_favorite": bool(fab.is_favorite),
+            }
+            for fab in fabrics
+        ]
+    }
+    return json.dumps(payload, indent=2)

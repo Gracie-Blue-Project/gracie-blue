@@ -477,6 +477,17 @@ class MainWindowActionsMixin:
         )
         self.action_add_fabric.triggered.connect(self._on_add_fabric)
 
+        self.action_fabric_manager = QAction("Fabric &Library Studio…", self)
+        self.action_fabric_manager.setIcon(render_tool_icon("fabric_manager"))
+        self.action_fabric_manager.setIconText("Fabrics")
+        self.action_fabric_manager.setShortcut(QKeySequence("Ctrl+Shift+L"))
+        self._set_action_help(
+            self.action_fabric_manager,
+            "Fabric Library Studio (Ctrl+Shift+L) — browse, edit, compare, clean up, "
+            "and delete fabrics",
+        )
+        self.action_fabric_manager.triggered.connect(lambda: self.open_fabric_manager(None))
+
         self.action_batch_import_fabrics = QAction(
             "&Batch Import Fabrics (Folder / Solids CSV)...", self
         )

@@ -2,13 +2,11 @@
 
 ## 1. Goal & Current Status
 **Gracie Blue** is a cross-platform desktop quilt design studio built with Python 3.13, PySide6, Pillow and SQLite (`https://github.com/Gracie-Blue-Project/gracie-blue`). Milestones 1–23, 26, 28, and 29 are done.
-- **Latest GitHub release / `HEAD` on `main`:** **`v0.1.0-beta.10`** (`b32a362`, synced with `origin/main`, older releases/runs deleted).
-- **Uncommitted in working tree (verified — 309 tests passing, 0 ruff errors):**
-  - **Properties Panel blank-gap fix (`ui/properties_panel/widgets.py`, `panel.py`):** Replaced `QStackedWidget` with `AutoHeightStackedWidget` and reflowed parent geometry in `CollapsibleSection.set_expanded` so shorter layer pages (`PAGE_GRID`, `PAGE_BACKGROUND`, etc.) no longer reserve `PAGE_BORDER` height above `block_props_section` (`tests/ui/test_milestone11_studio_polish.py`).
-  - **Milestone 29 — Solid Color & Fabric Background Layers:** Added first-class `BackgroundLayer` (`models/layers.py`, `BackgroundYardageMode`: `"whole_piece"` vs `"visual_only"`, `fit_to_canvas` / custom bounds), `project_io.py` serialization, `BackgroundTarget` recoloring across all 4 scopes, `colorways.py`, `yardage.py` / Value Distribution, `export/_render.py`, `BackgroundGraphicsItem` canvas rendering & context menu, `LayersPanelWidget` + `BackgroundSectionMixin` (`PAGE_BACKGROUND`), and `MainWindow` wiring (`tests/ui/test_milestone29_background_layers.py`, `test_milestone11_studio_polish.py`).
-  - **Milestone 28 — Designer UX Consistency Pass & Shared Studio Shell:** Extracted `ui/designer_common/chrome.py` and `inspector.py` for both designers (`dialog.py` 625 & 785 lines), unified `ALL_SLOT_COLORS`, added Eyedropper (`I` / `Alt+Click`), dynamic `> 6` slots, `Hide (H)` ref toggle, and `Save Changes` / `Save As New` / `Save & Use` to Block Designer (`tests/ui/test_milestone28_designer_consistency.py`).
-  - **Tier 1.1 Fix — Selection Tool / Clear Cell on FPP & Grid Cells:** Fixed `_clear_cell` / `_clear_cells` / `_resolve_grid_layer`, multi-cell context clear, `Delete`/`Backspace` cell clearing, and `CLEAR_CELL` hit-testing (`tests/ui/test_context_menus.py`).
-  - **Planning Docs & `/wishlist` Skill:** Re-prioritized `docs/ROADMAP.md` (Milestones 24–25 & 27–33), pruned promoted items in `docs/WISHLIST.md`, and added `.agents/skills/wishlist/`.
+- **Latest GitHub release / `HEAD` on `main`:** **`v0.1.0-beta.11`** (clean working tree, synced with `origin/main`, **329 tests passing, 0 ruff errors**).
+- **Landed in `v0.1.0-beta.11`:**
+  - **Swatch Crop Box, Manual Scale & Auto-Ruler Calibration (`storage/ruler_detect.py`, `swatches.py`, `ui/swatch_importer/widgets.py`, `single_dialog.py`):** Interactive 8-handle crop box (`1:1 Square` lock or freeform), scale-locked manual width calibration, `in`/`cm` ruler units, and pure-Python FFT autocorrelation ruler detector (`detect_ruler_in_image`) with **Auto-Detect Ruler** + **Crop Ruler Out** (`tests/storage/test_ruler_detect.py`, `tests/ui/test_swatch_crop_and_ruler.py`).
+  - **Fabric Deletion & Fabric Library Studio (`ui/fabric_manager/`, `storage/library/fabrics.py`, `repository.py`, `ui/palette/`, `ui/main_window/fabrics_stash.py`):** Persistent fabric deletion (`library_meta` `starter_fabrics_seeded` guard + `restore_starter_fabrics()`), palette Delete button/key & context actions, CSV/JSON round-trip export, and **Fabric Library Studio** (`Ctrl+Shift+L`) on `designer_common/chrome.py` with Gallery, Color & Value Map, Compare & 2×2 Block Audition (ΔE), Stash View, and Cleanup & Tags (`tests/storage/test_fabric_library_ops.py`, `tests/ui/test_fabric_manager.py`).
+  - **Properties Panel blank-gap fix, Milestones 28–29 & Tier 1.1 (`ui/properties_panel/`, `designer_common/`, `models/layers.py`):** `AutoHeightStackedWidget`, `BackgroundLayer`, shared studio shell (`BlockDesignerDialog` / `FPPDesignerDialog`), `Clear Cell` fix, `/wishlist` skill, and updated roadmap.
 
 ## 2. Architecture & Key Files
 - `AGENTS.md`: directory map, quiet test/lint commands, ignore rules.
@@ -16,10 +14,10 @@
 - `src/gracie_blue/geometry/`: `borders.py`, `grid/`, `smart_transform.py`, `fpp/` (`assembly.py`, `drafting.py`, `designer_state.py`, `polygon_ops.py`).
 - `src/gracie_blue/operations/`: `recolor.py` (`BackgroundTarget`), `yardage.py`, `colorways.py`, `color_harmony.py`.
 - `src/gracie_blue/ui/`:
-  - `designer_common/` (`chrome.py`), `block_designer/`, `fpp_designer/`
+  - `designer_common/` (`chrome.py`), `block_designer/`, `fpp_designer/`, `fabric_manager/` (`dialog.py`, `dialog_actions.py`, `inspector.py`, `color_map.py`, `compare_board.py`, `cleanup_view.py`, `modes.py`)
   - `properties_panel/` (`panel.py`, `background_section.py`, `widgets.py` with `AutoHeightStackedWidget` & `PAGE_BACKGROUND`), `layers_panel.py`
   - `main_window/` (`window.py`, `layers.py` with `add_background_layer`, `cells.py`, `context_menu.py`, `blocks.py`), `canvas/` (`items.py` `BackgroundGraphicsItem`, `view.py`, `render.py`, `input.py`), `icons.py` (`ALL_SLOT_COLORS`).
-- `src/gracie_blue/storage/`: `project_io.py`, `library/` (SQLite), `export/` (`_render.py`, `image.py`, `*_pdf.py`).
+- `src/gracie_blue/storage/`: `project_io.py`, `ruler_detect.py`, `swatches.py`, `library/` (SQLite), `export/` (`_render.py`, `image.py`, `*_pdf.py`).
 
 ## 3. Locked-In Decisions & Constraints
 - **Stack:** Python 3.13 + PySide6 + Pillow + SQLite, managed with `uv` (`uv.lock`, `pyproject.toml`). Lint with `ruff` (`line-length = 100`, `E/F/I/UP/B`), test with `pytest`.
@@ -37,5 +35,4 @@
 - **Tier 4 (Post-1.0):** Plugin / module system; Pantograph designer + I/O (low priority).
 
 ## 5. Immediate Next Step
-1. Commit the verified Tier 1.1–1.3 + Properties Panel fix (`Clear Cell` fix, Milestone 28, Milestone 29, `AutoHeightStackedWidget`, updated docs, and `/wishlist` skill) on `main`.
-2. Begin **Tier 1.4 — Milestone 30 (Layer Relationships, Overlap Warnings & Grouping)**.
+Begin **Tier 1.4 — Milestone 30 (Layer Relationships, Overlap Warnings & Grouping)**.

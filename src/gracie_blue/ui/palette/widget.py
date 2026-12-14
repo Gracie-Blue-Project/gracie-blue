@@ -56,6 +56,10 @@ class AssetPaletteWidget(PaletteFilterMixin, PaletteActionsMixin, QWidget):
     find_closest_fabric_requested = Signal(object)  # Fabric
     match_quilt_sketch_colors_requested = Signal()
     fabric_favorite_toggled = Signal(object, bool)  # Fabric, is_favorite
+    delete_fabric_requested = Signal(object)  # Fabric
+    manage_fabrics_requested = Signal(object)  # Fabric | None
+    edit_fabric_requested = Signal(object)  # Fabric
+    duplicate_fabric_requested = Signal(object)  # Fabric
     design_block_requested = Signal()
     edit_block_requested = Signal(object)  # Block
     delete_block_requested = Signal(object)  # Block
@@ -289,7 +293,7 @@ class AssetPaletteWidget(PaletteFilterMixin, PaletteActionsMixin, QWidget):
 
         fabrics_header_row = QHBoxLayout()
         fabrics_header_row.setContentsMargins(0, 0, 0, 0)
-        fabrics_header_row.setSpacing(3)
+        fabrics_header_row.setSpacing(2)
         self.fabrics_header = QLabel("Fabrics")
         self.fabrics_header.setStyleSheet("font-weight: 600;")
 
@@ -304,6 +308,13 @@ class AssetPaletteWidget(PaletteFilterMixin, PaletteActionsMixin, QWidget):
             checkable=True,
         )
         self.grid_mode_button.toggled.connect(self._on_grid_mode_toggled)
+
+        self.manage_fabrics_button = self._make_icon_button(
+            "Fabric Library Studio (Ctrl+Shift+L) — edit, organize, compare, and delete fabrics"
+        )
+        self.manage_fabrics_button.clicked.connect(
+            lambda: self.manage_fabrics_requested.emit(self.selected_fabric())
+        )
 
         self.add_fabric_button = self._make_icon_button(
             "Add Fabric Swatch — create a solid fabric or import and calibrate a swatch image"
@@ -321,15 +332,22 @@ class AssetPaletteWidget(PaletteFilterMixin, PaletteActionsMixin, QWidget):
         self.stash_button.clicked.connect(
             lambda: self.manage_stash_requested.emit(self.selected_fabric())
         )
+
+        self.delete_fabric_button = self._make_icon_button(
+            "Delete Fabric — remove the selected fabric from your library"
+        )
+        self.delete_fabric_button.clicked.connect(self._on_delete_fabric_clicked)
         self._refresh_icons()
 
         fabrics_header_row.addWidget(self.fabrics_header)
         fabrics_header_row.addStretch(1)
         fabrics_header_row.addWidget(self.favorite_button)
         fabrics_header_row.addWidget(self.grid_mode_button)
+        fabrics_header_row.addWidget(self.manage_fabrics_button)
         fabrics_header_row.addWidget(self.stash_button)
         fabrics_header_row.addWidget(self.add_fabric_button)
         fabrics_header_row.addWidget(self.batch_import_button)
+        fabrics_header_row.addWidget(self.delete_fabric_button)
 
         # Search input
         self.fabric_search_edit = QLineEdit()
@@ -395,6 +413,7 @@ class AssetPaletteWidget(PaletteFilterMixin, PaletteActionsMixin, QWidget):
         self.fabric_list.setModel(self.fabric_model)
         self.fabric_list.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self.fabric_list.customContextMenuRequested.connect(self._on_fabric_context_menu)
+        self.fabric_list.delete_pressed.connect(self._on_delete_fabric_clicked)
 
         fabrics_layout.addLayout(fabrics_header_row)
         fabrics_layout.addWidget(self.fabric_search_edit)
@@ -555,8 +574,10 @@ class AssetPaletteWidget(PaletteFilterMixin, PaletteActionsMixin, QWidget):
         self.place_fpp_button.setIcon(render_ui_icon("add_layer", size=16, dark_mode=dm))
         self.delete_fpp_button.setIcon(render_ui_icon("trash", size=16, dark_mode=dm))
         self.stash_button.setIcon(render_ui_icon("stash", size=16, dark_mode=dm))
+        self.manage_fabrics_button.setIcon(render_ui_icon("edit", size=16, dark_mode=dm))
         self.add_fabric_button.setIcon(render_ui_icon("plus", size=16, dark_mode=dm))
         self.batch_import_button.setIcon(render_ui_icon("batch_folder", size=16, dark_mode=dm))
+        self.delete_fabric_button.setIcon(render_ui_icon("trash", size=16, dark_mode=dm))
         self._refresh_toggle_icons()
 
     def _refresh_toggle_icons(self) -> None:

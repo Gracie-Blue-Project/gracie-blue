@@ -601,6 +601,26 @@ def render_tool_icon(
         painter.drawRoundedRect(c2, 2.0, 2.0)
         painter.setBrush(QBrush(QColor("#14B8A6")))
         painter.drawRoundedRect(c3, 2.0, 2.0)
+    elif tool_name == "fabric_manager":
+        # Crisp fanned swatch deck (indigo, terracotta, ochre, sage)
+        cards = (
+            (QRectF(s * 0.14, s * 0.24, s * 0.38, s * 0.54), -10.0, "#2B4C7E"),
+            (QRectF(s * 0.28, s * 0.20, s * 0.38, s * 0.54), 0.0, "#C45B43"),
+            (QRectF(s * 0.44, s * 0.24, s * 0.38, s * 0.54), 10.0, "#C88A2B"),
+        )
+        for rect, angle, hx in cards:
+            painter.save()
+            c = rect.center()
+            painter.translate(c)
+            painter.rotate(angle)
+            painter.translate(-c)
+            painter.setBrush(QBrush(QColor(hx)))
+            painter.drawRoundedRect(rect, 2.2, 2.2)
+            painter.restore()
+        # Small sage swatch badge at bottom-right
+        badge = QRectF(s * 0.56, s * 0.58, s * 0.28, s * 0.26)
+        painter.setBrush(QBrush(QColor("#7A9A7E")))
+        painter.drawRoundedRect(badge, 2.0, 2.0)
 
     painter.end()
     return QIcon(pixmap)
@@ -1009,6 +1029,82 @@ def _render_ui_pixmap(
         painter.setPen(plus_pen)
         painter.drawLine(QPointF(s * 0.76, s * 0.60), QPointF(s * 0.76, s * 0.86))
         painter.drawLine(QPointF(s * 0.63, s * 0.73), QPointF(s * 0.89, s * 0.73))
+    elif name == "color_map":
+        # 3x3 color/value spectrum grid tiles
+        palette_hex = (
+            "#EF4444", "#F59E0B", "#10B981",
+            "#EC4899", "#3B82F6", "#14B8A6",
+            "#6B7280", "#1F2937", "#F3F4F6",
+        )
+        cell = s * 0.21
+        gap = s * 0.055
+        start = s * 0.135
+        idx = 0
+        for r in range(3):
+            for c in range(3):
+                rx = start + c * (cell + gap)
+                ry = start + r * (cell + gap)
+                painter.setBrush(QBrush(QColor(palette_hex[idx])))
+                painter.drawRoundedRect(QRectF(rx, ry, cell, cell), 1.5, 1.5)
+                idx += 1
+    elif name == "compare":
+        # Two side-by-side swatch comparison frames with a center divider
+        left_r = QRectF(s * 0.14, s * 0.22, s * 0.30, s * 0.56)
+        right_r = QRectF(s * 0.56, s * 0.22, s * 0.30, s * 0.56)
+        painter.setBrush(QBrush(QColor("#3B82F6" if dark_mode else "#2B4C7E")))
+        painter.drawRoundedRect(left_r, 2.0, 2.0)
+        painter.setBrush(QBrush(QColor("#F59E0B" if dark_mode else "#C88A2B")))
+        painter.drawRoundedRect(right_r, 2.0, 2.0)
+        div_pen = QPen(fg, max(1.5, s * 0.085))
+        div_pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+        painter.setPen(div_pen)
+        painter.drawLine(QPointF(s * 0.50, s * 0.14), QPointF(s * 0.50, s * 0.86))
+    elif name == "cleanup":
+        # Converging merge arrows into one clean library bar
+        cpen = QPen(fg, max(1.6, s * 0.095))
+        cpen.setCapStyle(Qt.PenCapStyle.RoundCap)
+        cpen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
+        painter.setPen(cpen)
+        painter.drawLine(QPointF(s * 0.20, s * 0.20), QPointF(s * 0.50, s * 0.48))
+        painter.drawLine(QPointF(s * 0.80, s * 0.20), QPointF(s * 0.50, s * 0.48))
+        painter.drawLine(QPointF(s * 0.50, s * 0.48), QPointF(s * 0.50, s * 0.66))
+        painter.setPen(QPen(accent, max(1.6, s * 0.095)))
+        painter.setBrush(QBrush(accent))
+        painter.drawRoundedRect(QRectF(s * 0.22, s * 0.70, s * 0.56, s * 0.16), 2.0, 2.0)
+    elif name == "tags":
+        # Angled tag label with pinhole
+        tag_poly = QPolygonF(
+            [
+                QPointF(s * 0.18, s * 0.18),
+                QPointF(s * 0.50, s * 0.18),
+                QPointF(s * 0.84, s * 0.52),
+                QPointF(s * 0.52, s * 0.84),
+                QPointF(s * 0.18, s * 0.50),
+            ]
+        )
+        painter.setBrush(QBrush(QColor(accent.red(), accent.green(), accent.blue(), 45)))
+        painter.drawPolygon(tag_poly)
+        painter.setBrush(QBrush(fg))
+        painter.drawEllipse(QPointF(s * 0.34, s * 0.34), s * 0.055, s * 0.055)
+    elif name == "export":
+        # Tray with upward arrow
+        epen = QPen(fg, max(1.6, s * 0.095))
+        epen.setCapStyle(Qt.PenCapStyle.RoundCap)
+        epen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
+        painter.setPen(epen)
+        painter.drawLine(QPointF(s * 0.50, s * 0.60), QPointF(s * 0.50, s * 0.18))
+        painter.drawLine(QPointF(s * 0.34, s * 0.34), QPointF(s * 0.50, s * 0.18))
+        painter.drawLine(QPointF(s * 0.66, s * 0.34), QPointF(s * 0.50, s * 0.18))
+        tray = QPolygonF(
+            [
+                QPointF(s * 0.18, s * 0.62),
+                QPointF(s * 0.18, s * 0.82),
+                QPointF(s * 0.82, s * 0.82),
+                QPointF(s * 0.82, s * 0.62),
+            ]
+        )
+        painter.setBrush(Qt.BrushStyle.NoBrush)
+        painter.drawPolyline(tray)
 
     painter.end()
     return pixmap

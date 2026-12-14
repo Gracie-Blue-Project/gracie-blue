@@ -158,6 +158,8 @@ class MainWindowMenusMixin:
 
         fabrics_sub = library_menu.addMenu("Fabrics && &Swatches")
         all_menus.append(fabrics_sub)
+        fabrics_sub.addAction(self.action_fabric_manager)
+        fabrics_sub.addSeparator()
         fabrics_sub.addAction(self.action_add_fabric)
         fabrics_sub.addAction(self.action_batch_import_fabrics)
         fabrics_sub.addAction(self.action_check_fabric_inbox)
@@ -372,6 +374,7 @@ class MainWindowMenusMixin:
         )
         self.studios_toolbar.addAction(self.action_design_block)
         self.studios_toolbar.addAction(self.action_fpp_designer)
+        self.studios_toolbar.addAction(self.action_fabric_manager)
         self.studios_toolbar.addAction(self.action_photo_to_quilt)
         self.studios_toolbar.addSeparator()
         self.studios_toolbar.addAction(self.action_stash_planner)
