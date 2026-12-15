@@ -285,7 +285,7 @@ class FabricManagerActionsMixin:
         merged = self._repo.merge_fabrics(keep_fab.source_library_id, merge_ids)
         if merged > 0:
             for mid in merge_ids:
-                self._pinned_ids.discard(mid)
+                self._unpin_fabric_id(mid)
             self._reload_library(select_ids=[keep_fab.source_library_id])
             self.fabrics_deleted.emit(merge_ids)
             self.library_changed.emit()
@@ -332,7 +332,7 @@ class FabricManagerActionsMixin:
         deleted = self._repo.delete_fabrics_bulk(ids)
         if deleted > 0:
             for fid in ids:
-                self._pinned_ids.discard(fid)
+                self._unpin_fabric_id(fid)
             self._inspector_dirty = False
             self._reload_library()
             self.fabrics_deleted.emit(ids)
@@ -561,7 +561,7 @@ class FabricManagerActionsMixin:
         if checked:
             self._pin_fabric_ids([fid])
         else:
-            self._pinned_ids.discard(fid)
+            self._unpin_fabric_id(fid)
         self.btn_pin_compare.setText("Pinned in Compare ✓" if checked else "Pin to Compare")
         self._refresh_compare_board()
 
@@ -577,5 +577,5 @@ class FabricManagerActionsMixin:
 
     def _pin_fabric_ids(self, ids: list[int]) -> None:
         for fid in ids:
-            self._pinned_ids.add(fid)
+            self._pin_fabric_id(fid)
         self._refresh_compare_board()

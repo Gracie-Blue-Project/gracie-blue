@@ -10,6 +10,9 @@ from gracie_blue.ui.swatch_importer.widgets import (
     SwatchCropCalibratorWidget as SwatchCropCalibratorWidget,
 )
 from gracie_blue.ui.swatch_importer.widgets import (
+    SwatchLightboxDialog as SwatchLightboxDialog,
+)
+from gracie_blue.ui.swatch_importer.widgets import (
     SwatchTilePreviewWidget as SwatchTilePreviewWidget,
 )
 from gracie_blue.ui.swatch_importer.widgets import _pil_to_qpixmap as _pil_to_qpixmap

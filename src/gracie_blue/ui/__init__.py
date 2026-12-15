@@ -87,6 +87,7 @@ from gracie_blue.ui.swatch_importer import (
     BatchImportFabricsDialog,
     SwatchCropCalibratorWidget,
     SwatchImportDialog,
+    SwatchLightboxDialog,
     SwatchTilePreviewWidget,
 )
 from gracie_blue.ui.textures import (
@@ -179,6 +180,7 @@ __all__ = [
     "StudioPreferences",
     "SwatchCropCalibratorWidget",
     "SwatchImportDialog",
+    "SwatchLightboxDialog",
     "SwatchTilePreviewWidget",
     "TextAppliqueShape",
     "ThemeName",

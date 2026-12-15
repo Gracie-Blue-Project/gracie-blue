@@ -1,11 +1,11 @@
 # Gracie Blue — Session Handoff
 
 ## 1. Goal & Current Status
-**Gracie Blue** is a cross-platform desktop quilt design studio built with Python 3.13, PySide6, Pillow and SQLite (`https://github.com/Gracie-Blue-Project/gracie-blue`). Milestones 1–23, 26, 28, 29, and 34 are done.
-- **Latest GitHub release / `HEAD` on `main`:** **`v0.1.0-beta.12`** (plus uncommitted **Milestone 34** work in progress on `main`; **339 tests passing, 0 ruff errors**).
-- **Uncommitted Milestone 34 (Studio Visual Identity, Theme Polish & Design Wall Mode):**
-  - Gracie Indigo `LIGHT_STUDIO`/`DARK_STUDIO` palettes (`#2B5B9E`/`#4F83CC`), neutral drafting surrounds, slim `QScrollBar` QSS, label roles (`muted`, `section`, `accent`, `numeric`), `resolve_parent_palette()`, and `primary`/`danger`/`compact` button roles unclipping `100%`/WOF/reset controls (`ui/theme.py`, `ui/fabric_manager/inspector.py`, `ui/swatch_importer/single_dialog.py`).
-  - 3-layer soft quilt drop-shadow (`ui/canvas/render.py`), accent ruler hairline + floating `DesignWallOverlayBar` (`ui/rulers.py`, `ui/main_window/`) hiding docks/toolbars/rulers in `Tab` Design Wall Mode (`Step Back` ~65%, Grayscale, Grid, Fit, Exit), and Dark Studio adaptation across `PhotoToQuiltDialog`, `YardageDialog`, `SmartStashPlannerDialog`, `HeroPaletteDialog`, `StashManagerDialog`, and core dialogs (`tests/ui/test_milestone34_theme_and_design_wall.py`).
+**Gracie Blue** is a cross-platform desktop quilt design studio built with Python 3.13, PySide6, Pillow and SQLite (`https://github.com/Gracie-Blue-Project/gracie-blue`). Milestones 1–23, 26, 28, 29, 34, and 35 are done.
+- **Latest GitHub release / `HEAD` on `main`:** **`v0.1.0-beta.12`** (plus uncommitted **Milestones 34–35** work in progress on `main`; **343 tests passing, 0 ruff errors**).
+- **Uncommitted Milestones 34–35 (Studio Theme Polish, Design Wall Mode & Fabric Studio Refinement):**
+  - **M34:** Gracie Indigo `LIGHT_STUDIO`/`DARK_STUDIO` palettes (`#2B5B9E`/`#4F83CC`), neutral drafting surrounds, slim `QScrollBar` QSS, label/button roles (`primary`/`danger`/`compact`), 3-layer quilt shadow, `Tab` Design Wall Mode with `DesignWallOverlayBar`, and Dark Studio adaptation across legacy dialogs (`tests/ui/test_milestone34_theme_and_design_wall.py`).
+  - **M35:** Full-width `SwatchTilePreviewWidget` with drag-to-pan, seam toggle, `swatch_scale_in` physical scale bar & `SwatchLightboxDialog`; `QSettings`-persisted vertical `preview_splitter` in Fabric Library Studio; Color Map drag-box multi-select & Value Distribution bar; and Compare Board drag-to-reorder (`tests/ui/test_milestone35_fabric_studio_refinement.py`).
 - **Landed in `v0.1.0-beta.12`:**
   - **Fabric Thumbnail & Preview Zoom (`ui/palette/fabric_model.py`, `widget.py`, `actions.py`, `ui/swatch_importer/widgets.py`, `single_dialog.py`, `ui/fabric_manager/dialog.py`, `inspector.py`):** Sidebar thumbnail slider (`24–96 px`) + `Ctrl+Wheel` scaling, high-res source lookup (`_icon_size > 64`), zoomable `SwatchTilePreviewWidget` (`0.5×–3.0×`, wheel + `−`/`100%`/`+` controls), and expanded `48–180 px` gallery / stash zoom in Fabric Library Studio.
   - **Layers & Properties Panel Polish (`ui/layers_panel.py`, `ui/main_window/layers.py`, `window.py`, `ui/properties_panel/widgets.py`, `panel.py`):** Solo / Show All / Unlock All (with undo support), `Delete`/`F2`/`Space` tree shortcuts, non-grid layer type icons, initial `resizeDocks` (`220`/`440`), compact `Canvas Size` (`W × H`) row with `CollapsibleSection.set_summary()`, and locked-layer notice banner with 1-click **Unlock**.
@@ -20,7 +20,7 @@
 - `src/gracie_blue/operations/`: `history.py` (`DocumentHistory`, `HistoryEntry`, `HistorySnapshot`), `recolor.py` (`BackgroundTarget`), `yardage.py`, `colorways.py`, `color_harmony.py`.
 - `src/gracie_blue/ui/`:
   - `designer_common/` (`chrome.py`), `block_designer/`, `fpp_designer/`, `fabric_manager/` (`dialog.py`, `dialog_actions.py`, `inspector.py`, `color_map.py`, `compare_board.py`, `cleanup_view.py`, `modes.py`)
-  - `palette/` (`widget.py`, `actions.py`, `fabric_model.py` `_VirtualizedFabricView`), `swatch_importer/` (`widgets.py` `SwatchTilePreviewWidget`, `single_dialog.py`)
+  - `palette/` (`widget.py`, `actions.py`, `fabric_model.py` `_VirtualizedFabricView`), `swatch_importer/` (`widgets.py` `SwatchTilePreviewWidget` & `SwatchLightboxDialog`, `single_dialog.py`)
   - `properties_panel/` (`panel.py` locked banner & compact canvas size, `background_section.py`, `widgets.py` with `AutoHeightStackedWidget` & `CollapsibleSection.set_summary`), `layers_panel.py`, `history_panel.py`
   - `main_window/` (`window.py`, `layers.py` with `add_background_layer`, `cells.py`, `context_menu.py`, `blocks.py`, `settings_theme.py` Design Wall Mode), `canvas/` (`items.py` `BackgroundGraphicsItem`, `view.py`, `render.py` 3-layer shadow, `input.py`), `rulers.py` (`DesignWallOverlayBar`), `theme.py` (`resolve_parent_palette`, Gracie Indigo), `icons.py` (`ALL_SLOT_COLORS`).
 - `src/gracie_blue/storage/`: `project_io.py`, `ruler_detect.py`, `swatches.py`, `library/` (SQLite), `export/` (`_render.py`, `image.py`, `*_pdf.py`).
@@ -35,11 +35,10 @@
 
 ## 4. Known Issues / Open Work
 - **Tier 1 (Phase 5A — Studio Polish & Flagship Refinements):**
-  - **Milestone 35 *(Next)*:** Fabric Library Studio & Swatch Preview Refinement (full-width `QSplitter` preview, clipped `%`/WOF fixes, pan/scale bar/lightbox, Color Map lasso & Value bar, Compare Board drag-reorder).
-  - **Milestone 36:** Photo-to-Quilt & Photo-to-FPP Studio v2 (OKLab/CIELAB, prefix-sum BSP, focal-area weighting, interactive crop/palette strip, textured preview, `QThread` worker; `numpy` approved for M36 when started).
+  - **Milestone 36 *(Next)*:** Photo-to-Quilt & Photo-to-FPP Studio v2 (OKLab/CIELAB, prefix-sum BSP, focal-area weighting, interactive crop/palette strip, textured preview, `QThread` worker; `numpy` approved for M36 when started).
 - **Tier 2 (Phase 5B — Core Quilting Layout & Palette Power):** **Milestone 30** (Layer Relationships, Overlap Warnings & Grouping), **Milestone 32** (Reusable Color Palettes & Expanded Colorways), **Milestone 27** (Shared Layout Pattern, Symmetry & Scrappy Engine + multi-row borders), **Milestone 31** (Strip Quilt Grids).
 - **Tier 3 (Phase 6 — Workshops, Unified Pipeline & Manufacturing Exports):** **Milestone 25** (Appliqué Motif Designer), **Milestone 33** (Unified `operations/cut_pieces.py`, Pre-Flight check, Start Screen templates), **Milestone 24** (Laser/Cutter SVG/DXF cut sheets; candidate optional dep `shapely` for M25/M24 pending approval).
 - **Tier 4 (Post-1.0):** Plugin / module system; Pantograph designer + I/O (low priority).
 
 ## 5. Immediate Next Step
-Begin **Tier 1 — Milestone 35 (Fabric Library Studio & Swatch Preview Refinement)**.
+Begin **Tier 1 — Milestone 36 (Photo-to-Quilt & Photo-to-FPP Studio v2)**.

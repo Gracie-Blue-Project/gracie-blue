@@ -19,6 +19,7 @@ from PySide6.QtWidgets import (
     QPlainTextEdit,
     QPushButton,
     QScrollArea,
+    QSplitter,
     QStackedWidget,
     QVBoxLayout,
     QWidget,
@@ -26,9 +27,11 @@ from PySide6.QtWidgets import (
 
 from gracie_blue.models import FABRIC_TYPES, Fabric
 from gracie_blue.operations.color_harmony import find_closest_fabrics
-from gracie_blue.ui.designer_common import build_inspector_scroll
 from gracie_blue.ui.icons import render_fabric_icon
-from gracie_blue.ui.swatch_importer.widgets import SwatchTilePreviewWidget
+from gracie_blue.ui.swatch_importer.widgets import (
+    SwatchLightboxDialog,
+    SwatchTilePreviewWidget,
+)
 from gracie_blue.ui.textures import color_to_grayscale
 from gracie_blue.ui.theme import StudioPalette
 
@@ -36,19 +39,28 @@ from gracie_blue.ui.theme import StudioPalette
 class FabricInspectorMixin:
     """Right-hand studio inspector for single-fabric editing and multi-select batch ops."""
 
-    def _build_inspector_panel(self, palette: StudioPalette) -> QScrollArea:
-        scroll, host, right_layout = build_inspector_scroll(palette, min_width=360)
+    def _build_inspector_panel(self, palette: StudioPalette) -> QWidget:
+        panel = QWidget()
+        panel.setObjectName("FabricInspectorPanel")
+        panel.setMinimumWidth(360)
+        panel.setStyleSheet(
+            f"#FabricInspectorPanel {{ background-color: {palette.surface_bg}; "
+            f"border-left: 1px solid {palette.border}; }}"
+        )
+        right_layout = QVBoxLayout(panel)
+        right_layout.setContentsMargins(10, 8, 10, 10)
+        right_layout.setSpacing(8)
+
         self._palette = palette
-        self._inspector_host = host
+        self._inspector_host = panel
+        self._current_preview_color_img: Image.Image | None = None
 
         self.inspector_stack = QStackedWidget()
         self.inspector_stack.addWidget(self._build_empty_inspector_page(palette))
         self.inspector_stack.addWidget(self._build_single_inspector_page(palette))
         self.inspector_stack.addWidget(self._build_batch_inspector_page(palette))
         right_layout.addWidget(self.inspector_stack, 1)
-
-        scroll.setWidget(host)
-        return scroll
+        return panel
 
     def _build_empty_inspector_page(self, palette: StudioPalette) -> QWidget:
         page = QWidget()
@@ -68,40 +80,46 @@ class FabricInspectorMixin:
 
     def _build_single_inspector_page(self, palette: StudioPalette) -> QWidget:
         page = QWidget()
-        layout = QVBoxLayout(page)
-        layout.setContentsMargins(0, 0, 0, 0)
-        layout.setSpacing(8)
+        page_layout = QVBoxLayout(page)
+        page_layout.setContentsMargins(0, 0, 0, 0)
+        page_layout.setSpacing(0)
 
-        # ---- Swatch Preview Card ----
-        preview_group = QGroupBox("Swatch Preview")
-        prev_layout = QVBoxLayout(preview_group)
-        prev_layout.setSpacing(6)
+        self.preview_splitter = QSplitter(Qt.Orientation.Vertical)
+        self.preview_splitter.setChildrenCollapsible(False)
 
-        self.preview_widget = SwatchTilePreviewWidget(page)
+        # ---- Top Resizable Full-Width Swatch Preview Card ----
+        preview_card = QWidget()
+        prev_layout = QVBoxLayout(preview_card)
+        prev_layout.setContentsMargins(0, 0, 0, 4)
+        prev_layout.setSpacing(5)
+
+        self.preview_widget = SwatchTilePreviewWidget(preview_card)
         self.preview_widget.setMinimumHeight(140)
-        self.preview_widget.setMaximumHeight(165)
-        prev_layout.addWidget(self.preview_widget)
+        self.preview_widget.double_clicked.connect(self._on_open_preview_lightbox)
+        prev_layout.addWidget(self.preview_widget, 1)
 
-        prev_ctrl = QHBoxLayout()
-        prev_ctrl.setSpacing(4)
-        self.repeat_toggle_btn = QPushButton("3×3 Repeat")
+        # Row 1: Compact view / zoom / lightbox media strip
+        media_row = QHBoxLayout()
+        media_row.setSpacing(4)
+        self.repeat_toggle_btn = QPushButton("3×3")
+        self.repeat_toggle_btn.setProperty("compact", True)
         self.repeat_toggle_btn.setCheckable(True)
         self.repeat_toggle_btn.setChecked(True)
+        self.repeat_toggle_btn.setToolTip("Toggle between 3×3 tiled repeat and 1× single swatch")
         self.repeat_toggle_btn.toggled.connect(self._on_preview_repeat_toggled)
 
-        self.preview_gray_btn = QPushButton("Grayscale")
+        self.preview_seams_btn = QPushButton("Seams")
+        self.preview_seams_btn.setProperty("compact", True)
+        self.preview_seams_btn.setCheckable(True)
+        self.preview_seams_btn.setChecked(True)
+        self.preview_seams_btn.setToolTip("Show or hide dotted tile repeat seam guides")
+        self.preview_seams_btn.toggled.connect(self.preview_widget.set_show_seams)
+
+        self.preview_gray_btn = QPushButton("Gray")
+        self.preview_gray_btn.setProperty("compact", True)
         self.preview_gray_btn.setCheckable(True)
+        self.preview_gray_btn.setToolTip("Preview tonal value in grayscale")
         self.preview_gray_btn.toggled.connect(lambda _c: self._refresh_swatch_preview_only())
-
-        self.btn_calibrate_image = QPushButton("Crop && Scale…")
-        self.btn_calibrate_image.setToolTip(
-            "Crop fabric swatch image, auto-detect a ruler to scale & crop it out, "
-            "or manually set swatch scale"
-        )
-        self.btn_calibrate_image.clicked.connect(self._on_calibrate_current_image)
-
-        self.btn_pick_color = QPushButton("Pick Color…")
-        self.btn_pick_color.clicked.connect(self._on_pick_solid_color)
 
         self.btn_preview_zoom_out = QPushButton("−")
         self.btn_preview_zoom_out.setProperty("compact", True)
@@ -113,7 +131,7 @@ class FabricInspectorMixin:
         self.btn_preview_zoom_reset = QPushButton("100%")
         self.btn_preview_zoom_reset.setProperty("compact", True)
         self.btn_preview_zoom_reset.setMinimumWidth(54)
-        self.btn_preview_zoom_reset.setToolTip("Reset swatch preview zoom to 100%")
+        self.btn_preview_zoom_reset.setToolTip("Reset swatch preview zoom and pan to 100%")
         self.btn_preview_zoom_reset.clicked.connect(self.preview_widget.reset_zoom)
         self.btn_preview_zoom_in = QPushButton("+")
         self.btn_preview_zoom_in.setProperty("compact", True)
@@ -124,26 +142,58 @@ class FabricInspectorMixin:
             lambda pct: self.btn_preview_zoom_reset.setText(f"{pct}%")
         )
 
-        prev_ctrl.addWidget(self.repeat_toggle_btn)
-        prev_ctrl.addWidget(self.preview_gray_btn)
-        prev_ctrl.addWidget(self.btn_calibrate_image)
-        prev_ctrl.addWidget(self.btn_pick_color)
-        prev_layout.addLayout(prev_ctrl)
+        self.btn_preview_lightbox = QPushButton("⤢")
+        self.btn_preview_lightbox.setProperty("compact", True)
+        self.btn_preview_lightbox.setFixedWidth(26)
+        self.btn_preview_lightbox.setToolTip(
+            "Open large Lightbox swatch audition (or double-click preview)"
+        )
+        self.btn_preview_lightbox.clicked.connect(self._on_open_preview_lightbox)
 
-        zoom_ctrl = QHBoxLayout()
-        zoom_ctrl.setSpacing(4)
-        zoom_ctrl.addWidget(QLabel("Preview Scale:"))
-        zoom_ctrl.addStretch(1)
-        zoom_ctrl.addWidget(self.btn_preview_zoom_out)
-        zoom_ctrl.addWidget(self.btn_preview_zoom_reset)
-        zoom_ctrl.addWidget(self.btn_preview_zoom_in)
-        prev_layout.addLayout(zoom_ctrl)
+        media_row.addWidget(self.repeat_toggle_btn)
+        media_row.addWidget(self.preview_seams_btn)
+        media_row.addWidget(self.preview_gray_btn)
+        media_row.addStretch(1)
+        media_row.addWidget(self.btn_preview_zoom_out)
+        media_row.addWidget(self.btn_preview_zoom_reset)
+        media_row.addWidget(self.btn_preview_zoom_in)
+        media_row.addWidget(self.btn_preview_lightbox)
+        prev_layout.addLayout(media_row)
+
+        # Row 2: Swatch edit actions
+        action_row = QHBoxLayout()
+        action_row.setSpacing(4)
+        self.btn_calibrate_image = QPushButton("Crop && Scale…")
+        self.btn_calibrate_image.setProperty("compact", True)
+        self.btn_calibrate_image.setToolTip(
+            "Crop fabric swatch image, auto-detect a ruler to scale & crop it out, "
+            "or manually set swatch scale"
+        )
+        self.btn_calibrate_image.clicked.connect(self._on_calibrate_current_image)
+
+        self.btn_pick_color = QPushButton("Pick Color…")
+        self.btn_pick_color.setProperty("compact", True)
+        self.btn_pick_color.clicked.connect(self._on_pick_solid_color)
+
+        action_row.addWidget(self.btn_calibrate_image)
+        action_row.addWidget(self.btn_pick_color)
+        action_row.addStretch(1)
+        prev_layout.addLayout(action_row)
 
         self.telemetry_label = QLabel("")
         self.telemetry_label.setWordWrap(True)
+        self.telemetry_label.setProperty("role", "muted")
         self.telemetry_label.setStyleSheet(f"color: {palette.text_secondary}; font-size: 11px;")
         prev_layout.addWidget(self.telemetry_label)
-        layout.addWidget(preview_group)
+
+        # ---- Bottom Scrollable Details, Stash & Color Intelligence ----
+        self.details_scroll = QScrollArea()
+        self.details_scroll.setWidgetResizable(True)
+        self.details_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
+        details_host = QWidget()
+        layout = QVBoxLayout(details_host)
+        layout.setContentsMargins(0, 4, 2, 0)
+        layout.setSpacing(8)
 
         # ---- Details Form ----
         details_group = QGroupBox("Fabric Details")
@@ -195,7 +245,7 @@ class FabricInspectorMixin:
         self.edit_scale_spin.setDecimals(2)
         self.edit_scale_spin.setSingleStep(0.5)
         self.edit_scale_spin.setSuffix('"')
-        self.edit_scale_spin.valueChanged.connect(self._mark_inspector_dirty)
+        self.edit_scale_spin.valueChanged.connect(self._on_scale_spin_preview_changed)
 
         self.edit_favorite_check = QCheckBox("Favorite fabric (★)")
         self.edit_favorite_check.toggled.connect(self._mark_inspector_dirty)
@@ -265,6 +315,7 @@ class FabricInspectorMixin:
             self.btn_remove_stash_cut,
             self.btn_open_stash_mgr,
         ):
+            b.setProperty("compact", True)
             stash_btns.addWidget(b)
         stash_layout.addWidget(self.single_stash_summary)
         stash_layout.addWidget(self.single_stash_list)
@@ -286,6 +337,7 @@ class FabricInspectorMixin:
         self.btn_duplicate_one = QPushButton("Duplicate")
         self.btn_duplicate_one.clicked.connect(self._on_duplicate_selected)
         self.btn_delete_one = QPushButton("Delete…")
+        self.btn_delete_one.setProperty("danger", True)
         self.btn_delete_one.clicked.connect(self._on_delete_selected)
         pin_row.addWidget(self.btn_pin_compare)
         pin_row.addWidget(self.btn_extract_palette)
@@ -302,14 +354,24 @@ class FabricInspectorMixin:
         self.closest_list.itemDoubleClicked.connect(self._on_closest_item_double_clicked)
         intel_layout.addWidget(self.closest_list)
         layout.addWidget(intel_group)
-
         layout.addStretch(1)
+        self.details_scroll.setWidget(details_host)
+
+        self.preview_splitter.addWidget(preview_card)
+        self.preview_splitter.addWidget(self.details_scroll)
+        self.preview_splitter.setStretchFactor(0, 1)
+        self.preview_splitter.setStretchFactor(1, 1)
+        self.preview_splitter.setSizes([250, 420])
+        page_layout.addWidget(self.preview_splitter, 1)
         return page
 
     def _build_batch_inspector_page(self, palette: StudioPalette) -> QWidget:
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
         page = QWidget()
         layout = QVBoxLayout(page)
-        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setContentsMargins(0, 0, 2, 0)
         layout.setSpacing(8)
 
         self.batch_header_label = QLabel("0 Fabrics Selected")
@@ -387,6 +449,7 @@ class FabricInspectorMixin:
         self.btn_batch_export = QPushButton("Export Selected (CSV / JSON)…")
         self.btn_batch_export.clicked.connect(self._on_export_selected)
         self.btn_batch_delete = QPushButton("Delete Selected Fabrics…")
+        self.btn_batch_delete.setProperty("danger", True)
         self.btn_batch_delete.clicked.connect(self._on_delete_selected)
         for btn in (
             self.btn_batch_compare,
@@ -397,7 +460,8 @@ class FabricInspectorMixin:
             act_layout.addWidget(btn)
         layout.addWidget(actions_group)
         layout.addStretch(1)
-        return page
+        scroll.setWidget(page)
+        return scroll
 
     # ------------------------------------------------------------------
     # Inspector population helpers
@@ -483,21 +547,26 @@ class FabricInspectorMixin:
             return
         hex_str = self.edit_hex.text().strip().upper() or fab.color_hex
         grayscale = self.preview_gray_btn.isChecked()
-        pil_img: Image.Image | None = None
+        color_img: Image.Image | None = None
         if fab.image_path and Path(fab.image_path).is_file():
             try:
                 with Image.open(fab.image_path) as im:
-                    pil_img = (
-                        ImageOps.grayscale(im).convert("RGB") if grayscale else im.convert("RGB")
-                    )
+                    color_img = im.convert("RGB")
             except Exception:
-                pil_img = None
+                color_img = None
+        self._current_preview_color_img = color_img
+        pil_img = (
+            ImageOps.grayscale(color_img).convert("RGB")
+            if (color_img is not None and grayscale)
+            else color_img
+        )
 
         disp_hex = hex_str
         if pil_img is None and grayscale:
             qc = QColor(hex_str)
             if qc.isValid():
                 disp_hex = color_to_grayscale(qc).name().upper()
+        self.preview_widget.set_swatch_scale_in(self._effective_swatch_scale_in(fab))
         self.preview_widget.set_tile_image(pil_img, solid_hex=disp_hex)
 
         val = float(fab.color_value if fab.color_value is not None else 50.0)
@@ -569,7 +638,33 @@ class FabricInspectorMixin:
 
     def _on_preview_repeat_toggled(self, checked: bool) -> None:
         self.preview_widget.set_repeat_count(3 if checked else 1)
-        self.repeat_toggle_btn.setText("3×3 Repeat" if checked else "1× Single")
+        self.repeat_toggle_btn.setText("3×3" if checked else "1×")
+        self.preview_seams_btn.setEnabled(checked)
+
+    def _effective_swatch_scale_in(self, fab: Fabric) -> float:
+        val = self.edit_scale_spin.value()
+        return val if val > 0 else fab.swatch_scale_in
+
+    def _on_scale_spin_preview_changed(self, value: float) -> None:
+        self.preview_widget.set_swatch_scale_in(value)
+        self._mark_inspector_dirty()
+
+    def _on_open_preview_lightbox(self) -> None:
+        fab = self._current_fabric
+        if fab is None:
+            return
+        hex_str = self.edit_hex.text().strip().upper() or fab.color_hex
+        dlg = SwatchLightboxDialog(
+            fabric_name=self.edit_name.text().strip() or fab.name,
+            tile_image=self._current_preview_color_img,
+            solid_hex=hex_str,
+            swatch_scale_in=self._effective_swatch_scale_in(fab),
+            grayscale=self.preview_gray_btn.isChecked(),
+            repeat_count=3 if self.repeat_toggle_btn.isChecked() else 1,
+            show_seams=self.preview_seams_btn.isChecked(),
+            parent=self,
+        )
+        dlg.exec()
 
     def _on_hex_edited(self, text: str) -> None:
         self._mark_inspector_dirty()

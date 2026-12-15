@@ -3,11 +3,12 @@ from __future__ import annotations
 import math
 from typing import TYPE_CHECKING
 
-from PIL import Image
+from PIL import Image, ImageOps
 from PySide6.QtCore import QPointF, QRectF, Qt, Signal
 from PySide6.QtGui import (
     QBrush,
     QColor,
+    QFont,
     QImage,
     QMouseEvent,
     QPainter,
@@ -17,8 +18,17 @@ from PySide6.QtGui import (
     QWheelEvent,
 )
 from PySide6.QtWidgets import (
+    QDialog,
+    QDialogButtonBox,
+    QHBoxLayout,
+    QLabel,
+    QPushButton,
+    QVBoxLayout,
     QWidget,
 )
+
+from gracie_blue.ui.textures import color_to_grayscale
+from gracie_blue.ui.theme import resolve_parent_palette
 
 if TYPE_CHECKING:
     from gracie_blue.storage.ruler_detect import DetectedRuler
@@ -550,21 +560,71 @@ class SwatchCropCalibratorWidget(QWidget):
 
 
 class SwatchTilePreviewWidget(QWidget):
-    """Live 3x3 (or 1x1) repeat preview with zoom controls so users can inspect weave & seams."""
+    """Full-width live repeat preview with zoom, drag-to-pan, seam toggle, and scale bar."""
 
     zoom_changed = Signal(int)  # percent (50..300)
+    double_clicked = Signal()
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
-        self.setMinimumSize(180, 180)
+        self.setMinimumSize(180, 140)
+        self.setMouseTracking(True)
         self._tile_pixmap: QPixmap | None = None
         self._solid_hex: str = "#2B4C7E"
         self._repeat_count: int = 3
         self._zoom: float = 1.0
+        self._show_seams: bool = True
+        self._swatch_scale_in: float | None = None
+        self._show_scale_bar: bool = True
+        self._pan_x: float = 0.0
+        self._pan_y: float = 0.0
+        self._panning: bool = False
+        self._pan_last_pos: QPointF | None = None
 
     def set_repeat_count(self, count: int) -> None:
         self._repeat_count = 1 if int(count) <= 1 else 3
         self.update()
+
+    def show_seams(self) -> bool:
+        return self._show_seams
+
+    def set_show_seams(self, visible: bool) -> None:
+        val = bool(visible)
+        if self._show_seams != val:
+            self._show_seams = val
+            self.update()
+
+    def swatch_scale_in(self) -> float | None:
+        return self._swatch_scale_in
+
+    def set_swatch_scale_in(self, scale_in: float | None) -> None:
+        val = float(scale_in) if scale_in is not None and float(scale_in) > 0.0 else None
+        if self._swatch_scale_in != val:
+            self._swatch_scale_in = val
+            self.update()
+
+    def show_scale_bar(self) -> bool:
+        return self._show_scale_bar
+
+    def set_show_scale_bar(self, visible: bool) -> None:
+        val = bool(visible)
+        if self._show_scale_bar != val:
+            self._show_scale_bar = val
+            self.update()
+
+    def pan_offset(self) -> tuple[float, float]:
+        return (self._pan_x, self._pan_y)
+
+    def set_pan_offset(self, dx: float, dy: float) -> None:
+        self._pan_x = float(dx)
+        self._pan_y = float(dy)
+        self.update()
+
+    def reset_pan(self) -> None:
+        if self._pan_x != 0.0 or self._pan_y != 0.0:
+            self._pan_x = 0.0
+            self._pan_y = 0.0
+            self.update()
 
     def set_tile_image(self, img: Image.Image | None, *, solid_hex: str = "#CCCCCC") -> None:
         self._solid_hex = solid_hex
@@ -592,7 +652,12 @@ class SwatchTilePreviewWidget(QWidget):
         self.set_zoom(self._zoom - 0.25)
 
     def reset_zoom(self) -> None:
-        self.set_zoom(1.0)
+        self._pan_x = 0.0
+        self._pan_y = 0.0
+        if abs(self._zoom - 1.0) >= 1e-4:
+            self._zoom = 1.0
+            self.zoom_changed.emit(100)
+        self.update()
 
     def wheelEvent(self, event: QWheelEvent) -> None:
         dy = event.angleDelta().y()
@@ -602,67 +667,306 @@ class SwatchTilePreviewWidget(QWidget):
             return
         super().wheelEvent(event)
 
+    def mousePressEvent(self, event: QMouseEvent) -> None:
+        if event.button() == Qt.MouseButton.LeftButton and self._tile_pixmap is not None:
+            self._panning = True
+            self._pan_last_pos = event.position()
+            self.setCursor(Qt.CursorShape.ClosedHandCursor)
+            event.accept()
+            return
+        super().mousePressEvent(event)
+
+    def mouseMoveEvent(self, event: QMouseEvent) -> None:
+        if self._panning and self._pan_last_pos is not None:
+            delta = event.position() - self._pan_last_pos
+            self._pan_last_pos = event.position()
+            self._pan_x += delta.x()
+            self._pan_y += delta.y()
+            self.update()
+            event.accept()
+            return
+        if self._tile_pixmap is not None:
+            self.setCursor(Qt.CursorShape.OpenHandCursor)
+        else:
+            self.unsetCursor()
+        super().mouseMoveEvent(event)
+
+    def mouseReleaseEvent(self, event: QMouseEvent) -> None:
+        if self._panning and event.button() == Qt.MouseButton.LeftButton:
+            self._panning = False
+            self._pan_last_pos = None
+            if self._tile_pixmap is not None:
+                self.setCursor(Qt.CursorShape.OpenHandCursor)
+            else:
+                self.unsetCursor()
+            event.accept()
+            return
+        super().mouseReleaseEvent(event)
+
+    def mouseDoubleClickEvent(self, event: QMouseEvent) -> None:
+        if event.button() == Qt.MouseButton.LeftButton:
+            self.double_clicked.emit()
+            event.accept()
+            return
+        super().mouseDoubleClickEvent(event)
+
+    @staticmethod
+    def _format_scale_inches(inches: float) -> str:
+        if abs(inches - 0.25) < 1e-3:
+            return '¼"'
+        if abs(inches - 0.5) < 1e-3:
+            return '½"'
+        if abs(inches - round(inches)) < 1e-3:
+            return f'{int(round(inches))}"'
+        return f'{inches:g}"'
+
+    def _paint_scale_bar(
+        self,
+        painter: QPainter,
+        frame: QRectF,
+        tile_w_px: float,
+    ) -> None:
+        if (
+            not self._show_scale_bar
+            or self._swatch_scale_in is None
+            or self._swatch_scale_in <= 0.0
+            or self._tile_pixmap is None
+        ):
+            return
+        px_per_in = tile_w_px / self._swatch_scale_in
+        if px_per_in <= 1e-3:
+            return
+        max_bar_w = max(32.0, frame.width() * 0.55)
+        candidates = (0.25, 0.5, 1.0, 2.0, 4.0, 6.0, 12.0)
+        chosen_in: float | None = None
+        best_score = float("inf")
+        for cand in candidates:
+            bw = cand * px_per_in
+            if 28.0 <= bw <= max_bar_w:
+                score = abs(bw - 80.0)
+                if score < best_score:
+                    best_score = score
+                    chosen_in = cand
+        if chosen_in is None:
+            return
+        bar_w = chosen_in * px_per_in
+        label = self._format_scale_inches(chosen_in)
+
+        painter.save()
+        font = QFont(self.font())
+        font.setPointSize(max(8, font.pointSize() - 1))
+        font.setBold(True)
+        painter.setFont(font)
+        fm = painter.fontMetrics()
+        text_w = fm.horizontalAdvance(label)
+        pill_w = max(bar_w + 18.0, text_w + 22.0)
+        pill_h = 24.0
+        pill_x = frame.left() + 8.0
+        pill_y = frame.bottom() - pill_h - 8.0
+        if pill_x + pill_w > frame.right() - 6.0:
+            painter.restore()
+            return
+        pill_rect = QRectF(pill_x, pill_y, pill_w, pill_h)
+        painter.setPen(QPen(QColor(255, 255, 255, 90), 1.0))
+        painter.setBrush(QBrush(QColor(17, 24, 39, 185)))
+        painter.drawRoundedRect(pill_rect, 4.0, 4.0)
+
+        line_x0 = pill_x + 8.0
+        line_x1 = line_x0 + bar_w
+        line_y = pill_y + pill_h - 6.0
+        painter.setPen(QPen(QColor("#FFFFFF"), 1.6))
+        painter.drawLine(QPointF(line_x0, line_y), QPointF(line_x1, line_y))
+        painter.drawLine(QPointF(line_x0, line_y - 3.5), QPointF(line_x0, line_y + 1.5))
+        painter.drawLine(QPointF(line_x1, line_y - 3.5), QPointF(line_x1, line_y + 1.5))
+        painter.drawText(
+            QRectF(pill_x + 6.0, pill_y + 1.0, pill_w - 12.0, 14.0),
+            Qt.AlignmentFlag.AlignCenter,
+            label,
+        )
+        painter.restore()
+
     def paintEvent(self, _event: QPaintEvent) -> None:
         painter = QPainter(self)
-        max_w = max(40.0, float(self.width() - 8))
-        max_h = max(40.0, float(self.height() - 8))
-        if self._tile_pixmap is not None and not self._tile_pixmap.isNull():
-            ar = self._tile_pixmap.width() / max(1.0, float(self._tile_pixmap.height()))
-            if max_w / max_h >= ar:
-                fh = max_h
-                fw = fh * ar
-            else:
-                fw = max_w
-                fh = fw / max(0.1, ar)
-        else:
-            fw = fh = min(max_w, max_h)
-        ox = (self.width() - fw) * 0.5
-        oy = (self.height() - fh) * 0.5
+        fw = max(40.0, float(self.width() - 8))
+        fh = max(40.0, float(self.height() - 8))
+        ox = 4.0
+        oy = 4.0
         frame = QRectF(ox, oy, fw, fh)
+        win_bg = self.palette().window().color()
+        is_dark = win_bg.lightness() < 128
 
-        if self._tile_pixmap is None:
+        if self._tile_pixmap is None or self._tile_pixmap.isNull():
             col = QColor(self._solid_hex)
             if not col.isValid():
                 col = QColor("#CCCCCC")
             painter.fillRect(frame, col)
         else:
+            ar = self._tile_pixmap.width() / max(1.0, float(self._tile_pixmap.height()))
             n = self._repeat_count
-            cw = max(6.0, (fw / float(n)) * self._zoom)
-            ch = max(6.0, (fh / float(n)) * self._zoom)
-            cx = ox + fw * 0.5
-            cy = oy + fh * 0.5
-            half_cols = int(math.ceil((fw * 0.5) / cw)) + 1
-            half_rows = int(math.ceil((fh * 0.5) / ch)) + 1
-            start_x = cx - (cw * (n * 0.5))
-            start_y = cy - (ch * (n * 0.5))
-            min_c = -half_cols
-            max_c = n + half_cols
-            min_r = -half_rows
-            max_r = n + half_rows
             painter.save()
             painter.setClipRect(frame)
-            for r in range(min_r, max_r):
-                ry = start_y + r * ch
-                if ry > frame.bottom() or ry + ch < frame.top():
-                    continue
-                for c in range(min_c, max_c):
-                    rx = start_x + c * cw
-                    if rx > frame.right() or rx + cw < frame.left():
-                        continue
-                    painter.drawPixmap(QRectF(rx, ry, cw, ch).toRect(), self._tile_pixmap)
-            if n > 1:
-                painter.setPen(QPen(QColor(255, 255, 255, 110), 1.0, Qt.PenStyle.DotLine))
-                for c in range(min_c, max_c + 1):
-                    gx = start_x + c * cw
-                    if frame.left() < gx < frame.right():
-                        painter.drawLine(QPointF(gx, oy), QPointF(gx, oy + fh))
-                for r in range(min_r, max_r + 1):
-                    gy = start_y + r * ch
-                    if frame.top() < gy < frame.bottom():
-                        painter.drawLine(QPointF(ox, gy), QPointF(ox + fw, gy))
+            if n == 1:
+                backdrop = QColor("#1F222A") if is_dark else QColor("#EAECEE")
+                painter.fillRect(frame, backdrop)
+                if fw / fh >= ar:
+                    base_h = fh
+                    base_w = base_h * ar
+                else:
+                    base_w = fw
+                    base_h = base_w / max(0.1, ar)
+                cw = max(8.0, base_w * self._zoom)
+                ch = max(8.0, base_h * self._zoom)
+                rx = ox + (fw - cw) * 0.5 + self._pan_x
+                ry = oy + (fh - ch) * 0.5 + self._pan_y
+                painter.drawPixmap(QRectF(rx, ry, cw, ch).toRect(), self._tile_pixmap)
+            else:
+                base_ch = min(fw, fh) / float(n)
+                ch = max(8.0, base_ch * self._zoom)
+                cw = max(8.0, ch * ar)
+                anchor_x = (ox + fw * 0.5 + self._pan_x) - cw * (n * 0.5)
+                anchor_y = (oy + fh * 0.5 + self._pan_y) - ch * (n * 0.5)
+                start_c = math.floor((frame.left() - anchor_x) / cw)
+                end_c = math.ceil((frame.right() - anchor_x) / cw)
+                start_r = math.floor((frame.top() - anchor_y) / ch)
+                end_r = math.ceil((frame.bottom() - anchor_y) / ch)
+                for r in range(start_r, end_r + 1):
+                    ry = anchor_y + r * ch
+                    for c in range(start_c, end_c + 1):
+                        rx = anchor_x + c * cw
+                        painter.drawPixmap(QRectF(rx, ry, cw, ch).toRect(), self._tile_pixmap)
+                if self._show_seams:
+                    painter.setPen(QPen(QColor(255, 255, 255, 115), 1.0, Qt.PenStyle.DotLine))
+                    for c in range(start_c, end_c + 2):
+                        gx = anchor_x + c * cw
+                        if frame.left() < gx < frame.right():
+                            painter.drawLine(QPointF(gx, oy), QPointF(gx, oy + fh))
+                    for r in range(start_r, end_r + 2):
+                        gy = anchor_y + r * ch
+                        if frame.top() < gy < frame.bottom():
+                            painter.drawLine(QPointF(ox, gy), QPointF(ox + fw, gy))
             painter.restore()
+            self._paint_scale_bar(painter, frame, cw)
 
-        painter.setPen(QPen(QColor("#374151"), 1.2))
+        border_col = QColor("#4B5563") if is_dark else QColor("#9CA3AF")
+        painter.setPen(QPen(border_col, 1.1))
         painter.setBrush(Qt.BrushStyle.NoBrush)
         painter.drawRect(frame)
         painter.end()
+
+
+class SwatchLightboxDialog(QDialog):
+    """Large true-scale swatch audition dialog opened from the inspector preview."""
+
+    def __init__(
+        self,
+        *,
+        fabric_name: str,
+        tile_image: Image.Image | None,
+        solid_hex: str,
+        swatch_scale_in: float | None = None,
+        grayscale: bool = False,
+        repeat_count: int = 3,
+        show_seams: bool = True,
+        parent: QWidget | None = None,
+    ) -> None:
+        super().__init__(parent)
+        self._color_image = tile_image.convert("RGB") if tile_image is not None else None
+        self._solid_hex = solid_hex
+        self._pal = resolve_parent_palette(parent)
+        self.setWindowTitle(f"Swatch Audition — {fabric_name}")
+        self.resize(760, 620)
+
+        ctrl_row = QHBoxLayout()
+        ctrl_row.setSpacing(6)
+        self.repeat_btn = QPushButton("3×3 Repeat" if repeat_count > 1 else "1× Single")
+        self.repeat_btn.setCheckable(True)
+        self.repeat_btn.setChecked(repeat_count > 1)
+        self.repeat_btn.setProperty("compact", True)
+        self.repeat_btn.toggled.connect(self._on_repeat_toggled)
+
+        self.seams_btn = QPushButton("Seams")
+        self.seams_btn.setCheckable(True)
+        self.seams_btn.setChecked(show_seams)
+        self.seams_btn.setEnabled(repeat_count > 1)
+        self.seams_btn.setProperty("compact", True)
+
+        self.gray_btn = QPushButton("Grayscale")
+        self.gray_btn.setCheckable(True)
+        self.gray_btn.setChecked(grayscale)
+        self.gray_btn.setProperty("compact", True)
+        self.gray_btn.toggled.connect(lambda _c: self._sync_preview_image())
+
+        self.scale_bar_btn = QPushButton("Scale Bar")
+        self.scale_bar_btn.setCheckable(True)
+        self.scale_bar_btn.setChecked(True)
+        self.scale_bar_btn.setProperty("compact", True)
+
+        self.preview_widget = SwatchTilePreviewWidget(self)
+        self.preview_widget.set_repeat_count(3 if repeat_count > 1 else 1)
+        self.preview_widget.set_show_seams(show_seams)
+        self.preview_widget.set_swatch_scale_in(swatch_scale_in)
+        self.seams_btn.toggled.connect(self.preview_widget.set_show_seams)
+        self.scale_bar_btn.toggled.connect(self.preview_widget.set_show_scale_bar)
+
+        self.zoom_out_btn = QPushButton("−")
+        self.zoom_out_btn.setProperty("compact", True)
+        self.zoom_out_btn.setFixedWidth(26)
+        self.zoom_out_btn.clicked.connect(self.preview_widget.zoom_out)
+        self.zoom_reset_btn = QPushButton("100%")
+        self.zoom_reset_btn.setProperty("compact", True)
+        self.zoom_reset_btn.setMinimumWidth(54)
+        self.zoom_reset_btn.clicked.connect(self.preview_widget.reset_zoom)
+        self.zoom_in_btn = QPushButton("+")
+        self.zoom_in_btn.setProperty("compact", True)
+        self.zoom_in_btn.setFixedWidth(26)
+        self.zoom_in_btn.clicked.connect(self.preview_widget.zoom_in)
+        self.preview_widget.zoom_changed.connect(
+            lambda pct: self.zoom_reset_btn.setText(f"{pct}%")
+        )
+
+        ctrl_row.addWidget(self.repeat_btn)
+        ctrl_row.addWidget(self.seams_btn)
+        ctrl_row.addWidget(self.gray_btn)
+        ctrl_row.addWidget(self.scale_bar_btn)
+        ctrl_row.addStretch(1)
+        ctrl_row.addWidget(self.zoom_out_btn)
+        ctrl_row.addWidget(self.zoom_reset_btn)
+        ctrl_row.addWidget(self.zoom_in_btn)
+
+        hint_lbl = QLabel("Drag to pan · Scroll to zoom · Click 100% to reset view")
+        hint_lbl.setProperty("role", "muted")
+        hint_lbl.setStyleSheet(f"color: {self._pal.text_secondary}; font-size: 11px;")
+
+        buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Close)
+        buttons.rejected.connect(self.reject)
+        buttons.accepted.connect(self.accept)
+
+        footer = QHBoxLayout()
+        footer.addWidget(hint_lbl, 1)
+        footer.addWidget(buttons)
+
+        root = QVBoxLayout(self)
+        root.addLayout(ctrl_row)
+        root.addWidget(self.preview_widget, 1)
+        root.addLayout(footer)
+
+        self._sync_preview_image()
+
+    def _on_repeat_toggled(self, checked: bool) -> None:
+        self.preview_widget.set_repeat_count(3 if checked else 1)
+        self.repeat_btn.setText("3×3 Repeat" if checked else "1× Single")
+        self.seams_btn.setEnabled(checked)
+
+    def _sync_preview_image(self) -> None:
+        gray = self.gray_btn.isChecked()
+        img = (
+            ImageOps.grayscale(self._color_image).convert("RGB")
+            if (self._color_image is not None and gray)
+            else self._color_image
+        )
+        disp_hex = self._solid_hex
+        if img is None and gray:
+            qc = QColor(self._solid_hex)
+            if qc.isValid():
+                disp_hex = color_to_grayscale(qc).name().upper()
+        self.preview_widget.set_tile_image(img, solid_hex=disp_hex)

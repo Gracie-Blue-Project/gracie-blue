@@ -41,6 +41,7 @@ class FabricCompareCanvas(QWidget):
 
     remove_fabric_requested = Signal(int)
     fabric_clicked = Signal(int)
+    order_changed = Signal(list)  # list[int] ordered fabric library IDs
     zoom_changed = Signal(int)
 
     def __init__(self, *, dark_mode: bool = False, parent: QWidget | None = None) -> None:
@@ -53,7 +54,13 @@ class FabricCompareCanvas(QWidget):
         self._zoom: float = 1.0
         self._dark_mode: bool = bool(dark_mode)
         self._card_rects: list[tuple[QRectF, int]] = []
+        self._card_slot_rects: list[tuple[QRectF, int, int]] = []
         self._remove_rects: list[tuple[QRectF, int]] = []
+        self._drag_source_idx: int | None = None
+        self._drag_target_idx: int | None = None
+        self._drag_start_pos: QPointF | None = None
+        self._dragging: bool = False
+        self.setMouseTracking(True)
         self.setMinimumSize(380, 260)
 
     def set_dark_mode(self, dark_mode: bool) -> None:
@@ -82,6 +89,22 @@ class FabricCompareCanvas(QWidget):
         if self._pinned:
             self._slot_offset = (self._slot_offset + step) % len(self._pinned)
             self.update()
+
+    def reorder_pinned(self, from_idx: int, to_idx: int) -> bool:
+        """Move pinned fabric from ``from_idx`` to ``to_idx`` and emit ``order_changed``."""
+        if (
+            not (0 <= from_idx < len(self._pinned))
+            or not (0 <= to_idx < len(self._pinned))
+            or from_idx == to_idx
+        ):
+            return False
+        fab = self._pinned.pop(from_idx)
+        self._pinned.insert(to_idx, fab)
+        self._slot_offset = 0
+        self.update()
+        ordered_ids = [f.source_library_id for f in self._pinned if f.source_library_id is not None]
+        self.order_changed.emit(ordered_ids)
+        return True
 
     def set_grayscale(self, enabled: bool) -> None:
         self._grayscale = bool(enabled)
@@ -144,10 +167,64 @@ class FabricCompareCanvas(QWidget):
             if rect.contains(pos):
                 self.remove_fabric_requested.emit(fid)
                 return
-        for rect, fid in reversed(self._card_rects):
+        for rect, _fid, idx in reversed(self._card_slot_rects):
             if rect.contains(pos):
-                self.fabric_clicked.emit(fid)
+                self._drag_source_idx = idx
+                self._drag_target_idx = idx
+                self._drag_start_pos = pos
+                self._dragging = False
+                event.accept()
                 return
+
+    def mouseMoveEvent(self, event: QMouseEvent) -> None:
+        pos = event.position()
+        if (
+            self._drag_source_idx is not None
+            and self._drag_start_pos is not None
+            and (event.buttons() & Qt.MouseButton.LeftButton)
+        ):
+            if not self._dragging and (pos - self._drag_start_pos).manhattanLength() >= 6.0:
+                self._dragging = True
+                self.setCursor(Qt.CursorShape.ClosedHandCursor)
+            if self._dragging:
+                for rect, _fid, idx in reversed(self._card_slot_rects):
+                    if rect.contains(pos):
+                        self._drag_target_idx = idx
+                        break
+                self.update()
+                event.accept()
+                return
+        over_card = any(rect.contains(pos) for rect, _, _ in self._card_slot_rects)
+        if over_card:
+            self.setCursor(Qt.CursorShape.OpenHandCursor)
+        else:
+            self.unsetCursor()
+        super().mouseMoveEvent(event)
+
+    def mouseReleaseEvent(self, event: QMouseEvent) -> None:
+        if event.button() != Qt.MouseButton.LeftButton or self._drag_source_idx is None:
+            super().mouseReleaseEvent(event)
+            return
+        src_idx = self._drag_source_idx
+        dst_idx = self._drag_target_idx
+        was_dragging = self._dragging
+        self._drag_source_idx = None
+        self._drag_target_idx = None
+        self._drag_start_pos = None
+        self._dragging = False
+        self.unsetCursor()
+
+        if was_dragging:
+            if dst_idx is not None and dst_idx != src_idx:
+                self.reorder_pinned(src_idx, dst_idx)
+            else:
+                self.update()
+        elif 0 <= src_idx < len(self._pinned):
+            fid = self._pinned[src_idx].source_library_id
+            if fid is not None:
+                self.fabric_clicked.emit(fid)
+            self.update()
+        event.accept()
 
     def paintEvent(self, _event: QPaintEvent) -> None:
         pal = get_studio_palette("dark" if self._dark_mode else "light")
@@ -156,6 +233,7 @@ class FabricCompareCanvas(QWidget):
         painter.fillRect(self.rect(), QColor(pal.canvas_surround))
 
         self._card_rects.clear()
+        self._card_slot_rects.clear()
         self._remove_rects.clear()
 
         w = max(280, self.width())
@@ -213,7 +291,18 @@ class FabricCompareCanvas(QWidget):
                 card_w,
                 card_h,
             )
-            painter.setPen(QPen(QColor(pal.border_strong), 1.0))  # type: ignore[attr-defined]
+            painter.save()
+            if self._dragging and idx == self._drag_source_idx:
+                painter.setOpacity(0.55)
+            is_drop_target = (
+                self._dragging
+                and idx == self._drag_target_idx
+                and idx != self._drag_source_idx
+            )
+            if is_drop_target:
+                painter.setPen(QPen(QColor(pal.accent), 2.5))  # type: ignore[attr-defined]
+            else:
+                painter.setPen(QPen(QColor(pal.border_strong), 1.0))  # type: ignore[attr-defined]
             painter.setBrush(QBrush(QColor(pal.surface_bg)))  # type: ignore[attr-defined]
             painter.drawRoundedRect(rect, 6.0, 6.0)
 
@@ -241,6 +330,15 @@ class FabricCompareCanvas(QWidget):
             painter.setBrush(Qt.BrushStyle.NoBrush)
             painter.drawRoundedRect(swatch_rect, 4.0, 4.0)
 
+            # Slot order badge (top-left of swatch) for drag-to-reorder audition clarity
+            badge_rect = QRectF(swatch_rect.left() + 4.0, swatch_rect.top() + 4.0, 18.0, 16.0)
+            painter.setPen(Qt.PenStyle.NoPen)
+            painter.setBrush(QBrush(QColor(17, 24, 39, 175)))
+            painter.drawRoundedRect(badge_rect, 4.0, 4.0)
+            painter.setPen(QColor("#FFFFFF"))
+            painter.setFont(meta_font)
+            painter.drawText(badge_rect, Qt.AlignmentFlag.AlignCenter, str(idx + 1))
+
             # Remove button (top-right of swatch)
             if fab.source_library_id is not None:
                 rem_rect = QRectF(swatch_rect.right() - 20.0, swatch_rect.top() + 4.0, 16.0, 16.0)
@@ -258,6 +356,8 @@ class FabricCompareCanvas(QWidget):
                 )
                 self._remove_rects.append((rem_rect, fab.source_library_id))
                 self._card_rects.append((rect, fab.source_library_id))
+                self._card_slot_rects.append((rect, fab.source_library_id, idx))
+            painter.restore()
 
             # Text metadata footer
             val = float(fab.color_value if fab.color_value is not None else 50.0)

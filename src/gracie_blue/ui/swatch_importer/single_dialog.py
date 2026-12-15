@@ -327,6 +327,12 @@ class SwatchImportDialog(QDialog):
         prev_header = QHBoxLayout()
         prev_header.addWidget(QLabel("Live 3×3 Tile Repeat Preview:"))
         prev_header.addStretch(1)
+        self.preview_seams_btn = QPushButton("Seams")
+        self.preview_seams_btn.setProperty("compact", True)
+        self.preview_seams_btn.setCheckable(True)
+        self.preview_seams_btn.setChecked(True)
+        self.preview_seams_btn.setToolTip("Show or hide dotted tile repeat seam guides")
+        self.preview_seams_btn.toggled.connect(self.tile_preview.set_show_seams)
         self.btn_preview_zoom_out = QPushButton("−")
         self.btn_preview_zoom_out.setProperty("compact", True)
         self.btn_preview_zoom_out.setFixedWidth(26)
@@ -345,6 +351,7 @@ class SwatchImportDialog(QDialog):
         self.tile_preview.zoom_changed.connect(
             lambda pct: self.btn_preview_zoom_reset.setText(f"{pct}%")
         )
+        prev_header.addWidget(self.preview_seams_btn)
         prev_header.addWidget(self.btn_preview_zoom_out)
         prev_header.addWidget(self.btn_preview_zoom_reset)
         prev_header.addWidget(self.btn_preview_zoom_in)
@@ -536,6 +543,7 @@ class SwatchImportDialog(QDialog):
         self._syncing_scale = True
         try:
             self.scale_spin.setValue(clamped)
+            self.tile_preview.set_swatch_scale_in(clamped)
         finally:
             self._syncing_scale = False
 
@@ -651,6 +659,7 @@ class SwatchImportDialog(QDialog):
         self._refresh_image_preview()
 
     def _on_scale_spin_manually_changed(self, value: float) -> None:
+        self.tile_preview.set_swatch_scale_in(value)
         if self._syncing_scale or self._source_image is None:
             return
         crop_w_px = self._crop_norm[2] * self._source_image.width
@@ -752,6 +761,7 @@ class SwatchImportDialog(QDialog):
         self._color = QColor(hex_str)
         self._update_color_button()
         self._sync_photo_controls_enabled()
+        self.tile_preview.set_swatch_scale_in(self.scale_spin.value())
         self.tile_preview.set_tile_image(processed, solid_hex=hex_str)
 
     def _on_ruler_toggled(self, checked: bool) -> None:

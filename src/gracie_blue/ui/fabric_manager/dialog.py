@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from PySide6.QtCore import QModelIndex, QPoint, QSize, Qt, Signal
+from PySide6.QtCore import QModelIndex, QPoint, QSettings, QSize, Qt, Signal
 from PySide6.QtGui import QAction, QCloseEvent, QKeySequence, QShortcut
 from PySide6.QtWidgets import (
     QAbstractItemView,
@@ -57,6 +57,7 @@ class FabricManagerDialog(FabricInspectorMixin, FabricManagerActionsMixin, QDial
     fabric_updated = Signal(object)  # Fabric
     fabrics_deleted = Signal(list)  # list[int]
     fabric_use_requested = Signal(object)  # Fabric
+    save_palette_requested = Signal(list)  # list[Fabric] (M32 hook)
 
     def __init__(
         self,
@@ -68,6 +69,7 @@ class FabricManagerDialog(FabricInspectorMixin, FabricManagerActionsMixin, QDial
         initial_fabric_id: int | None = None,
         initial_mode: FabricManagerMode = FabricManagerMode.GALLERY,
         dark_mode: bool | None = None,
+        settings: QSettings | None = None,
         parent: QWidget | None = None,
     ) -> None:
         super().__init__(parent)
@@ -75,6 +77,9 @@ class FabricManagerDialog(FabricInspectorMixin, FabricManagerActionsMixin, QDial
         self._swatch_store = swatch_store
         self._document = document
         self._blocks: list[Block] = list(blocks or [])
+        self._settings: QSettings | None = (
+            settings if settings is not None else getattr(parent, "_settings", None)
+        )
         self._dark_mode: bool = (
             bool(dark_mode)
             if dark_mode is not None
@@ -91,6 +96,7 @@ class FabricManagerDialog(FabricInspectorMixin, FabricManagerActionsMixin, QDial
         self._stash_yards: dict[int, float] = {}
         self._doc_fabric_lib_ids: set[int] = self._compute_doc_fabric_ids()
         self._pinned_ids: set[int] = set()
+        self._pinned_order: list[int] = []
         self._current_fabric: Fabric | None = None
         self._loading_inspector: bool = False
         self._inspector_dirty: bool = False
@@ -345,6 +351,7 @@ class FabricManagerDialog(FabricInspectorMixin, FabricManagerActionsMixin, QDial
             self.compare_canvas.set_audition_block(self._blocks[0])
         self.compare_canvas.remove_fabric_requested.connect(self._on_remove_pinned_fabric)
         self.compare_canvas.fabric_clicked.connect(self.select_fabric_by_id)
+        self.compare_canvas.order_changed.connect(self._on_compare_order_changed)
         self.compare_canvas.zoom_changed.connect(
             lambda pct: self.zoom_label.setText(f"Zoom: {pct}%")
         )
@@ -443,6 +450,7 @@ class FabricManagerDialog(FabricInspectorMixin, FabricManagerActionsMixin, QDial
         root.addWidget(footer)
 
         self._bind_shortcuts()
+        self._restore_dialog_ui_state()
         self._reload_library(
             select_ids=[initial_fabric_id] if initial_fabric_id is not None else None
         )
@@ -502,16 +510,43 @@ class FabricManagerDialog(FabricInspectorMixin, FabricManagerActionsMixin, QDial
         if 0 <= idx < len(modes):
             self.set_mode(modes[idx])
 
+    def _restore_dialog_ui_state(self) -> None:
+        if self._settings is None or not hasattr(self, "preview_splitter"):
+            return
+        raw = self._settings.value("fabric_manager/preview_splitter_sizes")
+        if isinstance(raw, (list, tuple)) and len(raw) == 2:
+            try:
+                sizes = [max(100, int(raw[0])), max(120, int(raw[1]))]
+                self.preview_splitter.setSizes(sizes)
+            except (TypeError, ValueError):
+                pass
+
+    def _save_dialog_ui_state(self) -> None:
+        if self._settings is None or not hasattr(self, "preview_splitter"):
+            return
+        sizes = self.preview_splitter.sizes()
+        if len(sizes) == 2:
+            self._settings.setValue(
+                "fabric_manager/preview_splitter_sizes",
+                [int(sizes[0]), int(sizes[1])],
+            )
+
     def closeEvent(self, event: QCloseEvent) -> None:
         if not self._confirm_discard_unsaved_edits():
             event.ignore()
             return
+        self._save_dialog_ui_state()
         super().closeEvent(event)
 
     def reject(self) -> None:
         if not self._confirm_discard_unsaved_edits():
             return
+        self._save_dialog_ui_state()
         super().reject()
+
+    def accept(self) -> None:
+        self._save_dialog_ui_state()
+        super().accept()
 
     def _confirm_discard_unsaved_edits(self) -> bool:
         if not self._inspector_dirty or self._current_fabric is None:
@@ -838,25 +873,63 @@ class FabricManagerDialog(FabricInspectorMixin, FabricManagerActionsMixin, QDial
         blk = self.compare_block_combo.currentData()
         self.compare_canvas.set_audition_block(blk if isinstance(blk, Block) else None)
 
-    def _on_clear_compare_tray(self) -> None:
+    def _pin_fabric_id(self, fabric_id: int) -> None:
+        if fabric_id not in self._pinned_ids:
+            self._pinned_ids.add(fabric_id)
+            self._pinned_order.append(fabric_id)
+
+    def _unpin_fabric_id(self, fabric_id: int) -> None:
+        self._pinned_ids.discard(fabric_id)
+        self._pinned_order = [fid for fid in self._pinned_order if fid != fabric_id]
+
+    def _clear_pinned_fabrics(self) -> None:
         self._pinned_ids.clear()
+        self._pinned_order.clear()
+
+    def _on_clear_compare_tray(self) -> None:
+        self._clear_pinned_fabrics()
         self._refresh_compare_board()
         if self._current_fabric is not None:
             self.btn_pin_compare.setChecked(False)
             self.btn_pin_compare.setText("Pin to Compare")
 
     def _on_remove_pinned_fabric(self, fabric_id: int) -> None:
-        self._pinned_ids.discard(fabric_id)
+        self._unpin_fabric_id(fabric_id)
         self._refresh_compare_board()
         if self._current_fabric is not None and self._current_fabric.source_library_id == fabric_id:
             self.btn_pin_compare.setChecked(False)
             self.btn_pin_compare.setText("Pin to Compare")
 
+    def _on_compare_order_changed(self, ordered_ids: list[int]) -> None:
+        seen: set[int] = set()
+        new_order: list[int] = []
+        for fid in ordered_ids:
+            if fid in self._pinned_ids and fid not in seen:
+                new_order.append(fid)
+                seen.add(fid)
+        for fid in self._pinned_order:
+            if fid in self._pinned_ids and fid not in seen:
+                new_order.append(fid)
+                seen.add(fid)
+        self._pinned_order = new_order
+
+    def pinned_fabrics(self) -> list[Fabric]:
+        by_id = {
+            f.source_library_id: f for f in self._all_fabrics if f.source_library_id is not None
+        }
+        return [by_id[fid] for fid in self._pinned_order if fid in by_id]
+
     def _refresh_compare_board(self) -> None:
         by_id = {
             f.source_library_id: f for f in self._all_fabrics if f.source_library_id is not None
         }
-        pinned = [by_id[fid] for fid in sorted(self._pinned_ids) if fid in by_id]
+        self._pinned_order = [
+            fid for fid in self._pinned_order if fid in self._pinned_ids and fid in by_id
+        ]
+        for fid in sorted(self._pinned_ids):
+            if fid in by_id and fid not in self._pinned_order:
+                self._pinned_order.append(fid)
+        pinned = [by_id[fid] for fid in self._pinned_order if fid in by_id]
         self.compare_canvas.set_pinned_fabrics(pinned, stash_yards=self._stash_yards)
 
     def _on_cleanup_library_mutated(self) -> None:

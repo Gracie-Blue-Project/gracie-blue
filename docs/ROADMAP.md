@@ -16,17 +16,13 @@ For completed Milestones 1–23 & 26, SQLite schema (`library.db`), and `.gracie
 
 ## Planned Work — Re-Prioritized Roadmap (Phases 5–6)
 
-*Milestones 1–23, 26, 28, 29, and 34 are complete; see [history/MILESTONES_DONE.md](history/MILESTONES_DONE.md) and Completed Reference below.*
+*Milestones 1–23, 26, 28, 29, 34, and 35 are complete; see [history/MILESTONES_DONE.md](history/MILESTONES_DONE.md) and Completed Reference below.*
 
 ### Tier 1 — Studio Polish, Visual Identity & Flagship Refinements (Phase 5A)
 
 *Land shared theme tokens, semantic button roles, scrollbars, and flagship studio refinements first so every subsequent milestone inherits the upgraded studio shell without rework.*
 
-35. **Milestone 35 — Fabric Library Studio & Swatch Preview Refinement *(Planned — Next)*:**
-    - **Resizable Full-Width Swatch Preview (`ui/swatch_importer/widgets.py`, `ui/fabric_manager/inspector.py`, `single_dialog.py`):** Expand `SwatchTilePreviewWidget` to fill the full inspector width (replacing the centered square frame and `165px` height cap) inside a user-adjustable vertical `QSplitter` persisted in `QSettings`; fix all clipped scale `%`, `−`/`+`, WOF (`42"`/`44"`/`108"`), and reset buttons using M34's `compact` role; add drag-to-pan, toggleable seam-line grid, physical `1"`/`2"` scale bar (`swatch_scale_in`), double-click Lightbox / True-Size Audition, and a decluttered media-strip control row.
-    - **Color Map & Compare Board Polish (`color_map.py`, `compare_board.py`):** Add drag-box/lasso multi-select and a Dark/Medium/Light Value Distribution bar to Color & Value Map; add drag-to-reorder pinned fabrics to Compare & Audition (with hook ready for M32 "Save as Palette…").
-
-36. **Milestone 36 — Photo-to-Quilt & Photo-to-FPP Studio v2 *(Planned)*:**
+36. **Milestone 36 — Photo-to-Quilt & Photo-to-FPP Studio v2 *(Planned — Next)*:**
     - **Perceptual Color & Razor-Sharp BSP (`operations/photo_quilt/`):** Upgrade palette selection, pixel matching, and BSP split scoring from Redmean/RGB to perceptual **OKLab / CIELAB**; replace fixed 5-offset BSP cut sampling with a **sorted prefix-sum sweep** testing every cut position along each angle; add **Focal-Area Detail Weighting** (Focus Box/Brush weighting faces/subjects 3×–5× higher in BSP).
     - **Interactive Framing, Palette Curation & Mosaic Styles (`ui/photo_quilt_dialog.py`, `mosaic.py`):** Add draggable crop box, Brightness/Contrast/Saturation/Pre-Smooth controls, an interactive selected-fabric strip (**Lock / Swap / Exclude** + click preview region to inspect/reassign), and expanded mosaic piece styles (QST, Brick/Subway, Hexagon).
     - **Textured Studio Preview & Background Worker:** Render actual fabric textures in preview with Seam Lines toggle, Grayscale Value Check, Before/After split wipe / photo opacity overlay, resizable `QSplitter` studio shell, and non-blocking `QThread` generation with cancelable progress.
@@ -96,3 +92,7 @@ For completed Milestones 1–23 & 26, SQLite schema (`library.db`), and `.gracie
     - **Gracie Indigo Brand Theme & Chrome (`ui/theme.py`):** Warm cotton-linen / slate-charcoal palettes with Gracie Indigo accents (`#2B5B9E` / `#4F83CC`), neutral drafting surrounds, slim `QScrollBar` rules, typography/label roles (`muted`, `section`, `accent`, `numeric`), softer `QGroupBox` cards, `resolve_parent_palette()`, and `primary` / `danger` / `compact` button roles fixing compact button clipping (`100%`, WOF chips, `Full`).
     - **Canvas Drafting & Design Wall Mode (`Tab`):** 3-layer soft quilt drop-shadow (`canvas/render.py`), accent ruler hairline + floating `DesignWallOverlayBar` (`rulers.py`, `main_window/`) hiding docks/toolbars/rulers with Grayscale, Grid, Fit, Step Back (`~65%`), and Exit controls.
     - **Cross-Dialog Theme Consistency:** Migrated `PhotoToQuiltDialog`, `YardageDialog`, `SmartStashPlannerDialog`, `HeroPaletteDialog`, `StashManagerDialog`, `ExportPdfDialog`, `NewQuiltDialog`, `AddGridLayerDialog`, and `ScrappyRandomizeDialog` to `StudioPalette` tokens.
+
+35. **Milestone 35 — Fabric Library Studio & Swatch Preview Refinement *(Done)*:**
+    - **Resizable Full-Width Swatch Preview (`ui/swatch_importer/widgets.py`, `ui/fabric_manager/inspector.py`, `dialog.py`, `single_dialog.py`):** Full-width `SwatchTilePreviewWidget` with drag-to-pan, toggleable repeat seams, physical `swatch_scale_in` scale bar, double-click / `⤢` `SwatchLightboxDialog`, `QSettings`-persisted vertical `preview_splitter`, compact media strip, and live scale-bar sync across Fabric Studio & Swatch Import.
+    - **Color Map & Compare Board Polish (`color_map.py`, `compare_board.py`):** Added drag-box/lasso multi-select (`select_in_rect` + Ctrl/Shift additive) and Dark/Medium/Light Value Distribution bar in Color & Value Map, plus slot badges and drag-to-reorder pinned fabrics (`reorder_pinned` / `order_changed`) in Compare & Audition.

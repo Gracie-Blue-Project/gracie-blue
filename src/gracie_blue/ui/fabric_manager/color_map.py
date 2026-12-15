@@ -39,6 +39,11 @@ class FabricColorMapCanvas(QWidget):
         self._zoom: float = 1.0
         self._dark_mode: bool = bool(dark_mode)
         self._swatch_rects: list[tuple[QRectF, Fabric]] = []
+        self._drag_origin: QPointF | None = None
+        self._drag_current: QPointF | None = None
+        self._rubber_band_active: bool = False
+        self._drag_additive: bool = False
+        self._drag_hit_fabric: Fabric | None = None
         self.setMouseTracking(True)
         self.setMinimumSize(360, 260)
 
@@ -103,6 +108,36 @@ class FabricColorMapCanvas(QWidget):
             return
         super().wheelEvent(event)
 
+    def value_distribution(self) -> tuple[int, int, int]:
+        """Return ``(dark_count, medium_count, light_count)`` for visible fabrics."""
+        dark = med = light = 0
+        for fab in self._fabrics:
+            v = float(fab.color_value if fab.color_value is not None else 50.0)
+            if v < 35.0:
+                dark += 1
+            elif v >= 70.0:
+                light += 1
+            else:
+                med += 1
+        return (dark, med, light)
+
+    def select_in_rect(self, rect: QRectF, *, additive: bool = False) -> list[int]:
+        """Select all fabrics whose rendered tiles intersect ``rect``."""
+        norm = rect.normalized()
+        hit_ids = {
+            fab.source_library_id
+            for sw_rect, fab in self._swatch_rects
+            if fab.source_library_id is not None and sw_rect.intersects(norm)
+        }
+        if additive:
+            self._selected_ids |= hit_ids
+        else:
+            self._selected_ids = hit_ids
+        self.update()
+        result = sorted(self._selected_ids)
+        self.selection_changed.emit(result)
+        return result
+
     def _fabric_at_pos(self, pos: QPointF) -> Fabric | None:
         for rect, fab in reversed(self._swatch_rects):
             if rect.contains(pos):
@@ -110,6 +145,14 @@ class FabricColorMapCanvas(QWidget):
         return None
 
     def mouseMoveEvent(self, event: QMouseEvent) -> None:
+        if self._drag_origin is not None and (event.buttons() & Qt.MouseButton.LeftButton):
+            if (event.position() - self._drag_origin).manhattanLength() >= 5.0:
+                self._rubber_band_active = True
+                self._drag_current = event.position()
+                QToolTip.hideText()
+                self.update()
+                event.accept()
+                return
         fab = self._fabric_at_pos(event.position())
         if fab is None:
             QToolTip.hideText()
@@ -133,20 +176,54 @@ class FabricColorMapCanvas(QWidget):
         if event.button() != Qt.MouseButton.LeftButton:
             super().mousePressEvent(event)
             return
-        fab = self._fabric_at_pos(event.position())
-        if fab is None or fab.source_library_id is None:
+        self._drag_origin = event.position()
+        self._drag_current = event.position()
+        self._rubber_band_active = False
+        self._drag_additive = bool(
+            event.modifiers()
+            & (Qt.KeyboardModifier.ControlModifier | Qt.KeyboardModifier.ShiftModifier)
+        )
+        self._drag_hit_fabric = self._fabric_at_pos(event.position())
+        event.accept()
+
+    def mouseReleaseEvent(self, event: QMouseEvent) -> None:
+        if event.button() != Qt.MouseButton.LeftButton or self._drag_origin is None:
+            super().mouseReleaseEvent(event)
             return
-        fid = fab.source_library_id
-        ctrl = bool(event.modifiers() & Qt.KeyboardModifier.ControlModifier)
-        if ctrl:
-            if fid in self._selected_ids:
-                self._selected_ids.discard(fid)
+        was_band = self._rubber_band_active
+        origin = self._drag_origin
+        current = self._drag_current or event.position()
+        additive = self._drag_additive
+        hit_fab = self._drag_hit_fabric
+        self._drag_origin = None
+        self._drag_current = None
+        self._rubber_band_active = False
+        self._drag_additive = False
+        self._drag_hit_fabric = None
+
+        if was_band:
+            self.select_in_rect(QRectF(origin, current), additive=additive)
+            event.accept()
+            return
+
+        if hit_fab is not None and hit_fab.source_library_id is not None:
+            fid = hit_fab.source_library_id
+            if additive:
+                if fid in self._selected_ids:
+                    self._selected_ids.discard(fid)
+                else:
+                    self._selected_ids.add(fid)
             else:
-                self._selected_ids.add(fid)
+                self._selected_ids = {fid}
+            self.update()
+            self.selection_changed.emit(sorted(self._selected_ids))
+        elif not additive and self._selected_ids:
+            self._selected_ids.clear()
+            self.update()
+            self.selection_changed.emit([])
         else:
-            self._selected_ids = {fid}
-        self.update()
-        self.selection_changed.emit(sorted(self._selected_ids))
+            self.update()
+        event.accept()
 
     def mouseDoubleClickEvent(self, event: QMouseEvent) -> None:
         if event.button() == Qt.MouseButton.LeftButton:
@@ -174,12 +251,94 @@ class FabricColorMapCanvas(QWidget):
             painter.end()
             return
 
+        val_bar_h = 26.0
+        plot_area_h = max(140, h - int(val_bar_h + 10.0))
         if self._layout_mode == "value_columns":
-            self._paint_value_columns(painter, pal, w, h)
+            self._paint_value_columns(painter, pal, w, plot_area_h)
         else:
-            self._paint_hue_value_map(painter, pal, w, h)
+            self._paint_hue_value_map(painter, pal, w, plot_area_h)
+
+        self._paint_value_distribution_bar(
+            painter, pal, QRectF(14.0, h - val_bar_h - 6.0, max(120.0, w - 28.0), val_bar_h)
+        )
+
+        if (
+            self._rubber_band_active
+            and self._drag_origin is not None
+            and self._drag_current is not None
+        ):
+            band_rect = QRectF(self._drag_origin, self._drag_current).normalized()
+            fill_col = QColor(pal.accent)
+            fill_col.setAlpha(42)
+            painter.setBrush(QBrush(fill_col))
+            painter.setPen(QPen(QColor(pal.accent), 1.5, Qt.PenStyle.DashLine))
+            painter.drawRect(band_rect)
 
         painter.end()
+
+    def _paint_value_distribution_bar(
+        self, painter: QPainter, pal: object, rect: QRectF
+    ) -> None:
+        dark_n, med_n, light_n = self.value_distribution()
+        total = max(1, dark_n + med_n + light_n)
+        d_pct = (dark_n / total) * 100.0
+        m_pct = (med_n / total) * 100.0
+        l_pct = (light_n / total) * 100.0
+
+        painter.setPen(QPen(QColor(pal.border), 1.0))  # type: ignore[attr-defined]
+        painter.setBrush(QBrush(QColor(pal.surface_bg)))  # type: ignore[attr-defined]
+        painter.drawRoundedRect(rect, 5.0, 5.0)
+
+        hint = "Balanced D/M/L range"
+        if d_pct < 15.0:
+            hint = "Low darks (<15%)"
+        elif l_pct < 15.0:
+            hint = "Low lights (<15%)"
+        elif m_pct > 70.0:
+            hint = "Mid-tone heavy (>70%)"
+
+        info_w = min(210.0, rect.width() * 0.42)
+        bar_rect = QRectF(
+            rect.left() + 8.0,
+            rect.top() + 5.0,
+            max(60.0, rect.width() - info_w - 20.0),
+            rect.height() - 10.0,
+        )
+        clip = QPainterPath()
+        clip.addRoundedRect(bar_rect, 3.0, 3.0)
+        painter.save()
+        painter.setClipPath(clip)
+        bx = bar_rect.left()
+        segments = (
+            (d_pct, QColor("#1F2937"), QColor("#F9FAFB"), f"D {dark_n}"),
+            (m_pct, QColor("#9CA3AF"), QColor("#111827"), f"M {med_n}"),
+            (l_pct, QColor("#F3F4F6"), QColor("#111827"), f"L {light_n}"),
+        )
+        seg_font = QFont(self.font())
+        seg_font.setPointSize(max(7, seg_font.pointSize() - 2))
+        seg_font.setBold(True)
+        painter.setFont(seg_font)
+        for pct, bg, fg, label in segments:
+            sw = bar_rect.width() * (pct / 100.0)
+            if sw <= 0.5:
+                continue
+            sr = QRectF(bx, bar_rect.top(), sw, bar_rect.height())
+            painter.fillRect(sr, bg)
+            if sw >= 34.0:
+                painter.setPen(fg)
+                painter.drawText(sr, Qt.AlignmentFlag.AlignCenter, label)
+            bx += sw
+        painter.restore()
+        painter.setPen(QPen(QColor(pal.border_strong), 1.0))  # type: ignore[attr-defined]
+        painter.setBrush(Qt.BrushStyle.NoBrush)
+        painter.drawRoundedRect(bar_rect, 3.0, 3.0)
+
+        painter.setPen(QColor(pal.text_secondary))  # type: ignore[attr-defined]
+        painter.drawText(
+            QRectF(bar_rect.right() + 8.0, rect.top(), info_w, rect.height()),
+            Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignRight,
+            f"{hint} · Drag box to multi-select",
+        )
 
     def _paint_hue_value_map(
         self,

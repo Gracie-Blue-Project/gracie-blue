@@ -173,7 +173,7 @@ def build_inspector_scroll(
 
 def build_studio_splitter(
     canvas: QWidget,
-    inspector_scroll: QScrollArea,
+    inspector_scroll: QWidget,
     *,
     initial_sizes: tuple[int, int] = (700, 380),
 ) -> QSplitter:
