@@ -697,12 +697,12 @@ class MainWindowActionsMixin:
         )
         self.action_ws_color_value.triggered.connect(lambda: self.apply_workspace("color_value"))
 
-        self.action_ws_canvas_focus = QAction("Toggle &Canvas Focus", self)
+        self.action_ws_canvas_focus = QAction("&Design Wall Mode (Canvas Focus)", self)
         self.action_ws_canvas_focus.setCheckable(True)
         self.action_ws_canvas_focus.setShortcut(QKeySequence(Qt.Key.Key_Tab))
         self._set_action_help(
             self.action_ws_canvas_focus,
-            "Canvas Focus (Tab) — hide or restore side docks for distraction-free viewing",
+            "Design Wall Mode (Tab) — hide panels, toolbars & rulers for clean full-wall viewing",
         )
         self.action_ws_canvas_focus.triggered.connect(self.toggle_canvas_focus)
         self.addAction(self.action_ws_canvas_focus)

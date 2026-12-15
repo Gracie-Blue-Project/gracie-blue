@@ -104,17 +104,20 @@ class FabricInspectorMixin:
         self.btn_pick_color.clicked.connect(self._on_pick_solid_color)
 
         self.btn_preview_zoom_out = QPushButton("−")
-        self.btn_preview_zoom_out.setFixedWidth(24)
+        self.btn_preview_zoom_out.setProperty("compact", True)
+        self.btn_preview_zoom_out.setFixedWidth(26)
         self.btn_preview_zoom_out.setToolTip(
             "Zoom out swatch preview (or scroll down over preview)"
         )
         self.btn_preview_zoom_out.clicked.connect(self.preview_widget.zoom_out)
         self.btn_preview_zoom_reset = QPushButton("100%")
-        self.btn_preview_zoom_reset.setFixedWidth(44)
+        self.btn_preview_zoom_reset.setProperty("compact", True)
+        self.btn_preview_zoom_reset.setMinimumWidth(54)
         self.btn_preview_zoom_reset.setToolTip("Reset swatch preview zoom to 100%")
         self.btn_preview_zoom_reset.clicked.connect(self.preview_widget.reset_zoom)
         self.btn_preview_zoom_in = QPushButton("+")
-        self.btn_preview_zoom_in.setFixedWidth(24)
+        self.btn_preview_zoom_in.setProperty("compact", True)
+        self.btn_preview_zoom_in.setFixedWidth(26)
         self.btn_preview_zoom_in.setToolTip("Zoom in swatch preview (or scroll up over preview)")
         self.btn_preview_zoom_in.clicked.connect(self.preview_widget.zoom_in)
         self.preview_widget.zoom_changed.connect(
@@ -179,7 +182,8 @@ class FabricInspectorMixin:
         wof_row.addWidget(self.edit_width_spin, 1)
         for preset in (42, 44, 108):
             pbtn = QPushButton(f'{preset}"')
-            pbtn.setFixedWidth(36)
+            pbtn.setProperty("compact", True)
+            pbtn.setMinimumWidth(40)
             pbtn.setToolTip(f'Set WOF to {preset}"')
             pbtn.clicked.connect(
                 lambda _c=False, v=float(preset): self.edit_width_spin.setValue(v)

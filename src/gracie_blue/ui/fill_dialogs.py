@@ -15,6 +15,7 @@ from PySide6.QtWidgets import (
 
 from gracie_blue.models import Fabric
 from gracie_blue.ui.icons import render_fabric_icon
+from gracie_blue.ui.theme import resolve_parent_palette
 
 
 class ScrappyRandomizeDialog(QDialog):
@@ -85,8 +86,9 @@ class ScrappyRandomizeDialog(QDialog):
         bg_layout.addWidget(self.keep_bg_check)
         bg_layout.addLayout(bg_form)
 
+        pal = resolve_parent_palette(parent)
         self.warning_label = QLabel()
-        self.warning_label.setStyleSheet("color: #B91C1C;")
+        self.warning_label.setStyleSheet(f"color: {pal.danger};")
         self.warning_label.setVisible(False)
 
         self.buttons = QDialogButtonBox(

@@ -402,6 +402,7 @@ class BlockDesignerDialog(BlockInspectorMixin, BlockDialogActionsMixin, QDialog)
         self.save_btn = QPushButton(
             "Save Changes" if self._edit_source_id is not None else "Save to Block Library"
         )
+        self.save_btn.setProperty("primary", True)
         self.save_btn.setDefault(True)
         self.save_btn.clicked.connect(self._on_save_only)
         self._save_btn = self.save_btn

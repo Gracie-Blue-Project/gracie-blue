@@ -420,6 +420,7 @@ class FabricManagerDialog(FabricInspectorMixin, FabricManagerActionsMixin, QDial
         btn_row.addStretch(1)
 
         self.save_btn = QPushButton("Save Changes")
+        self.save_btn.setProperty("primary", True)
         self.save_btn.setDefault(True)
         self.save_btn.clicked.connect(self._save_current_fabric_edits)
         self.save_as_new_btn = QPushButton("Save As New")

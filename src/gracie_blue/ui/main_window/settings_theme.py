@@ -109,6 +109,8 @@ class MainWindowSettingsMixin:
         if self._canvas_focus_active:
             self._canvas_focus_active = False
             self.action_ws_canvas_focus.setChecked(False)
+            self.canvas_container.set_design_wall_overlay_visible(False)
+            self.canvas_container.set_rulers_visible(self._pre_focus_rulers_visible)
 
         self._workspace_preset = preset
         self.palette_dock.setVisible(True)
@@ -130,26 +132,61 @@ class MainWindowSettingsMixin:
 
         self._settings.setValue("ui/workspace", self._workspace_preset)
 
+    def _sync_design_wall_bar(self) -> None:
+        self.canvas_container.design_wall_bar.sync_state(
+            grayscale=self.action_toggle_grayscale.isChecked(),
+            grid_visible=self.action_toggle_grid.isChecked(),
+        )
+
+    def _step_back_design_wall(self) -> None:
+        """Fit the quilt and step back (~65% zoom) to inspect balance & value from afar."""
+        self.canvas.fit_quilt_in_view()
+        self.canvas.set_zoom(self.canvas.current_zoom() * 0.65)
+
+    def toggle_design_wall(self) -> None:
+        """Toggle Design Wall Mode (Canvas Focus)."""
+        self.toggle_canvas_focus()
+
     def toggle_canvas_focus(self) -> None:
-        """Toggle Canvas Focus mode (Tab) — hide or restore side docks around canvas."""
+        """Toggle Design Wall / Canvas Focus mode (Tab) — hide or restore panels & chrome."""
         docks = {
             "palette": self.palette_dock,
             "layers": self.layers_dock,
             "history": self.history_dock,
             "properties": self.properties_dock,
         }
+        toolbars = {
+            "tools": self.tools_toolbar,
+            "studios": self.studios_toolbar,
+            "options": self.options_toolbar,
+        }
         if not self._canvas_focus_active:
             self._pre_focus_dock_visibility = {
                 key: dock.isVisible() for key, dock in docks.items()
             }
+            self._pre_focus_toolbar_visibility = {
+                key: tb.isVisible() for key, tb in toolbars.items()
+            }
+            self._pre_focus_rulers_visible = self.canvas_container.rulers_visible
             for dock in docks.values():
                 dock.setVisible(False)
+            for tb in toolbars.values():
+                tb.setVisible(False)
+            self.canvas_container.set_rulers_visible(False)
+            self._sync_design_wall_bar()
+            self.canvas_container.set_design_wall_overlay_visible(True)
             self._canvas_focus_active = True
             self.action_ws_canvas_focus.setChecked(True)
-            self.statusBar().showMessage("Canvas Focus mode (press Tab to restore panels)", 2500)
+            self.statusBar().showMessage(
+                "Design Wall Mode (press Tab to restore panels & toolbars)", 2500
+            )
         else:
+            self.canvas_container.set_design_wall_overlay_visible(False)
             for key, dock in docks.items():
                 dock.setVisible(self._pre_focus_dock_visibility.get(key, True))
+            for key, tb in toolbars.items():
+                tb.setVisible(self._pre_focus_toolbar_visibility.get(key, True))
+            self.canvas_container.set_rulers_visible(self._pre_focus_rulers_visible)
             self._canvas_focus_active = False
             self.action_ws_canvas_focus.setChecked(False)
             self.statusBar().showMessage("Restored Studio panels", 2000)
@@ -232,6 +269,8 @@ class MainWindowSettingsMixin:
 
     def save_studio_settings(self) -> None:
         """Persist current preferences and window/dock layout via QSettings."""
+        if self._canvas_focus_active:
+            self.toggle_canvas_focus()
         self.preferences.theme = self._theme
         self.preferences.show_rulers = self.canvas_container.rulers_visible
         self.preferences.show_grid_lines = self.canvas.show_grid_lines

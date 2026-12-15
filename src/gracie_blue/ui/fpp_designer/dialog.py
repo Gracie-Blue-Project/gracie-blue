@@ -412,6 +412,7 @@ class FPPDesignerDialog(FPPInspectorMixin, FPPDialogActionsMixin, QDialog):
         self.save_btn = QPushButton(
             "Save Changes" if self._editing_library_id is not None else "Save to FPP Library"
         )
+        self.save_btn.setProperty("primary", True)
         self.save_btn.setDefault(True)
         self.save_btn.clicked.connect(self._on_save_only)
         self.save_as_new_btn = QPushButton("Save As New")

@@ -24,6 +24,7 @@ from gracie_blue.models import (
     GridSpec,
     QuiltDocument,
 )
+from gracie_blue.ui.theme import resolve_parent_palette
 
 GRID_TYPE_LABELS: tuple[tuple[str, str], ...] = (
     ("Square Grid", "square"),
@@ -207,8 +208,10 @@ class NewQuiltDialog(QDialog):
             "Place square, rectangular, or polygon blocks of any size anywhere inside your "
             "quilt canvas, or fill rows, columns, and regions in one click."
         )
+        pal = resolve_parent_palette(parent)
         mod_hint.setWordWrap(True)
-        mod_hint.setStyleSheet("color: #6B7280; font-size: 11px;")
+        mod_hint.setProperty("role", "muted")
+        mod_hint.setStyleSheet(f"color: {pal.text_secondary}; font-size: 11px;")
         mod_form.addRow("", self.snap_together_check)
         mod_form.addRow("Snap Increment:", self.snap_increment_combo)
         mod_form.addRow(mod_hint)
@@ -295,7 +298,8 @@ class NewQuiltDialog(QDialog):
 
         self._tess_hint_label = QLabel()
         self._tess_hint_label.setWordWrap(True)
-        self._tess_hint_label.setStyleSheet("color: #6B7280; font-size: 11px;")
+        self._tess_hint_label.setProperty("role", "muted")
+        self._tess_hint_label.setStyleSheet(f"color: {pal.text_secondary}; font-size: 11px;")
         grid_form.addRow(self._tess_hint_label)
         layout_vbox.addWidget(self._grid_container)
 

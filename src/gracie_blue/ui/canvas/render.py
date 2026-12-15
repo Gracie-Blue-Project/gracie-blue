@@ -157,16 +157,22 @@ class CanvasRenderMixin:
         pad = 12.0 * SCENE_UNITS_PER_INCH
         self._scene.setSceneRect(QRectF(-pad, -pad, quilt_w + 2 * pad, quilt_h + 2 * pad))
 
-        # Subtle drop shadow & backing behind the quilt (shaped when outer border is non-straight)
+        # Soft 3-layer shadow & backing behind quilt (shaped if outer border is non-straight)
+        shadow_layers = (
+            (10.0, 11.0, 14, -22.0),
+            (6.0, 7.0, 22, -21.0),
+            (2.0, 3.0, 32, -20.0),
+        )
         outer_sil = document_outer_silhouette_in(doc)
         if outer_sil is not None and len(outer_sil) >= 3:
             sil_qpoly = self._polygon_from_inches(outer_sil)
-            shadow_poly = QGraphicsPolygonItem(sil_qpoly)
-            shadow_poly.setPos(6.0, 6.0)
-            shadow_poly.setBrush(QBrush(QColor(0, 0, 0, 38)))
-            shadow_poly.setPen(Qt.PenStyle.NoPen)
-            shadow_poly.setZValue(-20.0)
-            self._scene.addItem(shadow_poly)
+            for dx, dy, alpha, z_val in shadow_layers:
+                shadow_poly = QGraphicsPolygonItem(sil_qpoly)
+                shadow_poly.setPos(dx, dy)
+                shadow_poly.setBrush(QBrush(QColor(0, 0, 0, alpha)))
+                shadow_poly.setPen(Qt.PenStyle.NoPen)
+                shadow_poly.setZValue(z_val)
+                self._scene.addItem(shadow_poly)
 
             backing_poly = QGraphicsPolygonItem(sil_qpoly)
             backing_poly.setBrush(QBrush(QColor("#FCFCFA")))
@@ -176,11 +182,12 @@ class CanvasRenderMixin:
             backing_poly.setZValue(-10.0)
             self._scene.addItem(backing_poly)
         else:
-            shadow = QGraphicsRectItem(QRectF(6.0, 6.0, quilt_w, quilt_h))
-            shadow.setBrush(QBrush(QColor(0, 0, 0, 38)))
-            shadow.setPen(Qt.PenStyle.NoPen)
-            shadow.setZValue(-20.0)
-            self._scene.addItem(shadow)
+            for dx, dy, alpha, z_val in shadow_layers:
+                shadow = QGraphicsRectItem(QRectF(dx, dy, quilt_w, quilt_h))
+                shadow.setBrush(QBrush(QColor(0, 0, 0, alpha)))
+                shadow.setPen(Qt.PenStyle.NoPen)
+                shadow.setZValue(z_val)
+                self._scene.addItem(shadow)
 
             backing = QGraphicsRectItem(QRectF(0.0, 0.0, quilt_w, quilt_h))
             backing.setBrush(QBrush(QColor("#FCFCFA")))

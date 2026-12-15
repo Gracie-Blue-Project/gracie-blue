@@ -41,6 +41,7 @@ from gracie_blue.operations.yardage import (
 )
 from gracie_blue.storage.library import LibraryRepository
 from gracie_blue.ui.icons import render_fabric_icon
+from gracie_blue.ui.theme import resolve_parent_palette
 
 
 class SmartStashPlannerDialog(QDialog):
@@ -61,6 +62,7 @@ class SmartStashPlannerDialog(QDialog):
         parent: QWidget | None = None,
     ) -> None:
         super().__init__(parent)
+        self._palette = resolve_parent_palette(parent)
         self._document = document
         self._repo = library_repo
         self._waste_factor = waste_factor
@@ -318,11 +320,11 @@ class SmartStashPlannerDialog(QDialog):
 
             status_item = QTableWidgetItem(cand.feasibility_note)
             if not cand.has_enough_yardage:
-                status_item.setForeground(QColor("#B91C1C"))
+                status_item.setForeground(QColor(self._palette.danger))
             elif not cand.cut_size_feasible:
-                status_item.setForeground(QColor("#B45309"))
+                status_item.setForeground(QColor(self._palette.warning))
             else:
-                status_item.setForeground(QColor("#15803D"))
+                status_item.setForeground(QColor(self._palette.success))
 
             cuts_item = QTableWidgetItem(cand.cuts_summary)
 
@@ -376,11 +378,11 @@ class SmartStashPlannerDialog(QDialog):
             fab_item = QTableWidgetItem(render_fabric_icon(bc.fabric, 18), bc.fabric.name)
             mode_item = QTableWidgetItem(bc.mode)
             if bc.is_seamless:
-                mode_item.setForeground(QColor("#15803D"))
+                mode_item.setForeground(QColor(self._palette.success))
             need_item = QTableWidgetItem(f"{bc.required_yards:.2f} yd")
             have_item = QTableWidgetItem(f"{bc.on_hand_yards:.2f} yd")
             if not bc.is_sufficient:
-                have_item.setForeground(QColor("#B91C1C"))
+                have_item.setForeground(QColor(self._palette.danger))
             det_item = QTableWidgetItem(bc.detail)
             self.backing_table.setItem(row, 0, fab_item)
             self.backing_table.setItem(row, 1, mode_item)

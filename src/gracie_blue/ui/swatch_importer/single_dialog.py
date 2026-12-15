@@ -57,6 +57,7 @@ from gracie_blue.ui.swatch_importer.widgets import (
     SwatchTilePreviewWidget,
     _qimage_to_pil,
 )
+from gracie_blue.ui.theme import resolve_parent_palette
 
 
 class SwatchImportDialog(QDialog):
@@ -128,8 +129,10 @@ class SwatchImportDialog(QDialog):
         img_row.addWidget(browse_btn)
         img_row.addWidget(self.paste_clipboard_btn)
 
+        pal = resolve_parent_palette(parent)
         self.dpi_status_label = QLabel("")
-        self.dpi_status_label.setStyleSheet("color: #2563EB; font-size: 11px;")
+        self.dpi_status_label.setProperty("role", "accent")
+        self.dpi_status_label.setStyleSheet(f"color: {pal.accent}; font-size: 11px;")
 
         self.scale_spin = QDoubleSpinBox()
         self.scale_spin.setRange(0.25, 60.0)
@@ -165,7 +168,8 @@ class SwatchImportDialog(QDialog):
         self.square_crop_check.toggled.connect(self._on_square_crop_toggled)
 
         self.reset_crop_btn = QPushButton("Full")
-        self.reset_crop_btn.setFixedWidth(44)
+        self.reset_crop_btn.setProperty("compact", True)
+        self.reset_crop_btn.setMinimumWidth(48)
         self.reset_crop_btn.setToolTip("Reset crop box to cover the full image")
         self.reset_crop_btn.clicked.connect(self._on_reset_crop_clicked)
 
@@ -324,14 +328,17 @@ class SwatchImportDialog(QDialog):
         prev_header.addWidget(QLabel("Live 3×3 Tile Repeat Preview:"))
         prev_header.addStretch(1)
         self.btn_preview_zoom_out = QPushButton("−")
+        self.btn_preview_zoom_out.setProperty("compact", True)
         self.btn_preview_zoom_out.setFixedWidth(26)
         self.btn_preview_zoom_out.setToolTip("Zoom out swatch tile preview")
         self.btn_preview_zoom_out.clicked.connect(self.tile_preview.zoom_out)
         self.btn_preview_zoom_reset = QPushButton("100%")
-        self.btn_preview_zoom_reset.setFixedWidth(48)
+        self.btn_preview_zoom_reset.setProperty("compact", True)
+        self.btn_preview_zoom_reset.setMinimumWidth(54)
         self.btn_preview_zoom_reset.setToolTip("Reset swatch preview zoom to 100%")
         self.btn_preview_zoom_reset.clicked.connect(self.tile_preview.reset_zoom)
         self.btn_preview_zoom_in = QPushButton("+")
+        self.btn_preview_zoom_in.setProperty("compact", True)
         self.btn_preview_zoom_in.setFixedWidth(26)
         self.btn_preview_zoom_in.setToolTip("Zoom in swatch tile preview")
         self.btn_preview_zoom_in.clicked.connect(self.tile_preview.zoom_in)

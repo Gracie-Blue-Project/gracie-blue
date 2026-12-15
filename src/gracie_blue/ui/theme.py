@@ -2,9 +2,12 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Literal
+from typing import TYPE_CHECKING, Literal
 
 from gracie_blue.paths import ui_asset_path
+
+if TYPE_CHECKING:
+    from PySide6.QtWidgets import QWidget
 
 ThemeName = Literal["light", "dark"]
 CHECKMARK_SVG_PATH = ui_asset_path("checkmark.svg")
@@ -40,53 +43,89 @@ class StudioPalette:
     ruler_minor: str
     ruler_corner_bg: str
     ruler_corner_hover: str
+    danger: str = "#B91C1C"
+    danger_soft: str = "#FEE2E2"
+    warning: str = "#B45309"
+    success: str = "#15803D"
+    scrollbar_handle: str = "#C1BEB8"
+    scrollbar_handle_hover: str = "#9E9B94"
+    gold_highlight: str = "#C8952A"
 
 
 LIGHT_STUDIO = StudioPalette(
     name="light",
-    window_bg="#F3F4F6",
+    window_bg="#F4F3F0",
     surface_bg="#FFFFFF",
     input_bg="#FFFFFF",
-    border="#D1D5DB",
-    border_strong="#9CA3AF",
-    text_primary="#111827",
-    text_secondary="#4B5563",
-    accent="#2563EB",
-    accent_hover="#1D4ED8",
-    accent_soft="#DBEAFE",
+    border="#D6D3CD",
+    border_strong="#A39F96",
+    text_primary="#181A1F",
+    text_secondary="#525760",
+    accent="#2B5B9E",
+    accent_hover="#1F467D",
+    accent_soft="#DCE7F6",
     canvas_surround="#D8DCE3",
-    ruler_bg="#F3F4F6",
-    ruler_border="#CBD5E1",
+    ruler_bg="#F2F1EE",
+    ruler_border="#CECBC4",
     ruler_tick="#475569",
     ruler_minor="#94A3B8",
-    ruler_corner_bg="#E2E8F0",
-    ruler_corner_hover="#CBD5E1",
+    ruler_corner_bg="#E5E3DD",
+    ruler_corner_hover="#D6D3CD",
+    danger="#B91C1C",
+    danger_soft="#FEE2E2",
+    warning="#B45309",
+    success="#15803D",
+    scrollbar_handle="#C1BEB8",
+    scrollbar_handle_hover="#9E9B94",
+    gold_highlight="#C8952A",
 )
 
 DARK_STUDIO = StudioPalette(
     name="dark",
-    window_bg="#1E2025",
-    surface_bg="#262930",
-    input_bg="#1B1D22",
-    border="#3A3F4B",
-    border_strong="#525866",
+    window_bg="#1C1E24",
+    surface_bg="#252830",
+    input_bg="#181A20",
+    border="#373C48",
+    border_strong="#505666",
     text_primary="#F3F4F6",
-    text_secondary="#9CA3AF",
-    accent="#3B82F6",
-    accent_hover="#60A5FA",
-    accent_soft="#1E3A5F",
+    text_secondary="#A1A8B5",
+    accent="#4F83CC",
+    accent_hover="#6B9CE0",
+    accent_soft="#203554",
     canvas_surround="#383C44",
-    ruler_bg="#24272E",
-    ruler_border="#3A3F4B",
+    ruler_bg="#22252C",
+    ruler_border="#373C48",
     ruler_tick="#CBD5E1",
     ruler_minor="#64748B",
-    ruler_corner_bg="#2E323B",
-    ruler_corner_hover="#3D4350",
+    ruler_corner_bg="#2C303A",
+    ruler_corner_hover="#3A404E",
+    danger="#F87171",
+    danger_soft="#451A1A",
+    warning="#FBBF24",
+    success="#4ADE80",
+    scrollbar_handle="#4A5060",
+    scrollbar_handle_hover="#636B7E",
+    gold_highlight="#E0AE42",
 )
 
 
 def get_studio_palette(theme: ThemeName) -> StudioPalette:
     return DARK_STUDIO if theme == "dark" else LIGHT_STUDIO
+
+
+def resolve_parent_palette(parent: QWidget | None = None) -> StudioPalette:
+    """Resolve the active Light or Dark StudioPalette from an optional parent widget."""
+    if parent is not None:
+        theme = getattr(parent, "current_theme", None)
+        if theme not in ("light", "dark"):
+            win = parent.window()
+            theme = getattr(win, "current_theme", None) if win is not None else None
+        if theme in ("light", "dark"):
+            return get_studio_palette(theme)
+        win_col = parent.palette().window().color()
+        if win_col.isValid() and win_col.lightness() < 128:
+            return DARK_STUDIO
+    return LIGHT_STUDIO
 
 
 def build_studio_stylesheet(theme: ThemeName) -> str:
@@ -255,6 +294,37 @@ QPushButton[iconOnly="true"] {{
     min-width: 26px;
     min-height: 26px;
 }}
+QPushButton[compact="true"] {{
+    padding: 2px 5px;
+    min-height: 18px;
+}}
+QPushButton[primary="true"] {{
+    background-color: {p.accent};
+    color: #FFFFFF;
+    border-color: {p.accent};
+    font-weight: 600;
+}}
+QPushButton[primary="true"]:hover {{
+    background-color: {p.accent_hover};
+    border-color: {p.accent_hover};
+}}
+QPushButton[primary="true"]:disabled {{
+    background-color: {disabled_bg};
+    color: {disabled_text};
+    border-color: {disabled_border};
+}}
+QPushButton[danger="true"] {{
+    color: {p.danger};
+    border-color: {p.danger};
+}}
+QPushButton[danger="true"]:hover {{
+    background-color: {p.danger_soft};
+    border-color: {p.danger};
+}}
+QPushButton[danger="true"]:pressed {{
+    background-color: {p.danger};
+    color: #FFFFFF;
+}}
 QPushButton:hover {{
     border-color: {p.accent};
     background-color: {p.accent_soft};
@@ -273,6 +343,22 @@ QPushButton:disabled {{
     color: {disabled_text};
     border-color: {disabled_border};
     background-color: {disabled_bg};
+}}
+QLabel[role="muted"] {{
+    color: {p.text_secondary};
+    font-size: 11px;
+}}
+QLabel[role="section"] {{
+    color: {p.text_primary};
+    font-size: 13px;
+    font-weight: 600;
+}}
+QLabel[role="accent"] {{
+    color: {p.accent};
+    font-weight: 600;
+}}
+QLabel[role="numeric"] {{
+    font-family: "DejaVu Sans Mono", "Consolas", "SF Mono", monospace;
 }}
 QLabel:disabled, QCheckBox:disabled, QRadioButton:disabled {{
     color: {disabled_text};
@@ -442,16 +528,16 @@ QHeaderView::section {{
 
 QGroupBox {{
     border: 1px solid {p.border};
-    border-radius: 5px;
-    margin-top: 8px;
-    padding-top: 8px;
+    border-radius: 6px;
+    margin-top: 10px;
+    padding-top: 10px;
     font-weight: 600;
 }}
 QGroupBox::title {{
     subcontrol-origin: margin;
     left: 8px;
     padding: 0 4px;
-    color: {p.text_primary};
+    color: {p.text_secondary};
 }}
 QGroupBox:disabled {{
     border-color: {disabled_border};
@@ -499,5 +585,43 @@ QStatusBar::item {{
 QScrollArea {{
     border: none;
     background-color: transparent;
+}}
+QScrollBar:vertical {{
+    background: transparent;
+    width: 10px;
+    margin: 2px;
+}}
+QScrollBar::handle:vertical {{
+    background: {p.scrollbar_handle};
+    border-radius: 4px;
+    min-height: 24px;
+}}
+QScrollBar::handle:vertical:hover {{
+    background: {p.scrollbar_handle_hover};
+}}
+QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {{
+    height: 0px;
+}}
+QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical {{
+    background: none;
+}}
+QScrollBar:horizontal {{
+    background: transparent;
+    height: 10px;
+    margin: 2px;
+}}
+QScrollBar::handle:horizontal {{
+    background: {p.scrollbar_handle};
+    border-radius: 4px;
+    min-width: 24px;
+}}
+QScrollBar::handle:horizontal:hover {{
+    background: {p.scrollbar_handle_hover};
+}}
+QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal {{
+    width: 0px;
+}}
+QScrollBar::add-page:horizontal, QScrollBar::sub-page:horizontal {{
+    background: none;
 }}
 """

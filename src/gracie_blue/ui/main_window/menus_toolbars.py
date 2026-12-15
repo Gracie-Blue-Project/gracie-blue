@@ -424,6 +424,7 @@ class MainWindowMenusMixin:
     def _create_status_bar(self) -> None:
         self._hint_label = QLabel()
         self._coords_label = QLabel('0.0" × 0.0"')
+        self._coords_label.setProperty("role", "numeric")
         self.zoom_slider = QSlider(Qt.Orientation.Horizontal)
         self.zoom_slider.setRange(25, 400)
         self.zoom_slider.setValue(100)
@@ -431,6 +432,7 @@ class MainWindowMenusMixin:
         self.zoom_slider.setToolTip("Canvas Zoom (25% – 400%)")
         self.zoom_slider.valueChanged.connect(self._on_zoom_slider_changed)
         self._zoom_label = QLabel("100%")
+        self._zoom_label.setProperty("role", "numeric")
         self._zoom_label.setMinimumWidth(42)
 
         self.value_distribution_bar = ValueDistributionBarWidget(self)

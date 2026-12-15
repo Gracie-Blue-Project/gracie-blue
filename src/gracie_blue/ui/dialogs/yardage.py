@@ -47,6 +47,7 @@ from gracie_blue.storage.export import (
 )
 from gracie_blue.storage.library import LibraryRepository
 from gracie_blue.ui.dialogs.project_spec import ProjectSpecDialog
+from gracie_blue.ui.theme import resolve_parent_palette
 from gracie_blue.ui.workflow_dialogs import WofCuttingDiagramWidget
 
 
@@ -91,10 +92,8 @@ class YardageDialog(QDialog):
         controls.addWidget(self.include_hidden_check)
         controls.addStretch(1)
 
-        dark_mode = getattr(parent, "current_theme", "light") == "dark"
-        from gracie_blue.ui.theme import get_studio_palette
-
-        pal = get_studio_palette("dark" if dark_mode else "light")
+        pal = resolve_parent_palette(parent)
+        self._palette = pal
         self.meta_label = QLabel()
         self.meta_label.setStyleSheet(f"color: {pal.text_secondary};")
         controls.addWidget(self.meta_label)
@@ -258,12 +257,21 @@ class YardageDialog(QDialog):
             f'SA: {r.seam_allowance_in:.2f}"'
         )
         self.table.setRowCount(len(r.entries))
-        status_palette = {
-            "sufficient": ("#DCFCE7", "#166534"),
-            "short": ("#FEF3C7", "#92400E"),
-            "not_owned": ("#FEE2E2", "#991B1B"),
-            "unlinked": ("#F3F4F6", "#4B5563"),
-        }
+        status_palette = (
+            {
+                "sufficient": ("#14532D", "#86EFAC"),
+                "short": ("#451A03", "#FCD34D"),
+                "not_owned": ("#450A0A", "#FCA5A5"),
+                "unlinked": ("#2E323B", "#A1A8B5"),
+            }
+            if self._palette.name == "dark"
+            else {
+                "sufficient": ("#DCFCE7", "#166534"),
+                "short": ("#FEF3C7", "#92400E"),
+                "not_owned": ("#FEE2E2", "#991B1B"),
+                "unlinked": ("#F3F4F6", "#4B5563"),
+            }
+        )
         for row, entry in enumerate(r.entries):
             name_item = QTableWidgetItem(entry.fabric_name)
             swatch_col = QColor(entry.color_hex)
@@ -353,7 +361,8 @@ class YardageDialog(QDialog):
             if len(r.size_warnings) > 3:
                 joined_warns += f" (+{len(r.size_warnings) - 3} more)"
             size_warn_line = (
-                f'<br><span style="color: #B45309;"><b>Size Advisory:</b> {joined_warns}</span>'
+                f'<br><span style="color: {self._palette.warning};">'
+                f"<b>Size Advisory:</b> {joined_warns}</span>"
             )
 
         self.summary_label.setText(
@@ -392,7 +401,7 @@ class YardageDialog(QDialog):
         font.setStrikeOut(checked)
         item.setFont(font)
         if checked:
-            item.setForeground(QColor("#6B7280"))
+            item.setForeground(QColor(self._palette.text_secondary))
         else:
             item.setData(Qt.ItemDataRole.ForegroundRole, None)
 

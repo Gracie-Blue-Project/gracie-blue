@@ -152,6 +152,8 @@ class MainWindow(
         self._workspace_preset: str = "design"
         self._canvas_focus_active: bool = False
         self._pre_focus_dock_visibility: dict[str, bool] = {}
+        self._pre_focus_toolbar_visibility: dict[str, bool] = {}
+        self._pre_focus_rulers_visible: bool = True
         self._syncing_zoom_slider: bool = False
         self._ui_ready: bool = False
         self._refreshing_palette: bool = False
@@ -232,6 +234,16 @@ class MainWindow(
         self._create_toolbar()
         self._create_menus()
         self._create_status_bar()
+
+        # Connect floating Design Wall overlay pill
+        dw_bar = self.canvas_container.design_wall_bar
+        dw_bar.grayscale_toggled.connect(self.action_toggle_grayscale.setChecked)
+        dw_bar.grid_toggled.connect(self.action_toggle_grid.setChecked)
+        dw_bar.fit_requested.connect(self.canvas.fit_quilt_in_view)
+        dw_bar.step_back_requested.connect(self._step_back_design_wall)
+        dw_bar.exit_requested.connect(self.toggle_canvas_focus)
+        self.action_toggle_grayscale.toggled.connect(self._sync_design_wall_bar)
+        self.action_toggle_grid.toggled.connect(self._sync_design_wall_bar)
 
         # Connect canvas signals
         self.canvas.cell_clicked.connect(self._on_cell_clicked)
@@ -514,6 +526,10 @@ class MainWindow(
 
     @property
     def canvas_focus_active(self) -> bool:
+        return self._canvas_focus_active
+
+    @property
+    def design_wall_active(self) -> bool:
         return self._canvas_focus_active
 
     def _mark_modified_and_redraw(

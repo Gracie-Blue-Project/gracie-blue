@@ -35,6 +35,7 @@ from gracie_blue.models import (
 from gracie_blue.ui.dialogs.new_quilt import GRID_TYPE_LABELS
 from gracie_blue.ui.fabric_color_picker import FabricColorPickerDialog
 from gracie_blue.ui.icons import render_fabric_icon
+from gracie_blue.ui.theme import resolve_parent_palette
 
 
 class AddGridLayerDialog(QDialog):
@@ -530,8 +531,10 @@ class AddFPPSectionDialog(QDialog):
             "Pieces are auto-numbered from center outward for Foundation Paper Piecing. "
             "You can adjust sewing order in the Properties pane and export mirrored 1:1 PDFs."
         )
+        pal = resolve_parent_palette(parent)
         hint.setWordWrap(True)
-        hint.setStyleSheet("color: #4B5563;")
+        hint.setProperty("role", "muted")
+        hint.setStyleSheet(f"color: {pal.text_secondary};")
 
         buttons = QDialogButtonBox(
             QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel

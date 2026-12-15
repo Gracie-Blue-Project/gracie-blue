@@ -3,8 +3,8 @@ from __future__ import annotations
 import math
 
 from PySide6.QtCore import QPoint, Qt, Signal
-from PySide6.QtGui import QColor, QFont, QPainter, QPaintEvent, QPen
-from PySide6.QtWidgets import QGridLayout, QPushButton, QWidget
+from PySide6.QtGui import QColor, QFont, QPainter, QPaintEvent, QPen, QResizeEvent
+from PySide6.QtWidgets import QFrame, QGridLayout, QHBoxLayout, QLabel, QPushButton, QWidget
 
 from gracie_blue.models.document import DisplayUnits
 from gracie_blue.operations.units import display_to_inches, inches_to_display
@@ -158,13 +158,91 @@ class CanvasRulerWidget(QWidget):
         if self._cursor_pos_in is not None:
             c_px = (self._cursor_pos_in - min_in) / span_in * span_px
             if 0 <= c_px <= span_px:
-                painter.setPen(QPen(QColor("#2563EB"), 1.5))
+                painter.setPen(QPen(QColor(pal.accent), 1.5))
                 if self._orientation == Qt.Orientation.Horizontal:
                     painter.drawLine(int(c_px), 0, int(c_px), h - 1)
                 else:
                     painter.drawLine(0, int(c_px), w - 1, int(c_px))
 
         painter.end()
+
+
+class DesignWallOverlayBar(QFrame):
+    """Floating bottom pill shown in Design Wall Mode for quick value & step-back checks."""
+
+    grayscale_toggled = Signal(bool)
+    grid_toggled = Signal(bool)
+    fit_requested = Signal()
+    step_back_requested = Signal()
+    exit_requested = Signal()
+
+    def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.setObjectName("DesignWallOverlayBar")
+        layout = QHBoxLayout(self)
+        layout.setContentsMargins(12, 6, 10, 6)
+        layout.setSpacing(6)
+
+        self.title_label = QLabel("Design Wall")
+        self.title_label.setProperty("role", "section")
+
+        self.grayscale_btn = QPushButton("Grayscale")
+        self.grayscale_btn.setCheckable(True)
+        self.grayscale_btn.setProperty("compact", True)
+        self.grayscale_btn.setToolTip("Toggle Grayscale / Value Check (Ctrl+Shift+G)")
+        self.grayscale_btn.toggled.connect(self.grayscale_toggled.emit)
+
+        self.grid_btn = QPushButton("Grid")
+        self.grid_btn.setCheckable(True)
+        self.grid_btn.setProperty("compact", True)
+        self.grid_btn.setToolTip("Show or hide grid guide lines")
+        self.grid_btn.toggled.connect(self.grid_toggled.emit)
+
+        self.fit_btn = QPushButton("Fit")
+        self.fit_btn.setProperty("compact", True)
+        self.fit_btn.setToolTip("Fit entire quilt in view (Ctrl+0)")
+        self.fit_btn.clicked.connect(self.fit_requested.emit)
+
+        self.step_back_btn = QPushButton("Step Back")
+        self.step_back_btn.setProperty("compact", True)
+        self.step_back_btn.setToolTip(
+            "Step back from the quilt (~65% of fit zoom) to judge overall balance and value"
+        )
+        self.step_back_btn.clicked.connect(self.step_back_requested.emit)
+
+        self.exit_btn = QPushButton("Exit (Tab)")
+        self.exit_btn.setProperty("compact", True)
+        self.exit_btn.setProperty("primary", True)
+        self.exit_btn.setToolTip("Exit Design Wall Mode and restore panels (Tab)")
+        self.exit_btn.clicked.connect(self.exit_requested.emit)
+
+        layout.addWidget(self.title_label)
+        layout.addWidget(self.grayscale_btn)
+        layout.addWidget(self.grid_btn)
+        layout.addWidget(self.fit_btn)
+        layout.addWidget(self.step_back_btn)
+        layout.addWidget(self.exit_btn)
+        self.set_theme("light")
+
+    def set_theme(self, theme: ThemeName) -> None:
+        pal = get_studio_palette(theme)
+        self.setStyleSheet(
+            f"#DesignWallOverlayBar {{ "
+            f"background-color: {pal.surface_bg}; "
+            f"border: 1px solid {pal.border_strong}; "
+            f"border-radius: 14px; "
+            f"}}"
+        )
+
+    def sync_state(self, *, grayscale: bool, grid_visible: bool) -> None:
+        self.grayscale_btn.blockSignals(True)
+        self.grid_btn.blockSignals(True)
+        try:
+            self.grayscale_btn.setChecked(bool(grayscale))
+            self.grid_btn.setChecked(bool(grid_visible))
+        finally:
+            self.grayscale_btn.blockSignals(False)
+            self.grid_btn.blockSignals(False)
 
 
 class CanvasRulerContainer(QWidget):
@@ -198,8 +276,30 @@ class CanvasRulerContainer(QWidget):
         grid.addWidget(self.v_ruler, 1, 0)
         grid.addWidget(canvas, 1, 1)
 
+        self.design_wall_bar = DesignWallOverlayBar(self)
+        self.design_wall_bar.hide()
+
         canvas.viewport_changed.connect(self.refresh_rulers)
         canvas.cursor_moved_in.connect(self._on_cursor_moved)
+
+    def _reposition_design_wall_bar(self) -> None:
+        self.design_wall_bar.adjustSize()
+        bw = self.design_wall_bar.width()
+        bh = self.design_wall_bar.height()
+        x = max(8, (self.width() - bw) // 2)
+        y = max(8, self.height() - bh - 16)
+        self.design_wall_bar.move(x, y)
+
+    def set_design_wall_overlay_visible(self, visible: bool) -> None:
+        self.design_wall_bar.setVisible(visible)
+        if visible:
+            self._reposition_design_wall_bar()
+            self.design_wall_bar.raise_()
+
+    def resizeEvent(self, event: QResizeEvent) -> None:
+        super().resizeEvent(event)
+        if self.design_wall_bar.isVisible():
+            self._reposition_design_wall_bar()
 
     @property
     def rulers_visible(self) -> bool:
@@ -217,6 +317,7 @@ class CanvasRulerContainer(QWidget):
         pal = get_studio_palette(theme)
         self.h_ruler.set_theme(theme)
         self.v_ruler.set_theme(theme)
+        self.design_wall_bar.set_theme(theme)
         self.unit_button.setStyleSheet(
             f"QPushButton {{ background: {pal.ruler_corner_bg}; border: none; "
             f"border-right: 1px solid {pal.ruler_border}; "

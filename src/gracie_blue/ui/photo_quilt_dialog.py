@@ -35,6 +35,7 @@ from gracie_blue.operations.photo_quilt import (
     generate_photo_mosaic_quilt,
 )
 from gracie_blue.ui.dialogs import IMAGE_FILE_FILTER
+from gracie_blue.ui.theme import resolve_parent_palette
 
 
 def _pil_to_qpixmap(img: Image.Image) -> QPixmap:
@@ -62,6 +63,7 @@ class PhotoToQuiltDialog(QDialog):
         self._fpp_result: PhotoFPPResult | None = None
         self._action_choice: str = ""
 
+        pal = resolve_parent_palette(parent)
         self.setWindowTitle("Photo-to-Quilt Studio — Mosaic & Geometric FPP")
         self.resize(940, 640)
 
@@ -71,8 +73,10 @@ class PhotoToQuiltDialog(QDialog):
         self.load_photo_btn.setToolTip("Select a photograph or artwork to convert")
         self.load_photo_btn.clicked.connect(self._on_browse_photo)
         self.photo_path_label = QLabel("No photo selected")
-        self.photo_path_label.setStyleSheet("color: #6B7280;")
+        self.photo_path_label.setProperty("role", "muted")
+        self.photo_path_label.setStyleSheet(f"color: {pal.text_secondary};")
         self.generate_btn = QPushButton("Generate Preview")
+        self.generate_btn.setProperty("primary", True)
         self.generate_btn.setEnabled(False)
         self.generate_btn.setToolTip("Recompute mosaic quilt or geometric FPP preview")
         self.generate_btn.clicked.connect(self.generate_preview)
@@ -238,7 +242,8 @@ class PhotoToQuiltDialog(QDialog):
             "seam allowances, and tree-ordered joining instructions."
         )
         fpp_note.setWordWrap(True)
-        fpp_note.setStyleSheet("color: #4B5563;")
+        fpp_note.setProperty("role", "muted")
+        fpp_note.setStyleSheet(f"color: {pal.text_secondary};")
         self._fpp_form = fpp_form
         fpp_form.addRow("Finished Width:", self.fpp_width_spin)
         fpp_form.addRow("Finished Height:", self.fpp_height_spin)
@@ -281,10 +286,6 @@ class PhotoToQuiltDialog(QDialog):
         img_row.addWidget(out_box, 1)
         prev_layout.addLayout(img_row, 1)
 
-        from gracie_blue.ui.theme import get_studio_palette
-
-        dark_mode = getattr(parent, "current_theme", "light") == "dark"
-        pal = get_studio_palette("dark" if dark_mode else "light")
         self.summary_label = QLabel("Choose a photo and click Generate Preview.")
         self.summary_label.setWordWrap(True)
         self.summary_label.setStyleSheet(
@@ -301,6 +302,7 @@ class PhotoToQuiltDialog(QDialog):
         btn_row = QHBoxLayout()
         btn_row.addStretch(1)
         self.create_quilt_btn = QPushButton("Create Mosaic Quilt")
+        self.create_quilt_btn.setProperty("primary", True)
         self.create_quilt_btn.setEnabled(False)
         self.create_quilt_btn.clicked.connect(lambda: self._finish_with("create_quilt"))
 
@@ -320,6 +322,7 @@ class PhotoToQuiltDialog(QDialog):
         self.save_fpp_btn.clicked.connect(lambda: self._finish_with("save_fpp"))
 
         self.place_fpp_btn = QPushButton("Save && Place on Quilt")
+        self.place_fpp_btn.setProperty("primary", True)
         self.place_fpp_btn.setEnabled(False)
         self.place_fpp_btn.clicked.connect(lambda: self._finish_with("place_fpp"))
 

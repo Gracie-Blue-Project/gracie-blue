@@ -29,7 +29,7 @@ Referenced by [ROADMAP.md](ROADMAP.md).
 ---
 
 ## Feature Wishlist & Exploratory R&D
-*Bigger features and future capabilities to consider beyond Phases 5–6. Note: Designer UX Consistency, Solid Background Layers, Layer Relationships & Grouping, Strip Quilt Grids, Reusable Color Palettes, and Expanded Grid Rotations/Symmetries have been promoted to [ROADMAP.md](ROADMAP.md) (Milestones 27–33).*
+*Bigger features and future capabilities to consider beyond Phases 5–6. Note: Designer UX Consistency, Solid Background Layers, Layer Relationships & Grouping, Strip Quilt Grids, Reusable Color Palettes, Expanded Grid Rotations/Symmetries, Studio Theme Polish, Fabric Library Refinement, and Photo-to-Quilt v2 have been promoted to [ROADMAP.md](ROADMAP.md) (Milestones 27–36).*
 
 - [ ] *(Add new exploratory ideas here!)*
 - [ ] **Plugin / module system:** Allow users to write and load custom modules/plugins for Gracie Blue once core layer, motif, palette, and grid APIs stabilize.

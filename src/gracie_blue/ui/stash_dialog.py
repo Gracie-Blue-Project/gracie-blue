@@ -48,6 +48,7 @@ from gracie_blue.operations.stash_planner import (
 from gracie_blue.operations.yardage import format_yardage_fraction, round_up_eighth_yard
 from gracie_blue.storage.library import LibraryRepository
 from gracie_blue.ui.icons import render_fabric_icon
+from gracie_blue.ui.theme import resolve_parent_palette
 
 BUNDLE_PRESETS: tuple[tuple[str, StashCutKind, float, float, int, str], ...] = (
     ('Fat Quarter Bundle (18" × 22" each)', "fat_quarter", 22.0, 18.0, 1, "FQ Bundle"),
@@ -86,6 +87,7 @@ class StashManagerDialog(QDialog):
     ) -> None:
         super().__init__(parent)
         self._repo = library_repo
+        self._palette = resolve_parent_palette(parent)
         self._fabrics_by_id: dict[int, Fabric] = {}
         self._visible_items: list[StashItem] = []
         self._visible_transactions: list[StashTransaction] = []
@@ -101,8 +103,9 @@ class StashManagerDialog(QDialog):
         header_row = QHBoxLayout()
         self.summary_label = QLabel()
         self.summary_label.setStyleSheet(
-            "font-weight: 600; padding: 6px 10px; border-radius: 4px; "
-            "background: #EFF6FF; color: #1E3A8A;"
+            f"font-weight: 600; padding: 6px 10px; border-radius: 4px; "
+            f"background: {self._palette.accent_soft}; color: {self._palette.text_primary}; "
+            f"border: 1px solid {self._palette.border};"
         )
         self.search_edit = QLineEdit()
         self.search_edit.setPlaceholderText("Filter stash by fabric, bin/location, or cut…")
@@ -154,7 +157,8 @@ class StashManagerDialog(QDialog):
         self.shorthand_add_button.setToolTip("Parse the shorthand line and add to stash")
         self.shorthand_add_button.clicked.connect(self.add_cut_from_shorthand)
         self.shorthand_feedback_label = QLabel("")
-        self.shorthand_feedback_label.setStyleSheet("color: #4B5563;")
+        self.shorthand_feedback_label.setProperty("role", "muted")
+        self.shorthand_feedback_label.setStyleSheet(f"color: {self._palette.text_secondary};")
         quick_row.addWidget(QLabel("Quick Add:"))
         quick_row.addWidget(self.shorthand_edit, 1)
         quick_row.addWidget(self.shorthand_add_button)
@@ -227,7 +231,8 @@ class StashManagerDialog(QDialog):
         self.qty_spin.valueChanged.connect(self._update_length_yard_preview)
 
         self.length_yard_label = QLabel("= 1.00 yd")
-        self.length_yard_label.setStyleSheet("color: #4B5563;")
+        self.length_yard_label.setProperty("role", "muted")
+        self.length_yard_label.setStyleSheet(f"color: {self._palette.text_secondary};")
 
         self.location_edit = QLineEdit()
         self.location_edit.setPlaceholderText("e.g. Bin B / Solids Shelf")

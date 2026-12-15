@@ -103,6 +103,7 @@ from gracie_blue.ui.theme import (
     ThemeName,
     build_studio_stylesheet,
     get_studio_palette,
+    resolve_parent_palette,
 )
 from gracie_blue.ui.tool_options import FreeformDrawMode, RotateClickAction, ToolOptionsBar
 from gracie_blue.ui.workflow_dialogs import (
@@ -201,5 +202,6 @@ __all__ = [
     "render_fpp_pattern_icon",
     "render_tool_icon",
     "render_ui_icon",
+    "resolve_parent_palette",
     "text_to_applique_shapes",
 ]

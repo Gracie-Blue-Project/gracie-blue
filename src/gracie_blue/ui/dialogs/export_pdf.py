@@ -20,6 +20,7 @@ from gracie_blue.storage.export import (
     compute_tile_grid,
 )
 from gracie_blue.storage.export.fpp_pdf import _resolve_fpp_sections
+from gracie_blue.ui.theme import resolve_parent_palette
 
 
 class ExportPdfDialog(QDialog):
@@ -79,8 +80,10 @@ class ExportPdfDialog(QDialog):
         self.overlap_spin.setSuffix('"')
         self.overlap_spin.setValue(0.25)
 
+        pal = resolve_parent_palette(parent)
         self.preview_label = QLabel()
-        self.preview_label.setStyleSheet("color: #1D4ED8; font-weight: bold;")
+        self.preview_label.setProperty("role", "accent")
+        self.preview_label.setStyleSheet(f"color: {pal.accent}; font-weight: bold;")
 
         form = QFormLayout()
         form.addRow("Export Mode:", self.mode_combo)

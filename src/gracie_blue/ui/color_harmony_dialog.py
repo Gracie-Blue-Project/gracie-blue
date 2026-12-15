@@ -25,6 +25,7 @@ from gracie_blue.operations.color_harmony import (
     extract_hero_print_palette,
 )
 from gracie_blue.ui.icons import render_fabric_icon
+from gracie_blue.ui.theme import resolve_parent_palette
 
 
 class ValueDistributionBarWidget(QWidget):
@@ -82,12 +83,13 @@ class ValueDistributionBarWidget(QWidget):
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
         rect = QRectF(1.0, 2.0, self.width() - 2.0, self.height() - 4.0)
+        pal = resolve_parent_palette(self.parentWidget())
 
         if self._dist.is_empty:
-            painter.setBrush(QBrush(QColor("#E5E7EB")))
-            painter.setPen(QPen(QColor("#9CA3AF"), 1.0))
+            painter.setBrush(QBrush(QColor(pal.surface_bg)))
+            painter.setPen(QPen(QColor(pal.border_strong), 1.0))
             painter.drawRoundedRect(rect, 3.0, 3.0)
-            painter.setPen(QColor("#4B5563"))
+            painter.setPen(QColor(pal.text_secondary))
             painter.drawText(rect, Qt.AlignmentFlag.AlignCenter, "L / M / D")
             painter.end()
             return
@@ -113,7 +115,7 @@ class ValueDistributionBarWidget(QWidget):
                 painter.drawText(seg_rect, Qt.AlignmentFlag.AlignCenter, f"{prefix}{pct:.0f}")
             x += seg_w
 
-        painter.setPen(QPen(QColor("#6B7280"), 1.0))
+        painter.setPen(QPen(QColor(pal.border_strong), 1.0))
         painter.setBrush(Qt.BrushStyle.NoBrush)
         painter.drawRoundedRect(rect, 3.0, 3.0)
         painter.end()
@@ -133,6 +135,7 @@ class HeroPaletteDialog(QDialog):
         parent: QWidget | None = None,
     ) -> None:
         super().__init__(parent)
+        self._palette = resolve_parent_palette(parent)
         self._hero = hero_fabric
         self._library_fabrics = list(library_fabrics)
         self._stash_ids = set(stash_ids or ())
@@ -231,7 +234,7 @@ class HeroPaletteDialog(QDialog):
             stash_item = QTableWidgetItem("In Stash" if m.in_stash else "Library")
             stash_item.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
             if m.in_stash:
-                stash_item.setForeground(QColor("#15803D"))
+                stash_item.setForeground(QColor(self._palette.success))
 
             self.table.setItem(row, 0, ext_item)
             self.table.setItem(row, 1, role_item)
