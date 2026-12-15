@@ -5,11 +5,12 @@ Contact: graciebluequiltstudio@proton.me
 Software License
 ----------------
 The Gracie Blue software source code, bundled icons, and executable packages
-are licensed under the PolyForm Noncommercial License 1.0.0 (see LICENSE).
+are licensed under the GNU General Public License v3.0 or later
+(GPL-3.0-or-later; see LICENSE).
 
 Artist & User Output Clarification
 ----------------------------------
-The PolyForm Noncommercial License applies strictly to the Gracie Blue
+The GNU General Public License applies strictly to the Gracie Blue
 software itself (its code, binaries, and derivative software).
 
 It does NOT claim any ownership over or restrict what you create *using*

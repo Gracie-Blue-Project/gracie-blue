@@ -56,12 +56,15 @@ A practical field guide for capturing color-accurate, true-to-scale fabric swatc
 
 ## Importing Into Gracie Blue Today
 
-- **Single Swatch (with Calibration & Tile Check):** Click **`+ Add`** in the Fabric Palette (or **Library → Import / Add Fabric Swatch…**):
-  1. Browse for your photo/scan.
-  2. Drag the **Crop** box inside your `6"×6"` ruler or fabric area.
-  3. Toggle **Level uneven lighting** if it was a phone photo with slight shadows.
-  4. Either enter the known cropped width (`4.0"`, `6.0"`, etc.) **or** switch to **Calibrate Scale (Ruler)** and drag a line across a known inch span (e.g., `2"` on your cutting mat or ruler).
-  5. Check the live **3×3 Repeat Preview** to make sure seams and scale look natural, then click **Save**.
-- **Folder Batch Import:** Click **`Batch`** in the Fabric Palette (or **Library → Batch Import Fabrics…**) to import an entire folder of cropped swatches at once with shared **Manufacturer**, **Collection**, **Fabric Type**, **WOF (`42"` / `44"` / `108"`)**, **Swatch Scale**, and optional **Auto Lighting Level**.
+- **Single Swatch (with Crop, Auto-Ruler Calibration & Repeat Zoom):** Click **`+`** in the Fabric Palette (or **Library → Fabrics & Swatches → Import / Add Fabric Swatch…**), drag an image in, or paste from clipboard (`Ctrl+V`):
+  1. Drag the **8-handle Crop Box** inside your fabric area (toggle **1:1 Square** lock for square swatch tiles or uncheck for freeform rectangular crops).
+  2. Toggle **Level uneven lighting** if it was a phone photo with slight shadows, or use **4-Corner Perspective** / **White-Balance Eyedropper** if needed.
+  3. Set physical scale using any of three methods:
+     - **Auto-Detect Ruler:** If a quilting ruler appears beside your fabric, click **Auto-Detect Ruler** to detect tick spacing (`in` or `cm`) automatically, calibrate scale, and click **Crop Ruler Out** to trim the ruler away.
+     - **Manual Ruler Span:** Draw a calibration line across a known `in` or `cm` distance on a ruler/mat in the image.
+     - **Direct Repeat Width:** Enter the cropped swatch width directly (`4.0"`, `6.0"`, etc.).
+  4. Inspect seams and motif size in the **Live `3×3` Tile Repeat Preview** (scroll wheel or `−` / `100%` / `+` zooms `0.5×–3.0×`), then click **Save**.
+- **Edit or Re-Calibrate Existing Fabrics:** Open **Fabric Library Studio (`Ctrl+Shift+L`)**, select any fabric, click **Crop & Scale…** to refine crop or scale later, or use **Gallery** (`48–180 px` tiles) and **Compare (`2×2` Block Audition)** to evaluate print scale side by side.
+- **Folder Batch Import:** Click **Batch Import** in the Fabric Palette (or **Library → Fabrics & Swatches → Batch Import Fabrics…**) to import an entire folder of cropped swatches at once with shared **Manufacturer**, **Collection**, **Fabric Type**, **WOF (`42"` / `44"` / `108"`)**, **Swatch Scale**, and optional **Auto Lighting Level**.
 
-> **Storage Note:** Gracie Blue copies, deduplicates (by SHA-256 hash), and stores normalized tiles + fast thumbnails in `~/.local/share/gracie-blue/swatches/`. Once imported, you can safely move or delete the temporary inbox photos on your phone or in `~/Downloads` without breaking any quilts!
+> **Storage Note:** Gracie Blue copies, deduplicates (by SHA-256 hash), and stores normalized tiles + fast thumbnails in your app data folder (`~/.local/share/gracie-blue/swatches/` on Linux, `%LOCALAPPDATA%\gracie-blue\swatches\` on Windows, `~/Library/Application Support/gracie-blue/swatches/` on macOS). Once imported, you can safely move or delete the temporary inbox photos without breaking any quilts.

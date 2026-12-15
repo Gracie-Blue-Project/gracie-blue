@@ -45,6 +45,22 @@ and Foundation Paper Pieced (FPP) quilts with accurate yardage and 1:1 printable
 - Switch display units between **Inches (`in`)**, **Millimeters (`mm`)**, and **Centimeters
   (`cm`)** via **Settings → Display Units** or by clicking the top-left ruler corner button.
 
+### Layers & Properties Panels
+- Use **Layers** to add, reorder, hide, lock, adjust opacity, duplicate, or delete layers. Select a
+  layer row and press **`Space`** to toggle visibility, **`F2`** to rename, or **`Delete`** to
+  remove; right-click any layer for **Solo Layer (Toggle Others)**, **Show All Layers**, and
+  **Unlock All Layers**.
+- **Properties** puts **Units** and compact `W × H` **Canvas Size** inside a **Quilt Canvas**
+  header with live dimensions. Locked layers show a notice banner with a 1-click **Unlock** button.
+
+### History Timeline & Pinned Snapshots
+- Open the **History** tab (docked behind **Layers**) to inspect step timestamps, filter steps by
+  label, click any state to jump to it, or jump back to Step 1 with the **Initial State** button.
+- Pin key milestones with **Edit → Save History Snapshot… (`Ctrl+Alt+S`)** (or the **History**
+  snapshot button / step right-click menu). Pinned snapshots survive timeline branching and step
+  limits, and restore as undoable edits. Right-click steps to **Rename Step…** or **Delete States
+  After This**, or use **Clear History** to collapse the timeline while keeping your snapshots.
+
 ---
 
 <a id="canvas-tools"></a>
@@ -164,6 +180,15 @@ Add new grid layers via **Layer → Add Square Grid Layer** or **Layer → Add C
 
 # 4. Borders, Appliqué & Quilting Overlay
 
+## Background Layers (Solid or Fabric)
+- Add a bottom backdrop via **Layer → Add Background Layer** (or the **Layers** `+` menu) using
+  any Sketch solid color or Library fabric swatch.
+- Leave **Fit to Quilt Canvas** checked so the background tracks quilt resizes automatically, or set
+  custom rectangle bounds for split backgrounds and medallion panels.
+- Choose **Whole Piece / Appliqué Backing** vs **Visual Only** yardage mode so uncut wholecloth
+  backgrounds count toward yardage while visual-only backdrops behind pieced grids never
+  double-count fabric.
+
 ## Stacked Borders
 - Choose **Layer → Add Border Layer…** to wrap a solid or pieced border around your quilt
   (multiple borders stack automatically from inside out, expanding the quilt canvas and keeping
@@ -267,7 +292,10 @@ Open the Block Designer via **Library → Design New Block… (`Ctrl+B`)**, or c
 - Expand **Start From Existing Block** to modify any built-in block as a starting point, or
   expand **Import & Tracing** to import an **SVG** vector block or load a translucent tracing
   image.
-- Use **Mouse Wheel** to zoom, **`Space+Drag`** to pan, and **`Ctrl+0`** to fit.
+- Use **Mouse Wheel** to zoom, **`Space+Drag`** to pan, **`Ctrl+0`** to fit, **`I` / `Alt+Click`**
+  for Eyedropper, and **`H`** to toggle any tracing reference image. Both **Block Designer** and
+  **FPP Designer** share dynamic `> 6` color slots and consistent **Save** / **Save As New** /
+  **Save & Use/Place** buttons.
 
 ---
 
@@ -314,6 +342,8 @@ Open the workshop via **Library → FPP Designer Workshop…** or click **+** / 
   Mirrored FPP Templates PDF…** for FPP layers on a quilt) to generate a complete packet:
   **Page 1 Colored Assembly Key**, **Step-by-Step Section Joining Guide**, and **1:1 Mirrored
   Tiled Section Sheets** with exact angled `1/4"` seam allowances and `1"` calibration squares.
+- Press **`I` / `Alt+Click`** anytime to sample an FPP piece color or **`H`** to hide/show the
+  tracing photo; save cleanly with **Save**, **Save As New**, or **Save & Place**.
 
 ---
 
@@ -353,23 +383,33 @@ quilt pattern matched to your fabric library or personal stash.
 
 # 8. Fabrics, Fussy Cutting & Color Harmony
 
-## Palette Browser (Blocks, FPP, Fabrics & Colors)
+## Palette Browser, Zoom & Fabric Library Studio
 - **Blocks**, **FPP**, and **Fabrics** support **Instant Search**, **Category Filters**,
   **Sorting**, and a **Grid / List View** toggle in their headers.
+- Adjust fabric swatch scale directly in the sidebar with the **Thumb** slider (`24–96 px`) or
+  **`Ctrl+Scroll`** over the list.
+- Open **Fabric Library Studio (`Ctrl+Shift+L`)** (via **Library → Fabrics & Swatches → Fabric
+  Library Studio…** or the palette header button) for a full-window workspace with resizable Gallery
+  tiles (`48–180 px`), a **Color & Value Map**, **Compare & 2×2 Block Audition** (with ΔE
+  contrast), **Stash View**, **Cleanup & Tags** (duplicate finder + restore starter fabrics),
+  persistent fabric deletion, and CSV/JSON export.
 - Switch to the **Colors** tab next to **Fabrics** to sketch freely with curated artist hues
   or any custom **Color Wheel** swatch without cluttering your fabric library. Click **Find
   Closest Fabric…** or **Match Quilt…** (**Pattern → Color & Fabric Tools → Match Sketch
   Colors to Real Fabrics…**) to match ideal sketch colors to the closest real Library or
   Personal Stash fabrics via CIE L*a*b* color matching.
-- Right-click any fabric swatch for quick stash actions, favorite toggling, **Find Closest
-  Fabrics…**, or **Extract Matching Palette…**.
+- Right-click any fabric swatch for quick stash actions, favorite toggling, deleting, **Find
+  Closest Fabrics…**, or **Extract Matching Palette…**.
 
-## Importing & Calibrating Patterned Swatches
-- Use **Library → Fabrics & Swatches → Add Fabric Swatch…** to import a photo of real fabric,
-  crop it cleanly, and calibrate its physical print repeat size (e.g., `4.0"` repeat) so it
-  renders true-to-scale on your quilt.
-- Use **Batch Import Fabrics…** to import an entire folder of swatch images or a CSV/JSON
-  solids color card at once.
+## Importing, Cropping & Ruler-Calibrating Swatches
+- Use **Library → Fabrics & Swatches → Add Fabric Swatch…** (or paste with `Ctrl+V` / drag an
+  image in) to crop with the interactive **8-handle Crop Box** (toggle **1:1 Square** lock or free
+  aspect), level uneven phone lighting, and calibrate physical scale (`in` or `cm`).
+- If your photo includes a quilting ruler beside the fabric, click **Auto-Detect Ruler** to detect
+  tick spacing automatically, scale the swatch accurately, and **Crop Ruler Out** in one step.
+- Inspect seams and motif size with the zoomable **`3×3` Tile Repeat Preview** (`0.5×–3.0×` via
+  scroll wheel or `−`/`100%`/`+` buttons).
+- Use **Batch Import Fabrics…** to import a folder of swatch images or a CSV/JSON solids color card.
 
 ## Fussy Cutting Patterned Fabrics
 - **Right-Click** any patch, appliqué shape, or FPP piece while using **Recolor (`G`)** or

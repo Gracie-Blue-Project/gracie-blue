@@ -58,7 +58,9 @@ def test_release_assets_icons_licenses_and_exif_scrubbing() -> None:
         target = repo / rel
         assert target.is_file() and target.stat().st_size > 0, f"Missing release file: {rel}"
 
-    assert "PolyForm Noncommercial License 1.0.0" in (repo / "LICENSE").read_text(encoding="utf-8")
+    license_text = (repo / "LICENSE").read_text(encoding="utf-8")
+    assert "GNU GENERAL PUBLIC LICENSE" in license_text
+    assert "Version 3, 29 June 2007" in license_text
 
     portrait = paths.asset_path("gracie-blue-herself.jpg")
     assert portrait.is_file()

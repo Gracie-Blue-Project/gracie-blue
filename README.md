@@ -2,7 +2,7 @@
 
 **Gracie Blue** is an early-beta (`v0.1.0-beta`), cross-platform desktop quilt design studio for **Windows, macOS, and Linux**.
 
-It aims to be a practical, free-for-noncommercial-use workshop for designing traditional, modern, curved, appliqué, and Foundation Paper Pieced (FPP) quilts — without locking your designs, fabric stash data, or patterns behind a proprietary format or subscription.
+It aims to be a practical, free, open-source workshop for designing traditional, modern, curved, appliqué, and Foundation Paper Pieced (FPP) quilts — without locking your designs, fabric stash data, or patterns behind a proprietary format or subscription.
 
 ![Gracie Blue Screenshot](assets/Gracie%20Blue%20Screenshot.png)
 
@@ -16,7 +16,7 @@ Gracie Blue's goals are simple:
 
 1. **Be genuinely useful at the cutting table:** Help plan quilt layouts, track real fabric swatches and yardage stash, test colors/value contrast, draft blocks and zero-Y-seam FPP templates, and generate cutting charts and 1:1 printable PDFs.
 2. **Respect your work and data:** Store projects in plain, self-contained JSON (`.gracie`) alongside a local SQLite library (`library.db`) on your own machine — no cloud lock-in, accounts, or telemetry.
-3. **Keep artist rights unambiguous:** The software itself is noncommercial-licensed, while every quilt, block, PDF, and image you create belongs **100% to you**.
+3. **Keep artist rights unambiguous:** Gracie Blue is open source under GNU GPLv3 (free for personal and commercial quilting alike), while every quilt, block, PDF, and image you create belongs **100% to you**.
 
 ---
 
@@ -104,7 +104,7 @@ QT_QPA_PLATFORM=offscreen uv run pytest -q
 
 ## License & Artist Rights
 
-- **Software License:** Gracie Blue is licensed under the **[PolyForm Noncommercial License 1.0.0](LICENSE)** (`PolyForm-Noncommercial-1.0.0`). You are free to use, study, modify, and share the software for any non-commercial purpose (personal, hobbyist, educational, or nonprofit). Commercial sale, paid redistribution, or commercial hosting of the software itself is not permitted.
+- **Software License:** Gracie Blue is licensed under the **[GNU General Public License v3.0](LICENSE)** (`GPL-3.0-or-later`). You may use Gracie Blue freely for personal, educational, or commercial quilting work. Any distributed modifications or derivative software must remain open source under the same GPLv3 terms so improvements stay free for everyone.
 - **Your Quilts & Artwork Belong 100% to You:** See [NOTICE](NOTICE). Any quilts, `.gracie` project files, block designs, exported PNG/SVG artwork, and printed PDFs you create with Gracie Blue belong entirely to you — you may freely share, exhibit, teach with, or sell physical quilts and patterns you design yourself.
 - **Third-Party Libraries:** See [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md) for PySide6 (Qt / LGPLv3) and Pillow notices.
 
