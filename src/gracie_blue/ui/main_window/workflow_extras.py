@@ -159,8 +159,13 @@ class MainWindowWorkflowMixin:
         return cw
 
     def _on_manage_colorways(self) -> None:
-        dialog = ColorwaysDialog(self._document, parent=self)
+        dialog = ColorwaysDialog(
+            self._document,
+            library_repo=self._library_repo,
+            parent=self,
+        )
         dialog.colorways_changed.connect(self._on_colorways_updated)
+        dialog.palettes_changed.connect(self.refresh_saved_palettes)
         dialog.exec()
 
     def _on_colorways_updated(self) -> None:
@@ -272,8 +277,10 @@ class MainWindowWorkflowMixin:
         dialog = PhotoToQuiltDialog(
             library_fabrics=self._library_repo.list_fabrics(),
             stash_ids=self._library_repo.stash_fabric_ids(),
+            library_repo=self._library_repo,
             parent=self,
         )
+        dialog.palette_saved.connect(lambda _p: self.refresh_saved_palettes())
         if dialog.exec() != PhotoToQuiltDialog.DialogCode.Accepted:
             return
 

@@ -25,6 +25,7 @@ from PySide6.QtWidgets import (
 
 from gracie_blue.models import (
     Block,
+    ColorPalette,
     Fabric,
     FPPPattern,
 )
@@ -39,6 +40,7 @@ from gracie_blue.ui.palette.fabric_model import (
     _VirtualizedFabricView,
 )
 from gracie_blue.ui.palette.filters import PaletteFilterMixin
+from gracie_blue.ui.palette.palettes_tab import SavedPalettesTabWidget
 from gracie_blue.ui.theme import ThemeName
 
 
@@ -79,6 +81,14 @@ class AssetPaletteWidget(PaletteFilterMixin, PaletteActionsMixin, QWidget):
     export_fpp_pack_single_requested = Signal(object)  # FPPPattern
     export_fpp_pdf_requested = Signal(object)  # FPPPattern
     active_placeable_changed = Signal()
+    palette_apply_quilt_requested = Signal(int, str)  # palette_id, mapping_mode
+    palette_apply_selection_requested = Signal(int, str)  # palette_id, mapping_mode
+    palette_create_colorway_requested = Signal(int, str)  # palette_id, mapping_mode
+    palette_new_requested = Signal()
+    palette_save_from_quilt_requested = Signal()
+    palette_edit_requested = Signal(int)  # palette_id
+    palette_duplicate_requested = Signal(int)  # palette_id
+    palette_delete_requested = Signal(int)  # palette_id
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -507,10 +517,29 @@ class AssetPaletteWidget(PaletteFilterMixin, PaletteActionsMixin, QWidget):
         colors_layout.addWidget(self.sketch_color_list, 1)
         colors_layout.addLayout(sketch_actions_row)
 
+        self.palettes_tab = SavedPalettesTabWidget(self)
+        self.palettes_tab.apply_quilt_requested.connect(self.palette_apply_quilt_requested.emit)
+        self.palettes_tab.apply_selection_requested.connect(
+            self.palette_apply_selection_requested.emit
+        )
+        self.palettes_tab.create_colorway_requested.connect(
+            self.palette_create_colorway_requested.emit
+        )
+        self.palettes_tab.new_palette_requested.connect(self.palette_new_requested.emit)
+        self.palettes_tab.save_from_quilt_requested.connect(
+            self.palette_save_from_quilt_requested.emit
+        )
+        self.palettes_tab.edit_palette_requested.connect(self.palette_edit_requested.emit)
+        self.palettes_tab.duplicate_palette_requested.connect(
+            self.palette_duplicate_requested.emit
+        )
+        self.palettes_tab.delete_palette_requested.connect(self.palette_delete_requested.emit)
+
         self.lower_tabs = QTabWidget()
         self.lower_tabs.setDocumentMode(True)
         self.lower_tabs.addTab(fabrics_container, "Fabrics")
         self.lower_tabs.addTab(colors_container, "Colors")
+        self.lower_tabs.addTab(self.palettes_tab, "Palettes")
         self.lower_tabs.currentChanged.connect(self._on_lower_tab_changed)
 
         splitter = QSplitter(Qt.Orientation.Vertical)
@@ -574,6 +603,10 @@ class AssetPaletteWidget(PaletteFilterMixin, PaletteActionsMixin, QWidget):
         self._fpp_patterns = list(patterns)
         self._fpp_icon_cache.clear()
         self._apply_fpp_filter(preserve_name=prev_name)
+
+    def set_color_palettes(self, palettes: list[ColorPalette]) -> None:
+        """Refresh the Saved Palettes tab."""
+        self.palettes_tab.set_palettes(palettes, self._library_repo)
 
     @staticmethod
     def _make_icon_button(tooltip: str, *, checkable: bool = False) -> QPushButton:

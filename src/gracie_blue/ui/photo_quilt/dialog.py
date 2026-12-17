@@ -5,7 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
-from PySide6.QtCore import QEventLoop, Qt, QTimer
+from PySide6.QtCore import QEventLoop, Qt, QTimer, Signal
 from PySide6.QtGui import QCloseEvent
 from PySide6.QtWidgets import (
     QDialog,
@@ -21,7 +21,8 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from gracie_blue.models import Fabric
+from gracie_blue.models import ColorPalette, Fabric
+from gracie_blue.operations.palettes import build_palette_from_fabrics
 from gracie_blue.operations.photo_quilt import (
     FPPSectionMode,
     MosaicCellStyle,
@@ -34,6 +35,7 @@ from gracie_blue.operations.photo_quilt import (
     generate_photo_fpp_pattern,
     generate_photo_mosaic_quilt,
 )
+from gracie_blue.storage.library import LibraryRepository
 from gracie_blue.ui.dialogs import IMAGE_FILE_FILTER
 from gracie_blue.ui.photo_quilt.controls_panel import (
     build_action_buttons,
@@ -50,16 +52,20 @@ from gracie_blue.ui.theme import resolve_parent_palette
 class PhotoToQuiltDialog(QDialog):
     """Photo-to-Quilt Studio v2: OKLab Mosaic (5 styles) & Prefix-Sum Zero-Y-Seam BSP FPP."""
 
+    palette_saved = Signal(object)  # ColorPalette
+
     def __init__(
         self,
         *,
         library_fabrics: list[Fabric],
         stash_ids: set[int] | None = None,
+        library_repo: LibraryRepository | None = None,
         parent: QWidget | None = None,
     ) -> None:
         super().__init__(parent)
         self._library_fabrics = list(library_fabrics)
         self._stash_ids = set(stash_ids or ())
+        self._repo = library_repo
         self._photo_path: str = ""
         self._mosaic_result: PhotoMosaicResult | None = None
         self._fpp_result: PhotoFPPResult | None = None
@@ -373,6 +379,11 @@ class PhotoToQuiltDialog(QDialog):
         self.open_fpp_designer_btn.setEnabled(has_fpp)
         self.save_fpp_btn.setEnabled(has_fpp)
         self.place_fpp_btn.setEnabled(has_fpp)
+        has_result = (self._fpp_result is not None) if fpp_mode else (
+            self._mosaic_result is not None
+        )
+        self.save_palette_btn.setVisible(self._repo is not None)
+        self.save_palette_btn.setEnabled(self._repo is not None and has_result)
 
     def _cancel_active_worker(self) -> None:
         self._job_id += 1
@@ -711,6 +722,26 @@ class PhotoToQuiltDialog(QDialog):
                 f"Exported {pages}-page FPP packet (Assembly Key, Joining Instructions & "
                 f"1:1 Tiled Mirrored Templates) to {Path(selected).name}.",
             )
+
+    def save_current_palette_to_library(self, name: str | None = None) -> ColorPalette | None:
+        if self._repo is None:
+            return None
+        res = self._fpp_result if self.is_fpp_mode() else self._mosaic_result
+        if res is None or not res.selected_fabrics:
+            return None
+        stem = Path(self._photo_path).stem if self._photo_path else "Photo Quilt"
+        pal_name = (name or "").strip() or f"{stem} Palette"
+        saved = self._repo.add_color_palette(
+            build_palette_from_fabrics(
+                pal_name,
+                res.selected_fabrics,
+                source="photo",
+                notes=f"Extracted in Photo-to-Quilt Studio from '{stem}'.",
+            ),
+            unique_name=True,
+        )
+        self.palette_saved.emit(saved)
+        return saved
 
     def _finish_with(self, action: str) -> None:
         self._cancel_active_worker()

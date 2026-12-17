@@ -393,3 +393,69 @@ class Block:
             if patch.patch_index == patch_index:
                 return patch
         raise KeyError(f"Patch index {patch_index} not found in block '{self.name}'.")
+
+
+PALETTE_SOURCES: tuple[str, ...] = (
+    "custom",
+    "quilt",
+    "stash",
+    "photo",
+    "harmony",
+    "compare_board",
+    "builtin",
+)
+
+
+@dataclass
+class ColorPaletteEntry:
+    """One fabric/color slot inside a reusable ColorPalette."""
+
+    fabric_library_id: int | None = None
+    color_hex: str = "#CCCCCC"
+    name: str = ""
+    role: str = ""
+
+    def __post_init__(self) -> None:
+        self.color_hex = normalize_hex_color(self.color_hex)
+        self.name = self.name.strip()
+        self.role = self.role.strip()
+
+
+@dataclass
+class ColorPalette:
+    """First-class reusable color palette stored in the SQLite asset library."""
+
+    name: str
+    entries: list[ColorPaletteEntry] = field(default_factory=list)
+    source: str = "custom"
+    notes: str = ""
+    tags: list[str] = field(default_factory=list)
+    is_builtin: bool = False
+    source_library_id: int | None = None
+    created_at: str | None = None
+
+    def __post_init__(self) -> None:
+        self.name = self.name.strip()
+        if not self.name:
+            raise ValueError("ColorPalette name must not be empty.")
+        if self.source not in PALETTE_SOURCES:
+            self.source = "custom"
+        self.notes = self.notes.strip()
+        cleaned_tags: list[str] = []
+        seen_tags: set[str] = set()
+        for t in self.tags:
+            ct = str(t).strip()
+            if ct and ct.lower() not in seen_tags:
+                seen_tags.add(ct.lower())
+                cleaned_tags.append(ct)
+        self.tags = cleaned_tags
+
+    def fabric_ids(self) -> list[int]:
+        """Return ordered non-null linked library fabric IDs."""
+        return [
+            e.fabric_library_id for e in self.entries if e.fabric_library_id is not None
+        ]
+
+    def hex_colors(self) -> list[str]:
+        """Return ordered normalized hex colors for preview rendering."""
+        return [e.color_hex for e in self.entries]

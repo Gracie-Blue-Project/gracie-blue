@@ -902,3 +902,67 @@ def builtin_starter_fpp_patterns() -> list[FPPPattern]:
     import copy
 
     return [copy.deepcopy(p) for p in _build_starter_fpp_patterns_cached()]
+
+
+def builtin_starter_palettes() -> list[tuple[str, str, list[tuple[str, str, str]]]]:
+    """Return curated starter ColorPalette blueprints ``(name, notes, entries)``.
+
+    Each entry tuple is ``(fabric_name, fallback_hex, role)``.
+    """
+    return [
+        (
+            "Gracie Indigo & Linen",
+            "Signature crisp indigo blues paired with warm linen whites and slate accents.",
+            [
+                ("Kona Snow", "#F7F7F4", "Background"),
+                ("Kona Indigo", "#2B4C7E", "Primary Dark"),
+                ("Kona Slate", "#6B8299", "Medium Accent"),
+                ("Kona Bone", "#EDE9DF", "Secondary Light"),
+                ("Kona Pepper", "#4A4E52", "Anchor Contrast"),
+            ],
+        ),
+        (
+            "Autumn Harvest",
+            "Warm terracotta, golden ochre, sage botanicals, and cream grounding neutrals.",
+            [
+                ("Kona Natural", "#E6DEC8", "Background"),
+                ("Kona Terracotta", "#C45B43", "Hero Warm"),
+                ("Kona Ochre", "#C88A2B", "Gold Accent"),
+                ("Kona Sage", "#7A9A7E", "Muted Leaf"),
+                ("Kona Espresso", "#4B362A", "Deep Contrast"),
+            ],
+        ),
+        (
+            "Modern High-Contrast",
+            "Clean graphic white and charcoal contrast with warm butter and terracotta pops.",
+            [
+                ("Kona White", "#FFFFFF", "Background"),
+                ("Kona Black", "#1C1D1F", "Graphic Dark"),
+                ("Kona Fog", "#D5D9DC", "Cool Light"),
+                ("Kona Butter", "#F2D479", "Bright Pop"),
+                ("Kona Terracotta", "#C45B43", "Focal Accent"),
+            ],
+        ),
+        (
+            "Coastal Meadow",
+            "Soft sunlit butter, sea-slate blues, sage greens, and sandy neutrals.",
+            [
+                ("Kona Snow", "#F7F7F4", "Light Base"),
+                ("Kona Sand", "#D6C5A9", "Warm Neutral"),
+                ("Kona Sage", "#7A9A7E", "Mid Green"),
+                ("Kona Slate", "#6B8299", "Sea Blue"),
+                ("Kona Indigo", "#2B4C7E", "Deep Navy"),
+            ],
+        ),
+        (
+            "Warm Studio Neutrals",
+            "Monochromatic low-volume neutrals from crisp bone to deep espresso charcoal.",
+            [
+                ("Kona White", "#FFFFFF", "Highlight"),
+                ("Kona Bone", "#EDE9DF", "Low Volume"),
+                ("Kona Driftwood", "#9E8B78", "Warm Taupe"),
+                ("Kona Charcoal", "#3A3D40", "Deep Gray"),
+                ("Kona Espresso", "#4B362A", "Dark Brown"),
+            ],
+        ),
+    ]

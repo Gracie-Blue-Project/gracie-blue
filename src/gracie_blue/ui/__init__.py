@@ -70,6 +70,7 @@ from gracie_blue.ui.icons import (
 from gracie_blue.ui.layers_panel import LayersPanelWidget
 from gracie_blue.ui.main_window import MainWindow
 from gracie_blue.ui.palette import AssetPaletteWidget, FabricListModel
+from gracie_blue.ui.palette_builder_dialog import PaletteBuilderDialog
 from gracie_blue.ui.photo_quilt_dialog import PhotoToQuiltDialog
 from gracie_blue.ui.properties_panel import CollapsibleSection, PropertiesPanelWidget
 from gracie_blue.ui.rulers import CanvasRulerContainer, CanvasRulerWidget
@@ -109,6 +110,7 @@ from gracie_blue.ui.theme import (
 from gracie_blue.ui.tool_options import FreeformDrawMode, RotateClickAction, ToolOptionsBar
 from gracie_blue.ui.workflow_dialogs import (
     AlternatingLayoutDialog,
+    ColorwayComparisonWidget,
     ColorwaysDialog,
     QuiltingOverlayDialog,
     WofCuttingDiagramWidget,
@@ -134,6 +136,7 @@ __all__ = [
     "CanvasRulerWidget",
     "CanvasTool",
     "CollapsibleSection",
+    "ColorwayComparisonWidget",
     "ColorwaysDialog",
     "DARK_STUDIO",
     "ExportAppliquePdfDialog",
@@ -159,6 +162,7 @@ __all__ = [
     "MainWindow",
     "MatchClosestFabricsDialog",
     "NewQuiltDialog",
+    "PaletteBuilderDialog",
     "PatchGraphicsItem",
     "PhotoToQuiltDialog",
     "ProjectSpecDialog",

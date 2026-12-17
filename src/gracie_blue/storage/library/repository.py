@@ -4,10 +4,11 @@ import sqlite3
 from pathlib import Path
 from types import TracebackType
 
-from gracie_blue.models.assets import Block, Fabric
+from gracie_blue.models.assets import Block, ColorPalette, ColorPaletteEntry, Fabric
 from gracie_blue.storage.library.blocks import LibraryBlocksMixin
 from gracie_blue.storage.library.fabrics import LibraryFabricsMixin
 from gracie_blue.storage.library.fpp import LibraryFPPMixin
+from gracie_blue.storage.library.palettes import LibraryPalettesMixin
 from gracie_blue.storage.library.schema import (
     CURRENT_LIBRARY_SCHEMA_VERSION,
     SCHEMA_SQL,
@@ -18,6 +19,7 @@ from gracie_blue.storage.starter_catalog import (
     builtin_starter_blocks,
     builtin_starter_fabrics,
     builtin_starter_fpp_patterns,
+    builtin_starter_palettes,
 )
 
 
@@ -26,6 +28,7 @@ class LibraryRepository(
     LibraryBlocksMixin,
     LibraryStashMixin,
     LibraryFPPMixin,
+    LibraryPalettesMixin,
 ):
     """SQLite repository managing central shared fabrics and block templates."""
 
@@ -79,6 +82,8 @@ class LibraryRepository(
             self._migrate_to_v3()
         if version < 4:
             self._migrate_to_v4()
+        if version < 5:
+            self._migrate_to_v5()
         self._ensure_block_size_columns()
         with self._conn:
             self._conn.execute(
@@ -241,6 +246,37 @@ class LibraryRepository(
                     is_builtin      INTEGER NOT NULL DEFAULT 0,
                     created_at      TEXT NOT NULL DEFAULT (datetime('now'))
                 );
+                """
+            )
+            self._conn.execute("PRAGMA foreign_keys = ON;")
+            self._conn.execute("PRAGMA user_version = 4;")
+
+    def _migrate_to_v5(self) -> None:
+        """Upgrade library.db to schema v5 (reusable ColorPalette tables)."""
+        with self._conn:
+            self._conn.executescript(
+                """
+                CREATE TABLE IF NOT EXISTS color_palettes (
+                    id          INTEGER PRIMARY KEY,
+                    name        TEXT NOT NULL UNIQUE,
+                    source      TEXT NOT NULL DEFAULT 'custom',
+                    notes       TEXT NOT NULL DEFAULT '',
+                    tags_json   TEXT NOT NULL DEFAULT '[]',
+                    is_builtin  INTEGER NOT NULL DEFAULT 0,
+                    created_at  TEXT NOT NULL DEFAULT (datetime('now'))
+                );
+                CREATE TABLE IF NOT EXISTS color_palette_entries (
+                    id                  INTEGER PRIMARY KEY,
+                    palette_id          INTEGER NOT NULL
+                                        REFERENCES color_palettes(id) ON DELETE CASCADE,
+                    position            INTEGER NOT NULL,
+                    fabric_library_id   INTEGER REFERENCES fabrics(id) ON DELETE SET NULL,
+                    color_hex           TEXT NOT NULL DEFAULT '#CCCCCC',
+                    entry_name          TEXT NOT NULL DEFAULT '',
+                    role                TEXT NOT NULL DEFAULT ''
+                );
+                CREATE INDEX IF NOT EXISTS idx_palette_entries_palette
+                    ON color_palette_entries (palette_id, position);
                 """
             )
             self._conn.execute("PRAGMA foreign_keys = ON;")
@@ -421,6 +457,44 @@ class LibraryRepository(
         for pat in builtin_starter_fpp_patterns():
             if pat.name not in existing_fpp_names:
                 self.add_fpp_pattern(pat)
+
+        pal_meta = self._conn.execute(
+            "SELECT value FROM library_meta WHERE key = 'starter_palettes_seeded'"
+        ).fetchone()
+        if pal_meta is None or str(pal_meta["value"]) != "1":
+            fabric_lookup = {
+                row["name"]: (int(row["id"]), str(row["color_hex"]))
+                for row in self._conn.execute("SELECT id, name, color_hex FROM fabrics").fetchall()
+            }
+            for pal_name, notes, blueprints in builtin_starter_palettes():
+                if self.get_color_palette_by_name(pal_name) is not None:
+                    continue
+                entries: list[ColorPaletteEntry] = []
+                for fab_name, fallback_hex, role in blueprints:
+                    match = fabric_lookup.get(fab_name)
+                    entries.append(
+                        ColorPaletteEntry(
+                            fabric_library_id=match[0] if match is not None else None,
+                            color_hex=match[1] if match is not None else fallback_hex,
+                            name=fab_name,
+                            role=role,
+                        )
+                    )
+                self.add_color_palette(
+                    ColorPalette(
+                        name=pal_name,
+                        entries=entries,
+                        source="builtin",
+                        notes=notes,
+                        tags=["starter"],
+                        is_builtin=True,
+                    )
+                )
+            with self._conn:
+                self._conn.execute(
+                    "INSERT OR REPLACE INTO library_meta (key, value) "
+                    "VALUES ('starter_palettes_seeded', '1')"
+                )
 
     def restore_starter_fabrics(self) -> int:
         """Restore any deleted built-in starter fabrics without duplicating existing ones."""

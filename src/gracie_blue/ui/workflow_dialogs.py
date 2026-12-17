@@ -13,9 +13,6 @@ from PySide6.QtWidgets import (
     QGroupBox,
     QHBoxLayout,
     QLabel,
-    QLineEdit,
-    QListWidget,
-    QListWidgetItem,
     QPushButton,
     QSlider,
     QVBoxLayout,
@@ -24,17 +21,16 @@ from PySide6.QtWidgets import (
 
 from gracie_blue.models import (
     Block,
-    QuiltDocument,
     QuiltingOverlaySpec,
     QuiltingPattern,
 )
-from gracie_blue.operations.colorways import (
-    apply_colorway,
-    cycle_next_colorway,
-    delete_colorway,
-    save_colorway,
-)
 from gracie_blue.operations.yardage import FabricCuttingDiagram, format_yardage_fraction
+from gracie_blue.ui.colorways_studio import (
+    ColorwayComparisonWidget as ColorwayComparisonWidget,
+)
+from gracie_blue.ui.colorways_studio import (
+    ColorwaysDialog as ColorwaysDialog,
+)
 from gracie_blue.ui.icons import render_block_icon
 
 QUILTING_PATTERN_LABELS: tuple[tuple[str, QuiltingPattern], ...] = (
@@ -142,126 +138,6 @@ class WofCuttingDiagramWidget(QWidget):
             cur_y += sh_px
 
         painter.end()
-
-
-class ColorwaysDialog(QDialog):
-    """Manage saved fabric colorway variations inside a .gracie project (A/B toggle)."""
-
-    colorways_changed = Signal()
-
-    def __init__(self, document: QuiltDocument, parent: QWidget | None = None) -> None:
-        super().__init__(parent)
-        self._doc = document
-        self.setWindowTitle(f"Saved Colorways — {document.name}")
-        self.setMinimumSize(460, 360)
-
-        info = QLabel(
-            "Save and A/B-toggle multiple fabric colorways in this quilt without duplicating "
-            "block placement or layout geometry."
-        )
-        info.setWordWrap(True)
-
-        self.list_widget = QListWidget()
-        self.list_widget.itemDoubleClicked.connect(self._on_apply_selected)
-
-        # Save new / update controls
-        name_row = QHBoxLayout()
-        self.name_edit = QLineEdit()
-        self.name_edit.setPlaceholderText("e.g. Autumn Warmth, Indigo & Snow…")
-        self.save_new_btn = QPushButton("Save Current")
-        self.save_new_btn.clicked.connect(self.save_new_colorway)
-        name_row.addWidget(self.name_edit, 1)
-        name_row.addWidget(self.save_new_btn)
-
-        action_row = QHBoxLayout()
-        self.apply_btn = QPushButton("Apply Selected")
-        self.apply_btn.clicked.connect(self._on_apply_selected)
-        self.toggle_btn = QPushButton("A/B Toggle Next")
-        self.toggle_btn.clicked.connect(self.toggle_next)
-        self.update_btn = QPushButton("Overwrite Selected")
-        self.update_btn.clicked.connect(self.overwrite_selected)
-        self.delete_btn = QPushButton("Delete")
-        self.delete_btn.clicked.connect(self.delete_selected)
-
-        action_row.addWidget(self.apply_btn)
-        action_row.addWidget(self.toggle_btn)
-        action_row.addWidget(self.update_btn)
-        action_row.addWidget(self.delete_btn)
-
-        close_box = QDialogButtonBox(QDialogButtonBox.StandardButton.Close)
-        close_box.rejected.connect(self.reject)
-        close_box.accepted.connect(self.accept)
-
-        root = QVBoxLayout(self)
-        root.addWidget(info)
-        root.addWidget(self.list_widget, 1)
-        root.addLayout(name_row)
-        root.addLayout(action_row)
-        root.addWidget(close_box)
-
-        self.refresh()
-
-    def refresh(self) -> None:
-        self.list_widget.clear()
-        for cw in self._doc.colorways:
-            marker = "● " if cw.id == self._doc.active_colorway_id else "   "
-            item = QListWidgetItem(f"{marker}{cw.name} ({len(cw.fabrics)} fabrics)")
-            item.setData(Qt.ItemDataRole.UserRole, cw.id)
-            self.list_widget.addItem(item)
-            if cw.id == self._doc.active_colorway_id:
-                self.list_widget.setCurrentItem(item)
-        has_any = len(self._doc.colorways) > 0
-        self.apply_btn.setEnabled(has_any)
-        self.toggle_btn.setEnabled(len(self._doc.colorways) >= 2)
-        self.update_btn.setEnabled(has_any)
-        self.delete_btn.setEnabled(has_any)
-
-    def _selected_id(self) -> str | None:
-        item = self.list_widget.currentItem()
-        if item is None:
-            return None
-        val = item.data(Qt.ItemDataRole.UserRole)
-        return str(val) if val is not None else None
-
-    def save_new_colorway(self) -> str | None:
-        name = self.name_edit.text().strip() or f"Colorway {len(self._doc.colorways) + 1}"
-        cw = save_colorway(self._doc, name)
-        self.name_edit.clear()
-        self.refresh()
-        self.colorways_changed.emit()
-        return cw.id
-
-    def _on_apply_selected(self) -> None:
-        cw_id = self._selected_id()
-        if cw_id is None:
-            return
-        apply_colorway(self._doc, cw_id)
-        self.refresh()
-        self.colorways_changed.emit()
-
-    def toggle_next(self) -> None:
-        if cycle_next_colorway(self._doc) is not None:
-            self.refresh()
-            self.colorways_changed.emit()
-
-    def overwrite_selected(self) -> None:
-        cw_id = self._selected_id()
-        if cw_id is None:
-            return
-        existing = next((c for c in self._doc.colorways if c.id == cw_id), None)
-        if existing is None:
-            return
-        new_name = self.name_edit.text().strip() or existing.name
-        save_colorway(self._doc, new_name, update_existing_id=cw_id)
-        self.name_edit.clear()
-        self.refresh()
-        self.colorways_changed.emit()
-
-    def delete_selected(self) -> None:
-        cw_id = self._selected_id()
-        if cw_id is not None and delete_colorway(self._doc, cw_id):
-            self.refresh()
-            self.colorways_changed.emit()
 
 
 class AlternatingLayoutDialog(QDialog):

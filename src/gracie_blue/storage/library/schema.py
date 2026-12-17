@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-CURRENT_LIBRARY_SCHEMA_VERSION = 4
+CURRENT_LIBRARY_SCHEMA_VERSION = 5
 
 SCHEMA_SQL = """
 PRAGMA foreign_keys = ON;

@@ -36,6 +36,8 @@ from gracie_blue.storage.export.fpp_pdf import export_fpp_pattern_pdf as export_
 from gracie_blue.storage.export.image import build_quilt_svg as build_quilt_svg
 from gracie_blue.storage.export.image import export_quilt_png as export_quilt_png
 from gracie_blue.storage.export.image import export_quilt_svg as export_quilt_svg
+from gracie_blue.storage.export.image import render_colorway_thumbnail as render_colorway_thumbnail
+from gracie_blue.storage.export.image import render_quilt_thumbnail as render_quilt_thumbnail
 from gracie_blue.storage.export.pattern_pdf import (
     _paint_cutting_diagram_block as _paint_cutting_diagram_block,
 )

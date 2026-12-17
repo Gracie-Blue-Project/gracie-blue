@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import copy
 from html import escape
 from pathlib import Path
 
@@ -172,3 +173,65 @@ def export_quilt_png(
     if not image.save(str(target), "PNG"):
         raise OSError(f"Failed to write PNG image to {target}.")
     return (px_w, px_h)
+
+
+def render_quilt_thumbnail(
+    doc: QuiltDocument,
+    *,
+    max_px: int = 320,
+    show_grid_lines: bool = False,
+    show_fpp_numbers: bool = False,
+    grayscale: bool = False,
+) -> QImage:
+    """Render an in-memory QImage thumbnail of a QuiltDocument (optionally grayscale)."""
+    side = max(48, int(max_px))
+    w_in = max(1.0, float(doc.width_in))
+    h_in = max(1.0, float(doc.height_in))
+    scale = side / max(w_in, h_in)
+    px_w = max(1, round(w_in * scale))
+    px_h = max(1, round(h_in * scale))
+
+    image = QImage(px_w, px_h, QImage.Format.Format_ARGB32)
+    has_shaped = document_outer_silhouette_in(doc) is not None
+    image.fill(Qt.GlobalColor.transparent if has_shaped else QColor("#FCFCFA"))
+
+    groups = _collect_render_groups(
+        doc,
+        show_grid_lines=show_grid_lines,
+        show_fpp_numbers=show_fpp_numbers,
+    )
+    painter = QPainter(image)
+    try:
+        painter.setRenderHints(
+            QPainter.RenderHint.Antialiasing | QPainter.RenderHint.SmoothPixmapTransform
+        )
+        _paint_quilt_groups(
+            painter,
+            doc,
+            groups,
+            scale_px_per_in=scale,
+            seam_line_px=max(0.75, scale / 80.0),
+        )
+    finally:
+        painter.end()
+
+    if grayscale:
+        return image.convertToFormat(QImage.Format.Format_Grayscale8)
+    return image
+
+
+def render_colorway_thumbnail(
+    doc: QuiltDocument,
+    colorway_id: str | None,
+    *,
+    max_px: int = 320,
+    grayscale: bool = False,
+) -> QImage:
+    """Render a QImage thumbnail for either the live quilt or a saved ColorwayVariation."""
+    if colorway_id is None:
+        return render_quilt_thumbnail(doc, max_px=max_px, grayscale=grayscale)
+    from gracie_blue.operations.colorways import apply_colorway
+
+    scratch = copy.deepcopy(doc)
+    apply_colorway(scratch, colorway_id)
+    return render_quilt_thumbnail(scratch, max_px=max_px, grayscale=grayscale)

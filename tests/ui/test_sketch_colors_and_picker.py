@@ -99,10 +99,11 @@ def test_palette_colors_tab_and_quilt_sketch_matching(tmp_path) -> None:
     repo = LibraryRepository(db_path=tmp_path / "lib.db")
     win = MainWindow(library_repo=repo)
     try:
-        # Lower dock has Fabrics (0) and Colors (1) tabs
-        assert win.palette.lower_tabs.count() == 2
+        # Lower dock has Fabrics (0), Colors (1), and Palettes (2) tabs
+        assert win.palette.lower_tabs.count() == 3
         assert win.palette.lower_tabs.tabText(0) == "Fabrics"
         assert win.palette.lower_tabs.tabText(1) == "Colors"
+        assert win.palette.lower_tabs.tabText(2) == "Palettes"
 
         # Switching to Colors tab selects a sketch fabric
         win.palette.lower_tabs.setCurrentIndex(1)

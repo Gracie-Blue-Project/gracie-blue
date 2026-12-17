@@ -8,6 +8,7 @@ from PySide6.QtWidgets import (
     QComboBox,
     QDialog,
     QHBoxLayout,
+    QInputDialog,
     QLabel,
     QLineEdit,
     QMenu,
@@ -19,8 +20,8 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from gracie_blue.models import Block, Fabric, QuiltDocument
-from gracie_blue.operations import estimate_yardage
+from gracie_blue.models import Block, ColorPalette, Fabric, QuiltDocument
+from gracie_blue.operations import build_palette_from_fabrics, estimate_yardage
 from gracie_blue.storage.library import LibraryRepository
 from gracie_blue.storage.swatches import SwatchStore
 from gracie_blue.ui.designer_common import (
@@ -58,6 +59,7 @@ class FabricManagerDialog(FabricInspectorMixin, FabricManagerActionsMixin, QDial
     fabrics_deleted = Signal(list)  # list[int]
     fabric_use_requested = Signal(object)  # Fabric
     save_palette_requested = Signal(list)  # list[Fabric] (M32 hook)
+    palettes_changed = Signal()
 
     def __init__(
         self,
@@ -227,6 +229,14 @@ class FabricManagerDialog(FabricInspectorMixin, FabricManagerActionsMixin, QDial
         self.btn_cycle_slots.clicked.connect(lambda: self.compare_canvas.cycle_slots(1))
         self.btn_clear_compare = QPushButton("Clear Tray")
         self.btn_clear_compare.clicked.connect(self._on_clear_compare_tray)
+        self.btn_save_compare_palette = QPushButton("Save as Palette…")
+        self.btn_save_compare_palette.setProperty("compact", True)
+        self.btn_save_compare_palette.setToolTip(
+            "Save the fabrics in Compare & Audition as a reusable Color Palette"
+        )
+        self.btn_save_compare_palette.clicked.connect(
+            lambda: self.save_compare_tray_as_palette()
+        )
 
         # Quick toolbar icon buttons
         self.btn_import = make_icon_action_button(
@@ -280,6 +290,7 @@ class FabricManagerDialog(FabricInspectorMixin, FabricManagerActionsMixin, QDial
         opt_layout.addWidget(self.compare_block_combo)
         opt_layout.addWidget(self.btn_cycle_slots)
         opt_layout.addWidget(self.btn_clear_compare)
+        opt_layout.addWidget(self.btn_save_compare_palette)
         opt_layout.addWidget(_make_vsep(palette.border))
         opt_layout.addWidget(self.btn_import)
         opt_layout.addWidget(self.btn_batch_import)
@@ -595,6 +606,7 @@ class FabricManagerDialog(FabricInspectorMixin, FabricManagerActionsMixin, QDial
         self.compare_block_combo.setVisible(is_compare)
         self.btn_cycle_slots.setVisible(is_compare)
         self.btn_clear_compare.setVisible(is_compare)
+        self.btn_save_compare_palette.setVisible(is_compare)
 
         if mode == FabricManagerMode.CLEANUP:
             self.cleanup_widget.refresh()
@@ -918,6 +930,33 @@ class FabricManagerDialog(FabricInspectorMixin, FabricManagerActionsMixin, QDial
             f.source_library_id: f for f in self._all_fabrics if f.source_library_id is not None
         }
         return [by_id[fid] for fid in self._pinned_order if fid in by_id]
+
+    def save_compare_tray_as_palette(self, name: str | None = None) -> ColorPalette | None:
+        pinned = self.pinned_fabrics()
+        if not pinned:
+            return None
+        if name is None:
+            entered, ok = QInputDialog.getText(
+                self,
+                "Save Compare Board as Palette",
+                "Palette name:",
+                text="Compare Board Palette",
+            )
+            if not ok:
+                return None
+            pal_name = entered.strip() or "Compare Board Palette"
+        else:
+            pal_name = name.strip() or "Compare Board Palette"
+        pal = build_palette_from_fabrics(
+            pal_name,
+            pinned,
+            source="compare_board",
+            notes=f"Saved from Compare & Audition ({len(pinned)} fabrics).",
+        )
+        saved = self._repo.add_color_palette(pal, unique_name=True)
+        self.save_palette_requested.emit(pinned)
+        self.palettes_changed.emit()
+        return saved
 
     def _refresh_compare_board(self) -> None:
         by_id = {

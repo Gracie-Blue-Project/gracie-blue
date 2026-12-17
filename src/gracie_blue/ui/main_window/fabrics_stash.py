@@ -171,6 +171,8 @@ class MainWindowFabricsStashMixin:
         self.palette.set_assets(blocks, fabrics)
         self.palette.set_fpp_patterns(fpp_patterns)
         self.refresh_stash_indicators()
+        if hasattr(self, "refresh_saved_palettes"):
+            self.refresh_saved_palettes()
         sel_block = self.palette.selected_block()
         sel_fpp = (
             self.palette.selected_fpp_pattern()
@@ -280,9 +282,11 @@ class MainWindowFabricsStashMixin:
             fabric,
             self._library_repo.list_fabrics(),
             stash_ids=self._library_repo.stash_fabric_ids(),
+            library_repo=self._library_repo,
             parent=self,
         )
         dialog.fabric_selected_for_palette.connect(self.palette.select_fabric_by_name)
+        dialog.palette_saved.connect(lambda _p: self.refresh_saved_palettes())
         dialog.exec()
 
     def _on_find_closest_fabric(self, fabric: object) -> None:
@@ -627,6 +631,7 @@ class MainWindowFabricsStashMixin:
         )
         dialog.library_changed.connect(self._refresh_palette)
         dialog.stash_changed.connect(self.refresh_stash_indicators)
+        dialog.palettes_changed.connect(self.refresh_saved_palettes)
         dialog.fabric_updated.connect(self._on_library_fabric_updated)
         dialog.fabrics_deleted.connect(
             lambda ids: (

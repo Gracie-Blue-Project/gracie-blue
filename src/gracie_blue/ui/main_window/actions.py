@@ -293,6 +293,29 @@ class MainWindowActionsMixin:
         )
         self.action_colorways.triggered.connect(self._on_manage_colorways)
 
+        self.action_compare_colorways = QAction("Compare Colorways &Side-by-Side...", self)
+        self._set_action_help(
+            self.action_compare_colorways,
+            "View saved quilt colorways side-by-side with Grayscale Value Check",
+        )
+        self.action_compare_colorways.triggered.connect(self.open_colorway_comparison)
+
+        self.action_new_palette = QAction("New Color &Palette...", self)
+        self._set_action_help(
+            self.action_new_palette,
+            "Build a reusable Color Palette from library, stash, quilt, photo, or harmony rules",
+        )
+        self.action_new_palette.triggered.connect(lambda: self.open_palette_builder())
+
+        self.action_save_quilt_palette = QAction("Save Quilt Colors as Palette...", self)
+        self._set_action_help(
+            self.action_save_quilt_palette,
+            "Capture the active fabrics used on this quilt as a reusable Color Palette",
+        )
+        self.action_save_quilt_palette.triggered.connect(
+            lambda: self.save_current_quilt_as_palette()
+        )
+
         self.action_fussy_cut_mode = QAction("&Fussy Cut Fabric Mode", self)
         self.action_fussy_cut_mode.setIcon(render_tool_icon("fussy_cut"))
         self.action_fussy_cut_mode.setCheckable(True)

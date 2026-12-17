@@ -18,12 +18,14 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from gracie_blue.models import Fabric
+from gracie_blue.models import ColorPalette, Fabric
 from gracie_blue.operations.color_harmony import (
     HeroPaletteResult,
     ValueDistribution,
     extract_hero_print_palette,
 )
+from gracie_blue.operations.palettes import build_palette_from_fabrics
+from gracie_blue.storage.library import LibraryRepository
 from gracie_blue.ui.icons import render_fabric_icon
 from gracie_blue.ui.theme import resolve_parent_palette
 
@@ -125,6 +127,7 @@ class HeroPaletteDialog(QDialog):
     """Extract dominant colors from a hero print and suggest matching library/stash solids."""
 
     fabric_selected_for_palette = Signal(str)  # fabric_name
+    palette_saved = Signal(object)  # ColorPalette
 
     def __init__(
         self,
@@ -132,6 +135,7 @@ class HeroPaletteDialog(QDialog):
         library_fabrics: list[Fabric],
         *,
         stash_ids: set[int] | None = None,
+        library_repo: LibraryRepository | None = None,
         parent: QWidget | None = None,
     ) -> None:
         super().__init__(parent)
@@ -139,6 +143,7 @@ class HeroPaletteDialog(QDialog):
         self._hero = hero_fabric
         self._library_fabrics = list(library_fabrics)
         self._stash_ids = set(stash_ids or ())
+        self._repo = library_repo
         self._result: HeroPaletteResult | None = None
 
         self.setWindowTitle(f"Hero Print Palette — {hero_fabric.name}")
@@ -187,10 +192,15 @@ class HeroPaletteDialog(QDialog):
         self.select_fabric_btn = QPushButton("Select Matched Fabric in Palette")
         self.select_fabric_btn.setEnabled(False)
         self.select_fabric_btn.clicked.connect(self._on_select_clicked)
+        self.save_palette_btn = QPushButton("Save as Palette…")
+        self.save_palette_btn.setEnabled(False)
+        self.save_palette_btn.setVisible(self._repo is not None)
+        self.save_palette_btn.clicked.connect(lambda: self.save_as_reusable_palette())
         close_box = QDialogButtonBox(QDialogButtonBox.StandardButton.Close)
         close_box.rejected.connect(self.reject)
         close_box.accepted.connect(self.accept)
         footer.addWidget(self.select_fabric_btn)
+        footer.addWidget(self.save_palette_btn)
         footer.addStretch(1)
         footer.addWidget(close_box)
 
@@ -243,7 +253,31 @@ class HeroPaletteDialog(QDialog):
             self.table.setItem(row, 4, stash_item)
         if self._result.matches:
             self.table.selectRow(0)
+        self.save_palette_btn.setEnabled(self._repo is not None and bool(self._result.matches))
         self._sync_select_btn()
+
+    def save_as_reusable_palette(self, name: str | None = None) -> ColorPalette | None:
+        if self._repo is None or self._result is None or not self._result.matches:
+            return None
+        fabrics: list[Fabric] = []
+        seen: set[tuple[int | None, str]] = set()
+        for fab in [self._hero] + [m.matched_fabric for m in self._result.matches]:
+            key = (fab.source_library_id, fab.name)
+            if key not in seen:
+                seen.add(key)
+                fabrics.append(fab)
+        pal_name = (name or "").strip() or f"{self._hero.name} Palette"
+        saved = self._repo.add_color_palette(
+            build_palette_from_fabrics(
+                pal_name,
+                fabrics,
+                source="harmony",
+                notes=f"Extracted from hero print '{self._hero.name}'.",
+            ),
+            unique_name=True,
+        )
+        self.palette_saved.emit(saved)
+        return saved
 
     def _sync_select_btn(self) -> None:
         self.select_fabric_btn.setEnabled(self.table.currentRow() >= 0)

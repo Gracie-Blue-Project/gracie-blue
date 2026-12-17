@@ -16,7 +16,7 @@ For completed Milestones 1–23 & 26, SQLite schema (`library.db`), and `.gracie
 
 ## Planned Work — Re-Prioritized Roadmap (Phases 5–6)
 
-*Milestones 1–23, 26, 28–30, and 34–36 are complete; see [history/MILESTONES_DONE.md](history/MILESTONES_DONE.md) and Completed Reference below.*
+*Milestones 1–23, 26, 28–30, 32, and 34–36 are complete; see [history/MILESTONES_DONE.md](history/MILESTONES_DONE.md) and Completed Reference below.*
 
 ### Tier 1 — Studio Polish, Visual Identity & Flagship Refinements (Phase 5A) *(Done)*
 
@@ -24,13 +24,9 @@ For completed Milestones 1–23 & 26, SQLite schema (`library.db`), and `.gracie
 
 ### Tier 2 — Core Quilting Layout & Palette Power (Phase 5B)
 
-*Layer Relationships (M30) is complete. Land Reusable Palettes (M32) directly before the Scrappy Engine (M27) so M27 and M35 Compare Board consume real saved palettes with zero throwaway UI, followed by Strip Quilt Grids (M31) reusing M27's symmetry engine.*
+*Layer Relationships (M30) and Reusable Palettes & Expanded Colorways (M32) are complete. Land the shared Sequence, Symmetry & Scrappy Engine (M27) next, followed by Strip Quilt Grids (M31) reusing M27's symmetry engine.*
 
-32. **Milestone 32 — Reusable Color Palettes & Expanded Colorways *(Planned — Next)*:**
-    - **Saved Color Palettes:** First-class reusable Color Palette assets in SQLite (build from library, stash, photo, harmony rules, or Fabric Studio Compare Board) with 1-click **Apply Palette to Quilt / Selection**.
-    - **Expanded Colorways:** Side-by-side Colorway Comparison view and streamlined palette-to-colorway workflows.
-
-27. **Milestone 27 — Shared Layout Pattern, Symmetry & Scrappy Engine (Grids, Selections & Pieced Borders) *(Planned)*:**
+27. **Milestone 27 — Shared Layout Pattern, Symmetry & Scrappy Engine (Grids, Selections & Pieced Borders) *(Planned — Next)*:**
     - **Unified Sequence & Symmetry Engine:** Support alternating block sequences (`A-B`, `A-A-B`), Pinwheel 4-patch rotation, Mirror H/V/4-Way, Diagonal/Brick fills, and seeded Scrappy fabric cycling powered by M32 palettes or stash across **Grid Layouts**, **Canvas Selections**, and **Pieced Borders**.
     - **Multi-Row Pieced Borders & Half-Unit Offset:** Stack 2+ rows of units per border layer with per-row rotation/mirroring, plus half-unit repeat offset so units center on each edge.
 
@@ -82,6 +78,10 @@ For completed Milestones 1–23 & 26, SQLite schema (`library.db`), and `.gracie
     - **Grid-Bound Borders (`BorderSpec.target_layer_id`, `geometry/borders.py`):** Attach single or stacked `BorderLayer`s to a specific `GridLayer` (`sync_grid_bound_borders`) in `AddBorderDialog` and `PropertiesPanelWidget`, automatically following grid moves/resizes and detaching cleanly if the grid is deleted.
     - **Layer Grouping (`LayerGroup`, `operations/layer_relationships.py`, `ui/layers_panel*.py`):** Collapsible group folders in the Layers panel to move (z-order and spatial X/Y without double-shifting bound borders), hide/show, lock/unlock, rename, duplicate (remapping intra-group targets), or ungroup with full undo/redo and `.gracie` persistence.
     - **Non-Blocking Layer Overlap Warnings (`detect_layer_overlaps`):** Decomposes hollow borders into 4 edge strips so valid framing borders, `BackgroundLayer`, `ReferenceLayer`, and `FreeformLayer` never trigger false positives, while surfacing unexpected visible Grid/Border/FPP overlaps in a theme-aware banner and `Details ▾` quick-action menu.
+
+32. **Milestone 32 — Reusable Color Palettes & Expanded Colorways *(Done)*:**
+    - **Saved Color Palettes (`ColorPalette` / `ColorPaletteEntry`, SQLite schema v5 `storage/library/palettes.py`, `starter_catalog.py`):** First-class reusable palette assets with 5 curated starters, automatic Sketch Color fallback if linked fabrics are deleted, `PaletteBuilderDialog` (library, stash, quilt, photo, and 6 HSV/CIELAB harmony generators), and a sidebar `"Palettes"` tab (`SavedPalettesTabWidget`) supporting 1-click **Apply to Quilt / Selection** (`value_matched`, `slot_order`, `frequency`).
+    - **Expanded Colorways Studio & Cross-Studio Capture (`operations/palettes.py`, `ui/colorways_studio.py`, `storage/export/image.py`):** Rebuilt `ColorwaysDialog` with swatch strip icons, thumbnail previews, rename/duplicate, palette-to-colorway generation (preserving `"Original"`), and a **Side-by-Side Compare** view with Grayscale Value Check (`render_colorway_thumbnail`), plus **Save as Palette…** hooks in Fabric Studio Compare Board, Hero Print Palette, and Photo-to-Quilt Studio v2.
 
 34. **Milestone 34 — Studio Visual Identity, Theme Polish & Design Wall Mode *(Done)*:**
     - **Gracie Indigo Brand Theme & Chrome (`ui/theme.py`):** Warm cotton-linen / slate-charcoal palettes with Gracie Indigo accents (`#2B5B9E` / `#4F83CC`), neutral drafting surrounds, slim `QScrollBar` rules, typography/label roles (`muted`, `section`, `accent`, `numeric`), softer `QGroupBox` cards, `resolve_parent_palette()`, and `primary` / `danger` / `compact` button roles fixing compact button clipping (`100%`, WOF chips, `Full`).

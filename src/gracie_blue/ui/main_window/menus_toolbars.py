@@ -112,7 +112,11 @@ class MainWindowMenusMixin:
 
         color_tools_menu = pattern_menu.addMenu("&Color && Fabric Tools")
         all_menus.append(color_tools_menu)
+        color_tools_menu.addAction(self.action_new_palette)
+        color_tools_menu.addAction(self.action_save_quilt_palette)
+        color_tools_menu.addSeparator()
         color_tools_menu.addAction(self.action_colorways)
+        color_tools_menu.addAction(self.action_compare_colorways)
         color_tools_menu.addAction(self.action_toggle_colorway)
         color_tools_menu.addSeparator()
         color_tools_menu.addAction(self.action_fussy_cut_mode)

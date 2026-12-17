@@ -14,4 +14,5 @@ from gracie_blue.ui.palette.fabric_model import _SmoothPaletteListWidget as _Smo
 from gracie_blue.ui.palette.fabric_model import _ThumbLoaderRunnable as _ThumbLoaderRunnable
 from gracie_blue.ui.palette.fabric_model import _ThumbSignals as _ThumbSignals
 from gracie_blue.ui.palette.fabric_model import _VirtualizedFabricView as _VirtualizedFabricView
+from gracie_blue.ui.palette.palettes_tab import SavedPalettesTabWidget as SavedPalettesTabWidget
 from gracie_blue.ui.palette.widget import AssetPaletteWidget as AssetPaletteWidget

@@ -379,9 +379,17 @@ def build_action_buttons(dialog: PhotoToQuiltDialog) -> QHBoxLayout:
     dialog.place_fpp_btn.setEnabled(False)
     dialog.place_fpp_btn.clicked.connect(lambda: dialog._finish_with("place_fpp"))
 
+    dialog.save_palette_btn = QPushButton("Save Palette…")
+    dialog.save_palette_btn.setEnabled(False)
+    dialog.save_palette_btn.setToolTip(
+        "Save the current photo quilt fabrics as a reusable Color Palette"
+    )
+    dialog.save_palette_btn.clicked.connect(lambda: dialog.save_current_palette_to_library())
+
     dialog.cancel_btn = QPushButton("Close")
     dialog.cancel_btn.clicked.connect(dialog.reject)
 
+    btn_row.addWidget(dialog.save_palette_btn)
     btn_row.addWidget(dialog.create_quilt_btn)
     btn_row.addWidget(dialog.export_fpp_pdf_btn)
     btn_row.addWidget(dialog.open_fpp_designer_btn)

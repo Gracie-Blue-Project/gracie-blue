@@ -45,6 +45,7 @@ from gracie_blue.ui.main_window.layer_groups import MainWindowLayerGroupsMixin
 from gracie_blue.ui.main_window.layers import MainWindowLayersMixin
 from gracie_blue.ui.main_window.menus_toolbars import MainWindowMenusMixin
 from gracie_blue.ui.main_window.modular_fill import MainWindowModularFillMixin
+from gracie_blue.ui.main_window.palettes import MainWindowPalettesMixin
 from gracie_blue.ui.main_window.settings_theme import MainWindowSettingsMixin
 from gracie_blue.ui.main_window.workflow_extras import MainWindowWorkflowMixin
 from gracie_blue.ui.palette import AssetPaletteWidget
@@ -69,6 +70,7 @@ class MainWindow(
     MainWindowFPPMixin,
     MainWindowFussyCutMixin,
     MainWindowLayerGroupsMixin,
+    MainWindowPalettesMixin,
     MainWindowExportMixin,
     MainWindowFileOpsMixin,
     QMainWindow,
@@ -322,6 +324,22 @@ class MainWindow(
         self.palette.place_fpp_requested.connect(self.place_fpp_pattern_on_quilt)
         self.palette.export_fpp_pack_single_requested.connect(self._on_export_single_fpp_pattern)
         self.palette.export_fpp_pdf_requested.connect(self._on_export_fpp_pattern_pdf)
+        self.palette.palette_apply_quilt_requested.connect(
+            lambda pid, mode: self.apply_saved_palette(pid, scope="quilt", mapping_mode=mode)
+        )
+        self.palette.palette_apply_selection_requested.connect(
+            lambda pid, mode: self.apply_saved_palette(pid, scope="selection", mapping_mode=mode)
+        )
+        self.palette.palette_create_colorway_requested.connect(
+            lambda pid, mode: self.create_colorway_from_saved_palette(pid, mapping_mode=mode)
+        )
+        self.palette.palette_new_requested.connect(lambda: self.open_palette_builder())
+        self.palette.palette_save_from_quilt_requested.connect(
+            lambda: self.save_current_quilt_as_palette()
+        )
+        self.palette.palette_edit_requested.connect(self.open_palette_builder)
+        self.palette.palette_duplicate_requested.connect(self.duplicate_saved_palette)
+        self.palette.palette_delete_requested.connect(self.delete_saved_palette)
 
         # Connect History palette signals
         self.history_panel.jump_requested.connect(self.jump_to_history)
