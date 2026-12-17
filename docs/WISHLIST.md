@@ -10,6 +10,7 @@ Referenced by [ROADMAP.md](ROADMAP.md).
 
 - [ ] *(Add new items here as you test!)*
 - [x] **Selection Tool / Clear Cell:** Right-clicking and selecting 'Clear Cell' does not clear FPP blocks. *(Fixed in Tier 1.1)*
+- [ ] **Layers Panel Lock Checkbox Missing Until Locked:** In the Layers panel, the lock checkbox only appears after a layer is locked in Properties; make the lock checkbox always visible for every layer row.
 
 ---
 
@@ -25,6 +26,7 @@ Referenced by [ROADMAP.md](ROADMAP.md).
 - [ ] *(Add new UX tweaks here as you test!)*
 - [x] **Fabric Thumbnail Zoom:** Add ability to zoom/scale fabric thumbnails and previews
 - [x] **Layers & Properties Panel Polish:** Clean up the whole layers / properties area on the UI/UX to make it less clunky.
+- [ ] **Clickable Grid Color Swatch in Layers Panel:** Always show the grid line color indicator in the Layers panel and allow clicking it directly to change the grid color.
 
 ---
 
