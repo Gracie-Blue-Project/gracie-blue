@@ -129,8 +129,14 @@ class PropertiesPanelWidget(
     )  # layer_id, kind, target_id, x, y, w, h, rot_deg, flip_h, flip_v
     placed_block_reset_requested = Signal(str, str, str, str)  # layer_id, kind, target_id, mode
 
-    def __init__(self, parent: QWidget | None = None) -> None:
+    def __init__(
+        self,
+        parent: QWidget | None = None,
+        *,
+        detached_panels: bool = False,
+    ) -> None:
         super().__init__(parent)
+        self._detached_panels: bool = detached_panels
         self._syncing: bool = False
         self._current_layer_id: str | None = None
         self._current_layer: Layer | None = None
@@ -147,7 +153,7 @@ class PropertiesPanelWidget(
         root.setContentsMargins(4, 4, 4, 4)
         root.setSpacing(6)
 
-        # Quilt Canvas Size Section (collapsible, always available)
+        # Quilt Canvas Size Section (hosted in independent Quilt dock when detached)
         self.quilt_section = CollapsibleSection("Quilt Canvas", expanded=True)
         self.quilt_group = self.quilt_section.body
         quilt_form = QFormLayout(self.quilt_group)
@@ -171,9 +177,17 @@ class PropertiesPanelWidget(
         quilt_dim_row.addWidget(self.quilt_height_spin, 1)
         quilt_form.addRow("Units:", self.display_units_combo)
         quilt_form.addRow("Canvas Size:", quilt_dim_row)
-        root.addWidget(self.quilt_section)
 
-        # Common Layer Section (collapsible)
+        self.quilt_fit_layers_btn = QPushButton("Fit Quilt Size to Layers")
+        self.quilt_fit_layers_btn.setToolTip(
+            "Resize quilt bounds to tightly enclose all visible layers"
+        )
+        self.quilt_fit_layers_btn.clicked.connect(self.fit_quilt_bounds_requested.emit)
+        self.quilt_summary_label = QLabel("")
+        self.quilt_summary_label.setWordWrap(True)
+        self.quilt_summary_label.setProperty("role", "muted")
+
+        # Common Layer Section / compact Inspector header bar
         self.common_section = CollapsibleSection("Layer", expanded=True)
         self.common_group = self.common_section.body
         common_form = QFormLayout(self.common_group)
@@ -187,11 +201,7 @@ class PropertiesPanelWidget(
         self.locked_check = QCheckBox("Locked")
         self.visible_check.toggled.connect(self._on_visible_toggled)
         self.locked_check.toggled.connect(self._on_locked_toggled)
-        flags_row.addWidget(self.visible_check)
-        flags_row.addWidget(self.locked_check)
-        flags_row.addStretch(1)
 
-        opacity_row = QHBoxLayout()
         self.opacity_slider = QSlider(Qt.Orientation.Horizontal)
         self.opacity_slider.setRange(0, 100)
         self.opacity_spin = QSpinBox()
@@ -199,13 +209,34 @@ class PropertiesPanelWidget(
         self.opacity_spin.setSuffix("%")
         self.opacity_slider.valueChanged.connect(self._on_opacity_slider_changed)
         self.opacity_spin.valueChanged.connect(self._on_opacity_spin_changed)
-        opacity_row.addWidget(self.opacity_slider, 1)
-        opacity_row.addWidget(self.opacity_spin)
 
-        common_form.addRow("Name:", self.name_edit)
-        common_form.addRow("State:", flags_row)
-        common_form.addRow("Opacity:", opacity_row)
-        root.addWidget(self.common_section)
+        self.inspector_type_badge = QLabel("")
+        self.inspector_type_badge.setProperty("role", "muted")
+        self.inspector_header_bar: QWidget | None = None
+
+        if self._detached_panels:
+            hdr_bar = QWidget()
+            hdr_lay = QHBoxLayout(hdr_bar)
+            hdr_lay.setContentsMargins(2, 2, 2, 2)
+            hdr_lay.setSpacing(6)
+            hdr_lay.addWidget(self.name_edit, 1)
+            hdr_lay.addWidget(self.locked_check)
+            hdr_lay.addWidget(self.inspector_type_badge)
+            self.inspector_header_bar = hdr_bar
+            root.addWidget(hdr_bar)
+            self.common_section.setVisible(False)
+        else:
+            flags_row.addWidget(self.visible_check)
+            flags_row.addWidget(self.locked_check)
+            flags_row.addStretch(1)
+            opacity_row = QHBoxLayout()
+            opacity_row.addWidget(self.opacity_slider, 1)
+            opacity_row.addWidget(self.opacity_spin)
+            common_form.addRow("Name:", self.name_edit)
+            common_form.addRow("State:", flags_row)
+            common_form.addRow("Opacity:", opacity_row)
+            root.addWidget(self.quilt_section)
+            root.addWidget(self.common_section)
 
         # Contextual locked notice with 1-click Unlock button
         self.locked_banner = QFrame()
@@ -235,7 +266,48 @@ class PropertiesPanelWidget(
         self._build_fpp_page()
         self._build_background_page()
         root.addWidget(self.type_stack)
-        self._build_block_fpp_sections(root)
+
+        self.quilt_panel: QWidget | None = None
+        self.transform_panel: QWidget | None = None
+        self.transform_empty_label: QLabel | None = None
+
+        if self._detached_panels:
+            q_content = QWidget()
+            q_lay = QVBoxLayout(q_content)
+            q_lay.setContentsMargins(4, 4, 4, 4)
+            q_lay.setSpacing(6)
+            q_lay.addWidget(self.quilt_section)
+            q_lay.addWidget(self.quilt_fit_layers_btn)
+            q_lay.addWidget(self.quilt_summary_label)
+            q_lay.addStretch(1)
+            q_scroll = QScrollArea()
+            q_scroll.setWidgetResizable(True)
+            q_scroll.setFrameShape(QScrollArea.Shape.NoFrame)
+            q_scroll.setWidget(q_content)
+            self.quilt_panel = q_scroll
+
+            t_content = QWidget()
+            t_lay = QVBoxLayout(t_content)
+            t_lay.setContentsMargins(4, 4, 4, 4)
+            t_lay.setSpacing(6)
+            self._build_block_fpp_sections(t_lay)
+            t_empty = QLabel(
+                "Select a placed block, FPP pattern, or item to inspect and transform."
+            )
+            t_empty.setWordWrap(True)
+            t_empty.setProperty("role", "muted")
+            t_empty.setStyleSheet("padding: 8px;")
+            self.transform_empty_label = t_empty
+            t_lay.addWidget(t_empty)
+            t_lay.addStretch(1)
+            t_scroll = QScrollArea()
+            t_scroll.setWidgetResizable(True)
+            t_scroll.setFrameShape(QScrollArea.Shape.NoFrame)
+            t_scroll.setWidget(t_content)
+            self.transform_panel = t_scroll
+        else:
+            self._build_block_fpp_sections(root)
+
         root.addStretch(1)
 
         scroll = QScrollArea()
@@ -367,12 +439,17 @@ class PropertiesPanelWidget(
             if layer is None:
                 self.common_group.setEnabled(False)
                 self.common_section.set_summary("")
+                self.inspector_type_badge.setText("")
+                self.name_edit.setEnabled(False)
+                self.locked_check.setEnabled(False)
                 self.locked_banner.setVisible(False)
                 self.name_edit.clear()
                 self.type_stack.setCurrentIndex(PAGE_EMPTY)
                 return
 
             self.common_group.setEnabled(True)
+            self.name_edit.setEnabled(True)
+            self.locked_check.setEnabled(True)
             type_names = {
                 "grid": "Grid",
                 "border": "Border",
@@ -381,7 +458,9 @@ class PropertiesPanelWidget(
                 "fpp": "FPP",
                 "background": "Background",
             }
-            self.common_section.set_summary(type_names.get(layer.type, layer.type.title()))
+            type_lbl = type_names.get(layer.type, layer.type.title())
+            self.common_section.set_summary(type_lbl)
+            self.inspector_type_badge.setText(type_lbl)
             self.name_edit.setText(layer.name)
             self.visible_check.setChecked(layer.visible)
             self.locked_check.setChecked(layer.locked)
@@ -592,8 +671,13 @@ class PropertiesPanelWidget(
         editable = not locked
         for body in (
             self.grid_section.body,
+            self.grid_strip_section.body,
             self.grid_sashing_section.body,
             self.border_section.body,
+            self.border_pieced_section.body,
+            self.border_pieced_sym_section.body,
+            self.border_edge_shape_section.body,
+            self.border_bounds_section.body,
             self.freeform_section.body,
             self.fpp_section.body,
             self.fpp_order_section.body,
@@ -609,6 +693,14 @@ class PropertiesPanelWidget(
         w_txt = self.quilt_width_spin.text().strip()
         h_txt = self.quilt_height_spin.text().strip()
         self.quilt_section.set_summary(f"{w_txt} × {h_txt}")
+        doc = self._current_document
+        if doc is not None:
+            n_layers = len(doc.layers)
+            self.quilt_summary_label.setText(
+                f'{n_layers} layer(s) • Seam allowance {doc.seam_allowance_in:g}"'
+            )
+        else:
+            self.quilt_summary_label.clear()
 
     def _on_quilt_size_changed(self) -> None:
         self._refresh_quilt_summary()
@@ -661,8 +753,13 @@ class PropertiesPanelWidget(
             self.quilt_section,
             self.common_section,
             self.grid_section,
+            self.grid_strip_section,
             self.grid_sashing_section,
             self.border_section,
+            self.border_pieced_section,
+            self.border_pieced_sym_section,
+            self.border_edge_shape_section,
+            self.border_bounds_section,
             self.freeform_section,
             self.reference_section,
             self.fpp_section,

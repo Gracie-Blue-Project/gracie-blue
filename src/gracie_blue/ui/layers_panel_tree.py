@@ -3,7 +3,16 @@
 from __future__ import annotations
 
 from PySide6.QtCore import QRectF, QSize, Qt, Signal
-from PySide6.QtGui import QColor, QDropEvent, QIcon, QKeyEvent, QPainter, QPen, QPixmap
+from PySide6.QtGui import (
+    QColor,
+    QDropEvent,
+    QIcon,
+    QKeyEvent,
+    QMouseEvent,
+    QPainter,
+    QPen,
+    QPixmap,
+)
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QFrame,
@@ -20,7 +29,6 @@ from gracie_blue.models import (
     Layer,
     LayerGroup,
     resolve_grid_line_color,
-    should_show_grid_color_badge,
 )
 from gracie_blue.ui.icons import render_tool_icon, render_ui_icon
 from gracie_blue.ui.theme import get_studio_palette
@@ -141,26 +149,30 @@ def configure_layer_tree_item(
     dark_mode: bool = False,
 ) -> None:
     vis_state = Qt.CheckState.Checked if layer.visible else Qt.CheckState.Unchecked
-    if item.checkState(COL_VISIBLE) != vis_state:
+    if (
+        item.data(COL_VISIBLE, Qt.ItemDataRole.CheckStateRole) is None
+        or item.checkState(COL_VISIBLE) != vis_state
+    ):
         item.setCheckState(COL_VISIBLE, vis_state)
     lock_state = Qt.CheckState.Checked if layer.locked else Qt.CheckState.Unchecked
-    if item.checkState(COL_LOCKED) != lock_state:
+    if (
+        item.data(COL_LOCKED, Qt.ItemDataRole.CheckStateRole) is None
+        or item.checkState(COL_LOCKED) != lock_state
+    ):
         item.setCheckState(COL_LOCKED, lock_state)
     if item.text(COL_NAME) != layer.name:
         item.setText(COL_NAME, layer.name)
     item.setSizeHint(COL_NAME, QSize(0, 26))
 
     warn_suffix = " (⚠ Overlap)" if layer.id in overlapping_layer_ids else ""
-    if isinstance(layer, GridLayer) and should_show_grid_color_badge(layers, layer):
+    if isinstance(layer, GridLayer):
         g_hex = resolve_grid_line_color(layers, layer)
         item.setIcon(COL_NAME, _make_grid_color_icon(g_hex, visible=layer.visible))
         mode = "Custom" if layer.grid_spec.grid_line_color is not None else "Auto"
         item.setToolTip(
-            COL_NAME, f"{layer.name} — Grid line color: {g_hex} ({mode}){warn_suffix}"
+            COL_NAME,
+            f"{layer.name} — Grid line color: {g_hex} ({mode}) (click dot to change){warn_suffix}",
         )
-    elif isinstance(layer, GridLayer):
-        item.setIcon(COL_NAME, QIcon())
-        item.setToolTip(COL_NAME, f"{layer.name}{warn_suffix}")
     else:
         item.setIcon(COL_NAME, layer_type_icon(layer.type, dark_mode=dark_mode))
         target_tip = ""
@@ -200,6 +212,7 @@ class _LayerTreeWidget(QTreeWidget):
     delete_requested = Signal()
     rename_requested = Signal()
     toggle_visibility_requested = Signal()
+    grid_color_icon_clicked = Signal(str)  # layer_id
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -233,6 +246,28 @@ class _LayerTreeWidget(QTreeWidget):
                 event.accept()
                 return
         super().keyPressEvent(event)
+
+    def mousePressEvent(self, event: QMouseEvent) -> None:
+        if event.button() == Qt.MouseButton.LeftButton:
+            pos = event.position().toPoint()
+            idx = self.indexAt(pos)
+            item = self.itemAt(pos)
+            if (
+                idx.isValid()
+                and idx.column() == COL_NAME
+                and item is not None
+                and item.data(COL_NAME, ROLE_ITEM_KIND) == "layer"
+                and not item.icon(COL_NAME).isNull()
+            ):
+                rect = self.visualRect(idx)
+                if rect.x() <= pos.x() <= rect.x() + 22:
+                    lid = item.data(COL_NAME, Qt.ItemDataRole.UserRole)
+                    if lid is not None:
+                        self.setCurrentItem(item)
+                        self.grid_color_icon_clicked.emit(str(lid))
+                        event.accept()
+                        return
+        super().mousePressEvent(event)
 
 
 def style_active_badge(badge: QLabel, *, dark_mode: bool) -> None:

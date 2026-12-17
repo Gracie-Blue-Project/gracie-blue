@@ -10,7 +10,6 @@ from PySide6.QtWidgets import (
     QComboBox,
     QDoubleSpinBox,
     QFormLayout,
-    QGroupBox,
     QHBoxLayout,
     QLabel,
     QLineEdit,
@@ -37,6 +36,7 @@ from gracie_blue.models import (
 from gracie_blue.ui.dialogs import GRID_TYPE_LABELS
 from gracie_blue.ui.properties_panel.widgets import (
     CollapsibleSection,
+    configure_compact_form,
     sync_form_row_enabled,
 )
 
@@ -161,9 +161,10 @@ class GridSectionMixin:
         sash_form.addRow("Corner Fabric:", self.grid_sashing_corner_fabric_combo)
 
         # Strip quilt controls (Strip grids)
-        self.grid_strip_box = QGroupBox("Strip Quilt Settings")
-        strip_form = QFormLayout(self.grid_strip_box)
-        strip_form.setContentsMargins(6, 6, 6, 6)
+        self.grid_strip_section = CollapsibleSection("Strip Quilt Settings", expanded=True)
+        self.grid_strip_box = self.grid_strip_section
+        strip_form = QFormLayout(self.grid_strip_section.body)
+        configure_compact_form(strip_form)
         self._strip_form = strip_form
 
         self.grid_strip_style_combo = QComboBox()
@@ -231,7 +232,7 @@ class GridSectionMixin:
         grid_page_layout.setContentsMargins(0, 0, 0, 0)
         grid_page_layout.setSpacing(8)
         grid_page_layout.addWidget(self.grid_section)
-        grid_page_layout.addWidget(self.grid_strip_box)
+        grid_page_layout.addWidget(self.grid_strip_section)
         grid_page_layout.addWidget(self.grid_sashing_section)
         grid_page_layout.addStretch(1)
 
@@ -407,12 +408,14 @@ class GridSectionMixin:
             self.grid_orientation_combo,
             has_orient,
             disabled_reason="Orientation switching applies to Hexagon, Triangle, and Strip grids",
+            hide_when_disabled=True,
         )
         sync_form_row_enabled(
             gf,
             self.grid_exact_60_check,
             is_tri_or_dia,
             disabled_reason="Exact 60° angle lock applies to Triangle and Diamond grids",
+            hide_when_disabled=True,
         )
         if grid_type == "triangle":
             self.grid_exact_60_check.setText("Exact 60° Equilateral")
@@ -429,6 +432,7 @@ class GridSectionMixin:
                 if is_strip
                 else "Modular blocks are sized individually"
             ),
+            hide_when_disabled=True,
         )
 
         sync_form_row_enabled(
@@ -436,12 +440,14 @@ class GridSectionMixin:
             self.grid_cols_spin,
             is_square,
             disabled_reason="Columns are computed automatically for non-Square grid types",
+            hide_when_disabled=True,
         )
         sync_form_row_enabled(
             gf,
             self.grid_rows_spin,
             is_square,
             disabled_reason="Rows are computed automatically for non-Square grid types",
+            hide_when_disabled=True,
         )
 
         cell_w_enabled = (
@@ -457,7 +463,11 @@ class GridSectionMixin:
             )
         )
         sync_form_row_enabled(
-            gf, self.grid_cell_w_spin, cell_w_enabled, disabled_reason=cell_w_reason
+            gf,
+            self.grid_cell_w_spin,
+            cell_w_enabled,
+            disabled_reason=cell_w_reason,
+            hide_when_disabled=is_modular or is_strip,
         )
 
         uses_height = grid_type in ("square", "diamond", "triangle", "tumbler")
@@ -474,7 +484,11 @@ class GridSectionMixin:
         else:
             cell_h_reason = "Uncheck 'Fit to Quilt Canvas' to set block height independently"
         sync_form_row_enabled(
-            gf, self.grid_cell_h_spin, cell_h_enabled, disabled_reason=cell_h_reason
+            gf,
+            self.grid_cell_h_spin,
+            cell_h_enabled,
+            disabled_reason=cell_h_reason,
+            hide_when_disabled=(not uses_height) or is_modular or is_strip,
         )
 
         fill_enabled = (not is_square) and (not fit_to_canvas)
@@ -484,23 +498,43 @@ class GridSectionMixin:
             else "Uncheck 'Fit to Quilt Canvas' to edit independent Fill Width/Height"
         )
         sync_form_row_enabled(
-            gf, self.grid_fill_w_spin, fill_enabled, disabled_reason=fill_reason
+            gf,
+            self.grid_fill_w_spin,
+            fill_enabled,
+            disabled_reason=fill_reason,
+            hide_when_disabled=is_square or fit_to_canvas,
         )
         sync_form_row_enabled(
-            gf, self.grid_fill_h_spin, fill_enabled, disabled_reason=fill_reason
+            gf,
+            self.grid_fill_h_spin,
+            fill_enabled,
+            disabled_reason=fill_reason,
+            hide_when_disabled=is_square or fit_to_canvas,
         )
 
         origin_reason = "Uncheck 'Fit to Quilt Canvas' to unlock custom Origin X/Y"
         sync_form_row_enabled(
-            gf, self.grid_origin_x_spin, not fit_to_canvas, disabled_reason=origin_reason
+            gf,
+            self.grid_origin_x_spin,
+            not fit_to_canvas,
+            disabled_reason=origin_reason,
+            hide_when_disabled=fit_to_canvas,
         )
         sync_form_row_enabled(
-            gf, self.grid_origin_y_spin, not fit_to_canvas, disabled_reason=origin_reason
+            gf,
+            self.grid_origin_y_spin,
+            not fit_to_canvas,
+            disabled_reason=origin_reason,
+            hide_when_disabled=fit_to_canvas,
         )
 
         modular_reason = "Only applies to Modular / Mixed-Size grids"
         sync_form_row_enabled(
-            gf, self.grid_snap_together_check, is_modular, disabled_reason=modular_reason
+            gf,
+            self.grid_snap_together_check,
+            is_modular,
+            disabled_reason=modular_reason,
+            hide_when_disabled=True,
         )
         snap_inc_enabled = is_modular and self.grid_snap_together_check.isChecked()
         snap_inc_reason = (
@@ -509,17 +543,22 @@ class GridSectionMixin:
             else "Enable 'Snap Blocks Together' to configure snap increment"
         )
         sync_form_row_enabled(
-            gf, self.grid_snap_inc_spin, snap_inc_enabled, disabled_reason=snap_inc_reason
+            gf,
+            self.grid_snap_inc_spin,
+            snap_inc_enabled,
+            disabled_reason=snap_inc_reason,
+            hide_when_disabled=True,
         )
         sync_form_row_enabled(
             gf,
             self.fit_quilt_btn,
             not fit_to_canvas,
             disabled_reason="Already fitted to the quilt canvas",
+            hide_when_disabled=fit_to_canvas,
         )
 
-        self.grid_strip_box.setVisible(is_strip)
-        self.grid_strip_box.setEnabled(
+        self.grid_strip_section.setVisible(is_strip)
+        self.grid_strip_section.body.setEnabled(
             is_strip and not (self._current_layer is not None and self._current_layer.locked)
         )
         if is_strip:
@@ -532,36 +571,42 @@ class GridSectionMixin:
                 self.grid_strip_seg_len_spin,
                 cur_style in ("brick", "bargello", "rail_fence", "variable"),
                 disabled_reason="Jelly Roll strips span full quilt width/height",
+                hide_when_disabled=True,
             )
             sync_form_row_enabled(
                 st_f,
                 self.grid_strip_stagger_spin,
                 cur_style == "brick",
                 disabled_reason="Only applies to Running-Bond Brick strips",
+                hide_when_disabled=True,
             )
             sync_form_row_enabled(
                 st_f,
                 self.grid_strip_amplitude_spin,
                 cur_style == "bargello",
                 disabled_reason="Only applies to Bargello Wave style",
+                hide_when_disabled=True,
             )
             sync_form_row_enabled(
                 st_f,
                 self.grid_strip_rail_count_spin,
                 cur_style == "rail_fence",
                 disabled_reason="Only applies to Rail Fence style",
+                hide_when_disabled=True,
             )
             sync_form_row_enabled(
                 st_f,
                 self.grid_strip_var_widths_edit,
                 cur_style == "variable",
                 disabled_reason="Only applies to Variable-Width Modern Strips",
+                hide_when_disabled=True,
             )
             sync_form_row_enabled(
                 st_f,
                 self.grid_strip_var_lengths_edit,
                 cur_style == "variable",
                 disabled_reason="Only applies to Variable-Width Modern Strips",
+                hide_when_disabled=True,
             )
 
         sw = (

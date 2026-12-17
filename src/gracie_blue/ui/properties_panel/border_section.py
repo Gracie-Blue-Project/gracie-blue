@@ -4,6 +4,7 @@ from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
     QFormLayout,
+    QGridLayout,
     QHBoxLayout,
     QLabel,
     QPushButton,
@@ -37,6 +38,7 @@ from gracie_blue.models import (
 from gracie_blue.ui.fabric_color_picker import FabricColorPickerDialog
 from gracie_blue.ui.properties_panel.widgets import (
     CollapsibleSection,
+    configure_compact_form,
     sync_form_row_enabled,
 )
 
@@ -45,9 +47,11 @@ class BorderSectionMixin:
     """Border layer properties page and pieced/shaped border handlers."""
 
     def _build_border_page(self) -> None:
-        self.border_section = CollapsibleSection("Border Properties", expanded=True)
+        self.border_section = CollapsibleSection(
+            "Border Dimensions && Fabrics", expanded=True
+        )
         form = QFormLayout(self.border_section.body)
-        form.setContentsMargins(6, 6, 6, 6)
+        configure_compact_form(form)
         self._border_form = form
 
         self.border_target_combo = QComboBox()
@@ -291,48 +295,87 @@ class BorderSectionMixin:
         )
         self.wrap_border_btn.clicked.connect(self._on_wrap_border_clicked)
 
+        self._border_widths_box = QWidget()
+        w_grid = QGridLayout(self._border_widths_box)
+        w_grid.setContentsMargins(0, 0, 0, 0)
+        w_grid.setHorizontalSpacing(6)
+        w_grid.setVerticalSpacing(4)
+        w_grid.addWidget(QLabel("Top:"), 0, 0)
+        w_grid.addWidget(self.border_top_spin, 0, 1)
+        w_grid.addWidget(QLabel("Bottom:"), 0, 2)
+        w_grid.addWidget(self.border_bottom_spin, 0, 3)
+        w_grid.addWidget(QLabel("Left:"), 1, 0)
+        w_grid.addWidget(self.border_left_spin, 1, 1)
+        w_grid.addWidget(QLabel("Right:"), 1, 2)
+        w_grid.addWidget(self.border_right_spin, 1, 3)
+        w_grid.setColumnStretch(1, 1)
+        w_grid.setColumnStretch(3, 1)
+
         form.addRow("Attached To:", self.border_target_combo)
         form.addRow("", self.border_fit_canvas_check)
         form.addRow("", self.border_link_widths_check)
-        form.addRow("Top Width:", self.border_top_spin)
-        form.addRow("Right Width:", self.border_right_spin)
-        form.addRow("Bottom Width:", self.border_bottom_spin)
-        form.addRow("Left Width:", self.border_left_spin)
+        form.addRow("Widths:", self._border_widths_box)
         form.addRow("Corners:", self.border_corner_combo)
         form.addRow("Strip Orientation:", self.border_strip_orient_combo)
-        form.addRow("Outer Edge:", self.border_edge_shape_combo)
-        form.addRow("Edge Repeat:", self.border_edge_repeat_spin)
-        form.addRow("Edge Depth / Radius:", self.border_edge_depth_spin)
-        form.addRow("Fill Mode:", self.border_fill_combo)
-        form.addRow("Border Style:", self.border_pieced_style_combo)
-        form.addRow("Pieced Unit:", self.border_pieced_block_combo)
-        form.addRow("Unit Length:", self.border_pieced_unit_spin)
-        form.addRow("Pieced Rows:", self.border_pieced_rows_spin)
-        form.addRow("Alt Row Rotation:", self.border_pieced_row_rot_combo)
-        form.addRow("", self.border_pieced_row_mirror_check)
-        form.addRow("", self.border_pieced_row_stagger_check)
-        form.addRow("Start Offset:", self._border_offset_row)
-        form.addRow("", self.border_pieced_center_half_check)
-        form.addRow("", self.border_pieced_lock_check)
-        form.addRow("Unit Fit:", self.border_fit_status_label)
-        form.addRow("", self.fit_border_units_btn)
-        form.addRow("", self.scrappy_border_btn)
-        form.addRow("Base Rotation:", self.border_pieced_base_rot_combo)
-        form.addRow("Alternate Rotation:", self.border_pieced_alt_rot_combo)
-        form.addRow("Edge Symmetry:", self.border_pieced_edge_sym_combo)
-        form.addRow("Center Unit:", self.border_pieced_center_block_combo)
-        form.addRow("Quilt Symmetry:", self.border_pieced_quilt_sym_combo)
-        form.addRow("Corner Behavior:", self.border_pieced_corner_mode_combo)
         form.addRow("Corner Block:", self.border_corner_block_combo)
-        form.addRow("", self.reset_border_unit_rot_btn)
-        form.addRow("", self.reset_border_patch_colors_btn)
+        form.addRow("Fill Mode:", self.border_fill_combo)
         form.addRow("Edge Fabric / Color:", self._border_edge_row)
         form.addRow("Corner / Alt:", self._border_secondary_row)
-        form.addRow("Inner X:", self.border_inner_x_spin)
-        form.addRow("Inner Y:", self.border_inner_y_spin)
-        form.addRow("Inner Width:", self.border_inner_w_spin)
-        form.addRow("Inner Height:", self.border_inner_h_spin)
-        form.addRow("", self.wrap_border_btn)
+        form.addRow("", self.reset_border_patch_colors_btn)
+
+        # Card 2: Pieced Border Pattern (visible when Fill Mode == pieced)
+        self.border_pieced_section = CollapsibleSection("Pieced Border Pattern", expanded=True)
+        pieced_form = QFormLayout(self.border_pieced_section.body)
+        configure_compact_form(pieced_form)
+        self._border_pieced_form = pieced_form
+        pieced_form.addRow("Border Style:", self.border_pieced_style_combo)
+        pieced_form.addRow("Pieced Unit:", self.border_pieced_block_combo)
+        pieced_form.addRow("Unit Length:", self.border_pieced_unit_spin)
+        pieced_form.addRow("Pieced Rows:", self.border_pieced_rows_spin)
+        pieced_form.addRow("Alt Row Rotation:", self.border_pieced_row_rot_combo)
+        pieced_form.addRow("", self.border_pieced_row_mirror_check)
+        pieced_form.addRow("", self.border_pieced_row_stagger_check)
+        pieced_form.addRow("Start Offset:", self._border_offset_row)
+        pieced_form.addRow("", self.border_pieced_center_half_check)
+        pieced_form.addRow("", self.border_pieced_lock_check)
+        pieced_form.addRow("Unit Fit:", self.border_fit_status_label)
+        pieced_form.addRow("", self.fit_border_units_btn)
+        pieced_form.addRow("", self.scrappy_border_btn)
+
+        # Card 3: Rotation, Symmetry & Corners (visible when Fill Mode == pieced)
+        self.border_pieced_sym_section = CollapsibleSection(
+            "Rotation, Symmetry && Corners", expanded=False
+        )
+        sym_form = QFormLayout(self.border_pieced_sym_section.body)
+        configure_compact_form(sym_form)
+        self._border_sym_form = sym_form
+        sym_form.addRow("Base Rotation:", self.border_pieced_base_rot_combo)
+        sym_form.addRow("Alternate Rotation:", self.border_pieced_alt_rot_combo)
+        sym_form.addRow("Edge Symmetry:", self.border_pieced_edge_sym_combo)
+        sym_form.addRow("Center Unit:", self.border_pieced_center_block_combo)
+        sym_form.addRow("Quilt Symmetry:", self.border_pieced_quilt_sym_combo)
+        sym_form.addRow("Corner Behavior:", self.border_pieced_corner_mode_combo)
+        sym_form.addRow("", self.reset_border_unit_rot_btn)
+
+        # Card 4: Shaped Outer Edge (collapsed unless non-straight)
+        self.border_edge_shape_section = CollapsibleSection("Shaped Outer Edge", expanded=False)
+        shape_form = QFormLayout(self.border_edge_shape_section.body)
+        configure_compact_form(shape_form)
+        self._border_shape_form = shape_form
+        shape_form.addRow("Outer Edge:", self.border_edge_shape_combo)
+        shape_form.addRow("Edge Repeat:", self.border_edge_repeat_spin)
+        shape_form.addRow("Edge Depth / Radius:", self.border_edge_depth_spin)
+
+        # Card 5: Custom Inner Bounds (hidden when constrained / grid-bound)
+        self.border_bounds_section = CollapsibleSection("Custom Inner Bounds", expanded=False)
+        bounds_form = QFormLayout(self.border_bounds_section.body)
+        configure_compact_form(bounds_form)
+        self._border_bounds_form = bounds_form
+        bounds_form.addRow("Inner X:", self.border_inner_x_spin)
+        bounds_form.addRow("Inner Y:", self.border_inner_y_spin)
+        bounds_form.addRow("Inner Width:", self.border_inner_w_spin)
+        bounds_form.addRow("Inner Height:", self.border_inner_h_spin)
+        bounds_form.addRow("", self.wrap_border_btn)
 
         for spin in (
             self.border_top_spin,
@@ -409,7 +452,12 @@ class BorderSectionMixin:
         border_page = QWidget()
         border_layout = QVBoxLayout(border_page)
         border_layout.setContentsMargins(0, 0, 0, 0)
+        border_layout.setSpacing(8)
         border_layout.addWidget(self.border_section)
+        border_layout.addWidget(self.border_pieced_section)
+        border_layout.addWidget(self.border_pieced_sym_section)
+        border_layout.addWidget(self.border_edge_shape_section)
+        border_layout.addWidget(self.border_bounds_section)
         border_layout.addStretch(1)
         self.type_stack.addWidget(border_page)
 
@@ -489,23 +537,37 @@ class BorderSectionMixin:
             self._current_layer.border_spec.pieced_patch_overrides
         )
         bf = self._border_form
+        pf = self._border_pieced_form
+        syf = self._border_sym_form
+        shf = self._border_shape_form
+        bdf = self._border_bounds_form
+
+        self.border_pieced_section.setVisible(is_pieced)
+        self.border_pieced_sym_section.setVisible(is_pieced)
+        self.border_bounds_section.setVisible((not is_constrained) and (not has_target_grid))
+        if is_shaped and not self.border_edge_shape_section.is_expanded():
+            self.border_edge_shape_section.set_expanded(True)
+
         sync_form_row_enabled(
             bf,
             self.border_strip_orient_combo,
             is_butt,
             disabled_reason="Strip Orientation applies to Butt corners",
+            hide_when_disabled=True,
         )
         sync_form_row_enabled(
-            bf,
+            shf,
             self.border_edge_repeat_spin,
             uses_repeat,
             disabled_reason="Edge Repeat applies to Scalloped, Wavy, and Sawtooth borders",
+            hide_when_disabled=True,
         )
         sync_form_row_enabled(
-            bf,
+            shf,
             self.border_edge_depth_spin,
             is_shaped,
             disabled_reason="Select a non-straight Outer Edge shape to set depth or corner radius",
+            hide_when_disabled=True,
         )
         pieced_reason = "Switch Fill Mode to 'Pieced Border' to configure pieced border units"
         for field in (
@@ -518,12 +580,16 @@ class BorderSectionMixin:
             self.border_fit_status_label,
             self.fit_border_units_btn,
             self.scrappy_border_btn,
+        ):
+            sync_form_row_enabled(pf, field, is_pieced, disabled_reason=pieced_reason)
+        for field in (
             self.border_pieced_base_rot_combo,
             self.border_pieced_alt_rot_combo,
             self.border_pieced_edge_sym_combo,
             self.border_pieced_quilt_sym_combo,
         ):
-            sync_form_row_enabled(bf, field, is_pieced, disabled_reason=pieced_reason)
+            sync_form_row_enabled(syf, field, is_pieced, disabled_reason=pieced_reason)
+
         is_multi_row = is_pieced and self.border_pieced_rows_spin.value() >= 2
         row_reason = (
             "Set Pieced Rows ≥ 2 to configure alternating row alignment"
@@ -535,9 +601,15 @@ class BorderSectionMixin:
             self.border_pieced_row_mirror_check,
             self.border_pieced_row_stagger_check,
         ):
-            sync_form_row_enabled(bf, field, is_multi_row, disabled_reason=row_reason)
+            sync_form_row_enabled(
+                pf,
+                field,
+                is_multi_row,
+                disabled_reason=row_reason,
+                hide_when_disabled=True,
+            )
         sync_form_row_enabled(
-            bf,
+            pf,
             self.border_pieced_block_combo,
             is_pieced and pieced_style == "block",
             disabled_reason=(
@@ -545,18 +617,21 @@ class BorderSectionMixin:
                 if is_pieced
                 else pieced_reason
             ),
+            hide_when_disabled=True,
         )
         sync_form_row_enabled(
-            bf,
+            syf,
             self.border_pieced_center_block_combo,
             is_pieced and edge_sym != "none",
             disabled_reason="Enable Edge Symmetry to choose a dedicated Center Unit",
+            hide_when_disabled=True,
         )
         sync_form_row_enabled(
-            bf,
+            syf,
             self.border_pieced_corner_mode_combo,
             is_pieced and is_cornerstone,
             disabled_reason="Select Cornerstone corners with Pieced Border fill mode",
+            hide_when_disabled=True,
         )
         sync_form_row_enabled(
             bf,
@@ -564,30 +639,35 @@ class BorderSectionMixin:
             is_cornerstone
             and (not is_pieced or corner_mode in ("cornerstone", "dedicated_corner")),
             disabled_reason="Select Cornerstone or Dedicated Corner Unit mode",
+            hide_when_disabled=True,
         )
         sync_form_row_enabled(
-            bf,
+            syf,
             self.reset_border_unit_rot_btn,
             is_pieced and has_overrides,
             disabled_reason="No per-unit rotation overrides to reset",
+            hide_when_disabled=True,
         )
         sync_form_row_enabled(
             bf,
             self.reset_border_patch_colors_btn,
             has_patch_overrides,
             disabled_reason="No individual border or corner patch color overrides to reset",
+            hide_when_disabled=True,
         )
         sync_form_row_enabled(
             bf,
             self._border_secondary_row,
             is_pieced or is_cornerstone,
             disabled_reason="Applies to Cornerstone corners or Pieced Borders",
+            hide_when_disabled=True,
         )
         sync_form_row_enabled(
             bf,
             self.border_fit_canvas_check,
             not has_target_grid,
             disabled_reason="Border is attached to a specific Grid layer",
+            hide_when_disabled=has_target_grid,
         )
         inner_reason = (
             "Border bounds track the attached Grid layer automatically"
@@ -601,13 +681,13 @@ class BorderSectionMixin:
             self.border_inner_h_spin,
         ):
             sync_form_row_enabled(
-                bf,
+                bdf,
                 spin,
                 (not is_constrained) and (not has_target_grid),
                 disabled_reason=inner_reason,
             )
         sync_form_row_enabled(
-            bf,
+            bdf,
             self.wrap_border_btn,
             (not is_constrained) and (not has_target_grid),
             disabled_reason=inner_reason,

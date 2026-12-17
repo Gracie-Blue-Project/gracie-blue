@@ -79,12 +79,15 @@ def sync_form_row_enabled(
     enabled: bool,
     *,
     disabled_reason: str = "",
+    hide_when_disabled: bool = False,
 ) -> None:
-    """Enable/disable a form field together with its QFormLayout label and helpful tooltip."""
+    """Enable/disable (and optionally hide) a form row together with its label & tooltip."""
     field.setEnabled(enabled)
     label = form.labelForField(field)
     if label is not None:
         label.setEnabled(enabled)
+    if hide_when_disabled:
+        form.setRowVisible(field, enabled)
     if disabled_reason:
         if field.property("_origToolTip") is None:
             field.setProperty("_origToolTip", field.toolTip())

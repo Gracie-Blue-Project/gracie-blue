@@ -353,6 +353,7 @@ class BlockFppPropertiesMixin:
                     self._placed_aspect_ratio = max(0.05, w_in / max(0.05, h_in))
                 else:
                     self.fpp_placed_group.setVisible(False)
+                self._sync_transform_empty_state()
                 return
 
             if block is not None:
@@ -418,12 +419,23 @@ class BlockFppPropertiesMixin:
                     self._placed_aspect_ratio = max(0.05, w_in / max(0.05, h_in))
                 else:
                     self.block_placed_group.setVisible(False)
+                self._sync_transform_empty_state()
                 return
 
             self.block_props_section.setVisible(False)
             self.fpp_pattern_props_section.setVisible(False)
+            self._sync_transform_empty_state()
         finally:
             self._syncing = False
+
+    def _sync_transform_empty_state(self) -> None:
+        empty_lbl = getattr(self, "transform_empty_label", None)
+        if empty_lbl is not None:
+            has_content = (
+                self.block_props_section.isVisible()
+                or self.fpp_pattern_props_section.isVisible()
+            )
+            empty_lbl.setVisible(not has_content)
 
     def _on_block_placed_edited(self, *, axis: str | None) -> None:
         if self._syncing or self._placed_target is None:

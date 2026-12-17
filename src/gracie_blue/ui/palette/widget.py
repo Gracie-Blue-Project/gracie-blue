@@ -1,6 +1,9 @@
 from __future__ import annotations
 
+from collections.abc import Sequence
+
 from PySide6.QtCore import (
+    QObject,
     QSize,
     Qt,
     Signal,
@@ -11,6 +14,7 @@ from PySide6.QtGui import (
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QComboBox,
+    QDockWidget,
     QHBoxLayout,
     QLabel,
     QLineEdit,
@@ -42,6 +46,71 @@ from gracie_blue.ui.palette.fabric_model import (
 from gracie_blue.ui.palette.filters import PaletteFilterMixin
 from gracie_blue.ui.palette.palettes_tab import SavedPalettesTabWidget
 from gracie_blue.ui.theme import ThemeName
+
+
+class _DockTabGroupProxy(QObject):
+    """Lightweight QTabWidget-compatible facade backed by independent QDockWidgets."""
+
+    currentChanged = Signal(int)
+
+    def __init__(self, labels: Sequence[str], parent: QObject | None = None) -> None:
+        super().__init__(parent)
+        self._labels: list[str] = list(labels)
+        self._docks: list[QDockWidget] = []
+        self._current_index: int = 0
+        self._syncing: bool = False
+
+    def count(self) -> int:
+        return len(self._labels)
+
+    def tabText(self, idx: int) -> str:
+        if 0 <= idx < len(self._labels):
+            return self._labels[idx]
+        return ""
+
+    def currentIndex(self) -> int:
+        return self._current_index
+
+    def mark_active(self, idx: int, *, emit_signal: bool = True) -> None:
+        """Update logical active panel index without forcibly raising its dock."""
+        if not (0 <= idx < len(self._labels)):
+            return
+        changed = self._current_index != idx
+        self._current_index = idx
+        if changed and emit_signal:
+            self.currentChanged.emit(idx)
+
+    def setCurrentIndex(self, idx: int) -> None:
+        if not (0 <= idx < len(self._labels)):
+            return
+        changed = self._current_index != idx
+        self._current_index = idx
+        if 0 <= idx < len(self._docks):
+            dock = self._docks[idx]
+            self._syncing = True
+            try:
+                if not dock.isVisible():
+                    dock.show()
+                dock.raise_()
+            finally:
+                self._syncing = False
+        if changed:
+            self.currentChanged.emit(idx)
+
+    def bind_docks(self, docks: Sequence[QDockWidget]) -> None:
+        self._docks = list(docks)
+        for idx, dock in enumerate(self._docks):
+            dock.visibilityChanged.connect(
+                lambda visible, i=idx: self._on_dock_visibility_changed(i, visible)
+            )
+
+    def _on_dock_visibility_changed(self, idx: int, visible: bool) -> None:
+        if self._syncing or not visible:
+            return
+        # When tabbed in a QDockWidget tab group, becoming visible means the user switched tabs
+        if self._current_index != idx:
+            self._current_index = idx
+            self.currentChanged.emit(idx)
 
 
 class AssetPaletteWidget(PaletteFilterMixin, PaletteActionsMixin, QWidget):
@@ -90,8 +159,14 @@ class AssetPaletteWidget(PaletteFilterMixin, PaletteActionsMixin, QWidget):
     palette_duplicate_requested = Signal(int)  # palette_id
     palette_delete_requested = Signal(int)  # palette_id
 
-    def __init__(self, parent: QWidget | None = None) -> None:
+    def __init__(
+        self,
+        parent: QWidget | None = None,
+        *,
+        detached_panels: bool = False,
+    ) -> None:
         super().__init__(parent)
+        self._detached_panels: bool = detached_panels
         self._blocks: list[Block] = []
         self._fpp_patterns: list[FPPPattern] = []
         self._all_fabrics: list[Fabric] = []
@@ -289,12 +364,6 @@ class AssetPaletteWidget(PaletteFilterMixin, PaletteActionsMixin, QWidget):
         fpp_layout.addWidget(self.fpp_search_edit)
         fpp_layout.addLayout(fpp_controls_row)
         fpp_layout.addWidget(self.fpp_list)
-
-        self.upper_tabs = QTabWidget()
-        self.upper_tabs.setDocumentMode(True)
-        self.upper_tabs.addTab(blocks_container, "Blocks")
-        self.upper_tabs.addTab(fpp_container, "FPP")
-        self.upper_tabs.currentChanged.connect(lambda _idx: self.active_placeable_changed.emit())
 
         # Fabrics section (virtualized high-volume list/grid + instant FTS5 search & sort)
         fabrics_container = QWidget()
@@ -535,22 +604,55 @@ class AssetPaletteWidget(PaletteFilterMixin, PaletteActionsMixin, QWidget):
         )
         self.palettes_tab.delete_palette_requested.connect(self.palette_delete_requested.emit)
 
-        self.lower_tabs = QTabWidget()
-        self.lower_tabs.setDocumentMode(True)
-        self.lower_tabs.addTab(fabrics_container, "Fabrics")
-        self.lower_tabs.addTab(colors_container, "Colors")
-        self.lower_tabs.addTab(self.palettes_tab, "Palettes")
-        self.lower_tabs.currentChanged.connect(self._on_lower_tab_changed)
+        self.blocks_panel = blocks_container
+        self.fpp_panel = fpp_container
+        self.fabrics_panel = fabrics_container
+        self.colors_panel = colors_container
+        self.palettes_panel = self.palettes_tab
 
-        splitter = QSplitter(Qt.Orientation.Vertical)
-        splitter.addWidget(self.upper_tabs)
-        splitter.addWidget(self.lower_tabs)
-        splitter.setStretchFactor(0, 1)
-        splitter.setStretchFactor(1, 2)
+        if self._detached_panels:
+            for hdr in (
+                self.blocks_header,
+                self.fpp_header,
+                self.fabrics_header,
+                self.colors_header,
+            ):
+                hdr.setVisible(False)
+            self.upper_tabs: QTabWidget | _DockTabGroupProxy = _DockTabGroupProxy(
+                ["Blocks", "FPP"], self
+            )
+            self.lower_tabs: QTabWidget | _DockTabGroupProxy = _DockTabGroupProxy(
+                ["Fabrics", "Colors", "Palettes"], self
+            )
+            self.upper_tabs.currentChanged.connect(
+                lambda _idx: self.active_placeable_changed.emit()
+            )
+            self.lower_tabs.currentChanged.connect(self._on_lower_tab_changed)
+        else:
+            self.upper_tabs = QTabWidget()
+            self.upper_tabs.setDocumentMode(True)
+            self.upper_tabs.addTab(blocks_container, "Blocks")
+            self.upper_tabs.addTab(fpp_container, "FPP")
+            self.upper_tabs.currentChanged.connect(
+                lambda _idx: self.active_placeable_changed.emit()
+            )
 
-        root_layout = QVBoxLayout(self)
-        root_layout.setContentsMargins(0, 0, 0, 0)
-        root_layout.addWidget(splitter)
+            self.lower_tabs = QTabWidget()
+            self.lower_tabs.setDocumentMode(True)
+            self.lower_tabs.addTab(fabrics_container, "Fabrics")
+            self.lower_tabs.addTab(colors_container, "Colors")
+            self.lower_tabs.addTab(self.palettes_tab, "Palettes")
+            self.lower_tabs.currentChanged.connect(self._on_lower_tab_changed)
+
+            splitter = QSplitter(Qt.Orientation.Vertical)
+            splitter.addWidget(self.upper_tabs)
+            splitter.addWidget(self.lower_tabs)
+            splitter.setStretchFactor(0, 1)
+            splitter.setStretchFactor(1, 2)
+
+            root_layout = QVBoxLayout(self)
+            root_layout.setContentsMargins(0, 0, 0, 0)
+            root_layout.addWidget(splitter)
 
         self._rebuild_sketch_color_list()
 
@@ -561,6 +663,21 @@ class AssetPaletteWidget(PaletteFilterMixin, PaletteActionsMixin, QWidget):
         self.fabric_list.selectionModel().currentChanged.connect(self._on_fabric_row_changed)
         self.fabric_list.clicked.connect(self._on_fabric_index_clicked)
         self.sketch_color_list.itemClicked.connect(self._on_sketch_color_clicked)
+
+    def bind_panel_docks(
+        self,
+        *,
+        blocks_dock: QDockWidget,
+        fpp_dock: QDockWidget,
+        fabrics_dock: QDockWidget,
+        colors_dock: QDockWidget,
+        palettes_dock: QDockWidget,
+    ) -> None:
+        """Bind detached QDockWidgets so tab proxies track and raise panels smoothly."""
+        if isinstance(self.upper_tabs, _DockTabGroupProxy):
+            self.upper_tabs.bind_docks([blocks_dock, fpp_dock])
+        if isinstance(self.lower_tabs, _DockTabGroupProxy):
+            self.lower_tabs.bind_docks([fabrics_dock, colors_dock, palettes_dock])
 
     def set_library_context(
         self,

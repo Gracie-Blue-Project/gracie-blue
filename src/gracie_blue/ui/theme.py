@@ -246,6 +246,11 @@ QToolButton[iconOnly="true"] {{
     min-width: 26px;
     min-height: 26px;
 }}
+QToolButton[compactBar="true"] {{
+    padding: 2px 16px 2px 5px;
+    min-height: 0px;
+    max-height: 28px;
+}}
 
 QDockWidget {{
     color: {p.text_primary};
@@ -253,11 +258,33 @@ QDockWidget {{
     titlebar-normal-icon: none;
 }}
 QDockWidget::title {{
+    background-color: {p.window_bg};
+    color: {p.text_primary};
+    padding: 4px 8px;
+    border-bottom: 1px solid {p.border};
+    font-size: 12px;
+    font-weight: 600;
+}}
+QMainWindow > QTabBar::tab {{
+    background-color: {p.window_bg};
+    color: {p.text_secondary};
+    padding: 4px 9px;
+    font-size: 11px;
+    border: 1px solid {p.border};
+    border-bottom: none;
+    border-top-left-radius: 4px;
+    border-top-right-radius: 4px;
+    margin-right: 1px;
+}}
+QMainWindow > QTabBar::tab:hover {{
+    color: {p.text_primary};
+    background-color: {p.surface_bg};
+}}
+QMainWindow > QTabBar::tab:selected {{
     background-color: {p.surface_bg};
     color: {p.text_primary};
-    padding: 6px 10px;
-    border-bottom: 1px solid {p.border};
     font-weight: 600;
+    border-top: 2px solid {p.accent};
 }}
 
 QTabWidget::pane {{
@@ -297,6 +324,11 @@ QPushButton[iconOnly="true"] {{
 QPushButton[compact="true"] {{
     padding: 2px 5px;
     min-height: 18px;
+}}
+QPushButton[compactBar="true"] {{
+    padding: 2px 6px;
+    min-height: 0px;
+    max-height: 28px;
 }}
 QPushButton[primary="true"] {{
     background-color: {p.accent};

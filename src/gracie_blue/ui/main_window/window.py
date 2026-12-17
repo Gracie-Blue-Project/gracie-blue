@@ -6,6 +6,7 @@ from PySide6.QtCore import QSettings, Qt, QTimer
 from PySide6.QtWidgets import (
     QDockWidget,
     QMainWindow,
+    QTabWidget,
     QWidget,
 )
 
@@ -54,6 +55,7 @@ from gracie_blue.ui.properties_panel import PropertiesPanelWidget
 from gracie_blue.ui.rulers import CanvasRulerContainer
 from gracie_blue.ui.settings_dialog import StudioPreferences
 from gracie_blue.ui.theme import ThemeName
+from gracie_blue.ui.workspace_layouts import WorkspaceLayoutStore
 
 
 class MainWindow(
@@ -116,6 +118,7 @@ class MainWindow(
                 else QSettings("GracieBlue", "GracieBlue")
             )
         )
+        self._workspace_store = WorkspaceLayoutStore(self._settings)
         self._recent_files = (
             recent_files_store
             if recent_files_store is not None
@@ -158,6 +161,7 @@ class MainWindow(
         self._workspace_preset: str = "design"
         self._canvas_focus_active: bool = False
         self._pre_focus_dock_visibility: dict[str, bool] = {}
+        self._pre_focus_raised_docks: list[str] = []
         self._pre_focus_toolbar_visibility: dict[str, bool] = {}
         self._pre_focus_rulers_visible: bool = True
         self._syncing_zoom_slider: bool = False
@@ -167,7 +171,17 @@ class MainWindow(
         self.preferences: StudioPreferences = StudioPreferences()
         self.history = DocumentHistory(max_steps=100)
 
-        self.resize(1240, 780)
+        self.resize(1280, 800)
+        self.setDockOptions(
+            QMainWindow.DockOption.AnimatedDocks
+            | QMainWindow.DockOption.AllowNestedDocks
+            | QMainWindow.DockOption.AllowTabbedDocks
+            | QMainWindow.DockOption.GroupedDragging
+        )
+        self.setTabPosition(
+            Qt.DockWidgetArea.AllDockWidgetAreas,
+            QTabWidget.TabPosition.North,
+        )
 
         # Central interactive canvas wrapped in synchronized rulers + inner toolbar host
         self.canvas = QuiltCanvasView(self)
@@ -179,61 +193,65 @@ class MainWindow(
         self.canvas_workspace.setCentralWidget(self.canvas_container)
         self.setCentralWidget(self.canvas_workspace)
 
-        # Left sidebar palette dock (Blocks + Fabrics)
-        self.palette = AssetPaletteWidget(self)
-        self.palette_dock = QDockWidget("Palette", self)
-        self.palette_dock.setObjectName("AssetPaletteDock")
-        self.palette_dock.setFeatures(
-            QDockWidget.DockWidgetFeature.DockWidgetMovable
-            | QDockWidget.DockWidgetFeature.DockWidgetFloatable
-        )
-        self.palette_dock.setMinimumWidth(220)
-        self.palette_dock.setWidget(self.palette)
-        self.addDockWidget(Qt.DockWidgetArea.LeftDockWidgetArea, self.palette_dock)
+        def _make_dock(
+            title: str,
+            obj_name: str,
+            widget: QWidget,
+            *,
+            min_w: int = 230,
+        ) -> QDockWidget:
+            dock = QDockWidget(title, self)
+            dock.setObjectName(obj_name)
+            dock.setFeatures(
+                QDockWidget.DockWidgetFeature.DockWidgetMovable
+                | QDockWidget.DockWidgetFeature.DockWidgetFloatable
+                | QDockWidget.DockWidgetFeature.DockWidgetClosable
+            )
+            dock.setMinimumWidth(min_w)
+            dock.setWidget(widget)
+            return dock
 
-        # Right sidebar Layers dock (upper) + Properties dock (lower)
+        # Left sidebar independent tabbable asset panels (Blocks, FPP, Fabrics, Colors, Palettes)
+        self.palette = AssetPaletteWidget(self, detached_panels=True)
+        self.blocks_dock = _make_dock("Blocks", "BlocksDock", self.palette.blocks_panel, min_w=220)
+        self.fpp_dock = _make_dock("FPP", "FppDock", self.palette.fpp_panel, min_w=220)
+        self.fabrics_dock = _make_dock(
+            "Fabrics", "FabricsDock", self.palette.fabrics_panel, min_w=220
+        )
+        self.colors_dock = _make_dock("Colors", "ColorsDock", self.palette.colors_panel, min_w=220)
+        self.palettes_dock = _make_dock(
+            "Palettes", "PalettesDock", self.palette.palettes_panel, min_w=220
+        )
+        self.palette.bind_panel_docks(
+            blocks_dock=self.blocks_dock,
+            fpp_dock=self.fpp_dock,
+            fabrics_dock=self.fabrics_dock,
+            colors_dock=self.colors_dock,
+            palettes_dock=self.palettes_dock,
+        )
+        self.palette_dock = self.blocks_dock  # Compatibility alias
+
+        # Right sidebar independent tabbable panels (Layers, History, Inspector, Transform, Quilt)
         self.layers_panel = LayersPanelWidget(self)
-        self.layers_dock = QDockWidget("Layers", self)
-        self.layers_dock.setObjectName("LayersDock")
-        self.layers_dock.setFeatures(
-            QDockWidget.DockWidgetFeature.DockWidgetMovable
-            | QDockWidget.DockWidgetFeature.DockWidgetFloatable
-            | QDockWidget.DockWidgetFeature.DockWidgetClosable
-        )
-        self.layers_dock.setMinimumWidth(260)
-        self.layers_dock.setWidget(self.layers_panel)
-        self.addDockWidget(Qt.DockWidgetArea.RightDockWidgetArea, self.layers_dock)
+        self.layers_dock = _make_dock("Layers", "LayersDock", self.layers_panel, min_w=260)
 
-        self.properties_panel = PropertiesPanelWidget(self)
-        self.properties_dock = QDockWidget("Properties", self)
-        self.properties_dock.setObjectName("PropertiesDock")
-        self.properties_dock.setFeatures(
-            QDockWidget.DockWidgetFeature.DockWidgetMovable
-            | QDockWidget.DockWidgetFeature.DockWidgetFloatable
-            | QDockWidget.DockWidgetFeature.DockWidgetClosable
-        )
-        self.properties_dock.setMinimumWidth(260)
-        self.properties_dock.setWidget(self.properties_panel)
-        self.addDockWidget(Qt.DockWidgetArea.RightDockWidgetArea, self.properties_dock)
-        self.splitDockWidget(self.layers_dock, self.properties_dock, Qt.Orientation.Vertical)
-        self.resizeDocks(
-            [self.layers_dock, self.properties_dock], [220, 440], Qt.Orientation.Vertical
-        )
-
-        # Dockable History Palette (tabbed behind Layers by default, toggleable in View -> Panels)
         self.history_panel = HistoryPanelWidget(self)
-        self.history_dock = QDockWidget("History", self)
-        self.history_dock.setObjectName("HistoryDock")
-        self.history_dock.setFeatures(
-            QDockWidget.DockWidgetFeature.DockWidgetMovable
-            | QDockWidget.DockWidgetFeature.DockWidgetFloatable
-            | QDockWidget.DockWidgetFeature.DockWidgetClosable
+        self.history_dock = _make_dock("History", "HistoryDock", self.history_panel, min_w=240)
+
+        self.properties_panel = PropertiesPanelWidget(self, detached_panels=True)
+        self.properties_dock = _make_dock(
+            "Inspector", "PropertiesDock", self.properties_panel, min_w=260
         )
-        self.history_dock.setMinimumWidth(240)
-        self.history_dock.setWidget(self.history_panel)
-        self.addDockWidget(Qt.DockWidgetArea.RightDockWidgetArea, self.history_dock)
-        self.tabifyDockWidget(self.layers_dock, self.history_dock)
-        self.layers_dock.raise_()
+        assert self.properties_panel.transform_panel is not None
+        assert self.properties_panel.quilt_panel is not None
+        self.transform_dock = _make_dock(
+            "Transform", "TransformDock", self.properties_panel.transform_panel, min_w=250
+        )
+        self.quilt_dock = _make_dock(
+            "Quilt", "QuiltDock", self.properties_panel.quilt_panel, min_w=250
+        )
+
+        self._apply_default_dock_layout("design")
 
         # Actions, toolbars (floatable Tools + context Tool Options), menus, status bar
         self._create_actions()

@@ -99,10 +99,10 @@ def test_ui_multi_grid_layer_colors_badges_and_properties(tmp_path: Path) -> Non
     repo = LibraryRepository(db_path=tmp_path / "lib.db")
     win = MainWindow(library_repo=repo)
     try:
-        # Single default grid: no badge icon in Layers panel, Auto button disabled
+        # Single default grid: shows its grid line color dot in Layers panel, Auto button disabled
         top_item = win.layers_panel.tree.topLevelItem(0)
         assert top_item is not None
-        assert top_item.icon(COL_NAME).isNull()
+        assert not top_item.icon(COL_NAME).isNull()
         assert not win.properties_panel.grid_line_color_auto_btn.isEnabled()
 
         # Add a second grid layer -> both grid layers get distinct color badges

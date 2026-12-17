@@ -17,7 +17,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from gracie_blue.models import Layer, LayerGroup
+from gracie_blue.models import GridLayer, Layer, LayerGroup
 from gracie_blue.operations.layer_relationships import LayerOverlapWarning
 from gracie_blue.ui.icons import render_ui_icon
 from gracie_blue.ui.layers_panel_menus import (
@@ -207,11 +207,13 @@ class LayersPanelWidget(QWidget):
         self.add_layer_button.setMenu(self.add_layer_menu)
         self.add_layer_button.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonIconOnly)
         self.add_layer_button.setIconSize(QSize(18, 18))
-        self.add_layer_button.setFixedHeight(28)
+        self.add_layer_button.setProperty("compactBar", True)
+        self.add_layer_button.setFixedSize(36, 28)
         self.add_button = self.add_layer_button
 
         self.group_button = QPushButton("Group")
         self.group_button.setProperty("compact", True)
+        self.group_button.setProperty("compactBar", True)
         self.group_button.setFixedHeight(28)
         self.group_button.setToolTip("Group selected layers, or Ungroup the selected group")
         self.group_button.clicked.connect(self._on_group_button_clicked)
@@ -262,6 +264,7 @@ class LayersPanelWidget(QWidget):
         self.tree.delete_requested.connect(self._on_delete_clicked)
         self.tree.rename_requested.connect(self._on_rename_clicked)
         self.tree.toggle_visibility_requested.connect(self._on_toggle_selected_visibility)
+        self.tree.grid_color_icon_clicked.connect(self._on_grid_color_icon_clicked)
         self.opacity_slider.valueChanged.connect(self._on_opacity_slider_changed)
 
         self.add_layer_button.clicked.connect(self.layer_added.emit)
@@ -275,10 +278,16 @@ class LayersPanelWidget(QWidget):
     # Theme & Icon helpers
     # ------------------------------------------------------------------
 
+    def _on_grid_color_icon_clicked(self, layer_id: str) -> None:
+        layer = self._layers_by_id.get(layer_id)
+        if isinstance(layer, GridLayer):
+            self.layer_grid_color_requested.emit(layer_id)
+
     @staticmethod
     def _make_icon_button(tooltip: str) -> QPushButton:
         btn = QPushButton("")
         btn.setProperty("iconOnly", True)
+        btn.setProperty("compactBar", True)
         btn.setToolTip(tooltip)
         btn.setIconSize(QSize(16, 16))
         btn.setFixedSize(28, 28)

@@ -196,12 +196,9 @@ class MainWindowMenusMixin:
         guides_menu.addAction(self.action_quilting_overlay)
         view_menu.addSeparator()
 
-        workspace_menu = view_menu.addMenu("&Workspace")
-        all_menus.append(workspace_menu)
-        workspace_menu.addAction(self.action_ws_design)
-        workspace_menu.addAction(self.action_ws_color_value)
-        workspace_menu.addSeparator()
-        workspace_menu.addAction(self.action_ws_canvas_focus)
+        self.workspace_menu = view_menu.addMenu("&Workspace")
+        all_menus.append(self.workspace_menu)
+        self._rebuild_workspace_menu()
 
         panels_menu = view_menu.addMenu("&Panels && Toolbars")
         all_menus.append(panels_menu)
@@ -249,10 +246,21 @@ class MainWindowMenusMixin:
                     lambda _c=False, tb=tb_obj, ar=area: self.snap_toolbar_to_canvas_edge(tb, ar)
                 )
         panels_menu.addSeparator()
-        panels_menu.addAction(self.palette_dock.toggleViewAction())
+        left_panels_header = panels_menu.addAction("Left Panels (Library && Assets)")
+        left_panels_header.setEnabled(False)
+        panels_menu.addAction(self.blocks_dock.toggleViewAction())
+        panels_menu.addAction(self.fpp_dock.toggleViewAction())
+        panels_menu.addAction(self.fabrics_dock.toggleViewAction())
+        panels_menu.addAction(self.colors_dock.toggleViewAction())
+        panels_menu.addAction(self.palettes_dock.toggleViewAction())
+        panels_menu.addSeparator()
+        right_panels_header = panels_menu.addAction("Right Panels (Layout && Inspector)")
+        right_panels_header.setEnabled(False)
         panels_menu.addAction(self.layers_dock.toggleViewAction())
         panels_menu.addAction(self.history_dock.toggleViewAction())
         panels_menu.addAction(self.properties_dock.toggleViewAction())
+        panels_menu.addAction(self.transform_dock.toggleViewAction())
+        panels_menu.addAction(self.quilt_dock.toggleViewAction())
 
         settings_menu = self.menuBar().addMenu("&Settings")
         all_menus.append(settings_menu)
@@ -280,6 +288,43 @@ class MainWindowMenusMixin:
 
         for menu in all_menus:
             menu.setToolTipsVisible(True)
+
+    def _rebuild_workspace_menu(self) -> None:
+        menu = self.workspace_menu
+        menu.clear()
+        menu.setToolTipsVisible(True)
+        for act, key in (
+            (self.action_ws_design, "design"),
+            (self.action_ws_compact, "compact"),
+            (self.action_ws_wide, "wide"),
+            (self.action_ws_color_value, "color_value"),
+        ):
+            act.setCheckable(True)
+            act.setChecked(self._workspace_preset == key and not self._canvas_focus_active)
+            menu.addAction(act)
+        menu.addSeparator()
+        menu.addAction(self.action_ws_canvas_focus)
+
+        saved_layouts = self._workspace_store.list_layouts()
+        if saved_layouts:
+            menu.addSeparator()
+            hdr = menu.addAction("Saved Layouts")
+            hdr.setEnabled(False)
+            for layout in saved_layouts:
+                c_act = menu.addAction(layout.name)
+                c_act.setCheckable(True)
+                c_act.setChecked(
+                    self._workspace_preset.lower() == f"custom:{layout.name.lower()}"
+                    and not self._canvas_focus_active
+                )
+                c_act.triggered.connect(
+                    lambda _c=False, lname=layout.name: self.load_custom_workspace(lname)
+                )
+
+        menu.addSeparator()
+        menu.addAction(self.action_ws_save_layout)
+        menu.addAction(self.action_ws_manage_layouts)
+        menu.addAction(self.action_ws_reset_layout)
 
     def snap_toolbar_to_canvas_edge(
         self,

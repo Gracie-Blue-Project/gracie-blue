@@ -733,9 +733,24 @@ class MainWindowActionsMixin:
 
         self.action_ws_design = QAction("&Design (Default)", self)
         self._set_action_help(
-            self.action_ws_design, "Restore full studio panels for standard quilt layout design"
+            self.action_ws_design,
+            "Restore standard 2-stack left and right tabbable studio panels",
         )
         self.action_ws_design.triggered.connect(lambda: self.apply_workspace("design"))
+
+        self.action_ws_compact = QAction("&Compact (Single Rail)", self)
+        self._set_action_help(
+            self.action_ws_compact,
+            "Stack all left panels and all right panels into one full-height tab rail per side",
+        )
+        self.action_ws_compact.triggered.connect(lambda: self.apply_workspace("compact"))
+
+        self.action_ws_wide = QAction("&Wide / Dual Column", self)
+        self._set_action_help(
+            self.action_ws_wide,
+            "Place Layers/History side-by-side next to Inspector/Transform on wide displays",
+        )
+        self.action_ws_wide.triggered.connect(lambda: self.apply_workspace("wide"))
 
         self.action_ws_color_value = QAction("Color && &Value Check", self)
         self._set_action_help(
@@ -753,6 +768,27 @@ class MainWindowActionsMixin:
         )
         self.action_ws_canvas_focus.triggered.connect(self.toggle_canvas_focus)
         self.addAction(self.action_ws_canvas_focus)
+
+        self.action_ws_save_layout = QAction("&Save Current Layout…", self)
+        self._set_action_help(
+            self.action_ws_save_layout,
+            "Save your current panel arrangement and view settings as a reusable workspace",
+        )
+        self.action_ws_save_layout.triggered.connect(self.prompt_save_workspace_layout)
+
+        self.action_ws_manage_layouts = QAction("&Manage Saved Layouts…", self)
+        self._set_action_help(
+            self.action_ws_manage_layouts,
+            "Load, overwrite, rename, or delete saved custom workspace layouts",
+        )
+        self.action_ws_manage_layouts.triggered.connect(self.open_manage_workspaces_dialog)
+
+        self.action_ws_reset_layout = QAction("&Reset Layout to Default", self)
+        self._set_action_help(
+            self.action_ws_reset_layout,
+            "Restore all studio panels to the default Design tab arrangement",
+        )
+        self.action_ws_reset_layout.triggered.connect(self.reset_workspace_layout)
 
         self.action_toggle_snap_guides = QAction("Alignment &Snap Guides", self)
         self.action_toggle_snap_guides.setCheckable(True)

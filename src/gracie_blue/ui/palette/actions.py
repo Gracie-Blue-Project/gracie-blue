@@ -266,6 +266,8 @@ class PaletteActionsMixin:
     def _on_fpp_clicked(self, item: QListWidgetItem | None) -> None:
         if item is None:
             return
+        if hasattr(self.upper_tabs, "mark_active"):
+            self.upper_tabs.mark_active(1, emit_signal=False)
         pat = item.data(Qt.ItemDataRole.UserRole)
         if isinstance(pat, FPPPattern):
             self.fpp_pattern_selected.emit(pat)
@@ -285,6 +287,8 @@ class PaletteActionsMixin:
     def _on_block_clicked(self, item: QListWidgetItem | None) -> None:
         if item is None:
             return
+        if hasattr(self.upper_tabs, "mark_active"):
+            self.upper_tabs.mark_active(0, emit_signal=False)
         block = item.data(Qt.ItemDataRole.UserRole)
         if isinstance(block, Block):
             self.block_selected.emit(block)
@@ -304,12 +308,18 @@ class PaletteActionsMixin:
     def _on_fabric_index_clicked(self, index: QModelIndex) -> None:
         if not index.isValid():
             return
+        if hasattr(self.lower_tabs, "mark_active"):
+            self.lower_tabs.mark_active(0, emit_signal=False)
         fabric = self.fabric_model.fabric_at(index.row())
         if fabric is not None:
             self.fabric_selected.emit(fabric)
 
     def _on_sketch_color_clicked(self, item: QListWidgetItem | None) -> None:
-        if item is None or self.lower_tabs.currentIndex() != 1:
+        if item is None:
+            return
+        if hasattr(self.lower_tabs, "mark_active"):
+            self.lower_tabs.mark_active(1, emit_signal=False)
+        elif self.lower_tabs.currentIndex() != 1:
             return
         fab = item.data(Qt.ItemDataRole.UserRole)
         if isinstance(fab, Fabric):

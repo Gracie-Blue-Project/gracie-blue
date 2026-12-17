@@ -1,6 +1,10 @@
 from __future__ import annotations
 
+import base64
 import copy
+
+from PySide6.QtCore import QByteArray, Qt
+from PySide6.QtWidgets import QDockWidget, QInputDialog, QMessageBox
 
 from gracie_blue.models import (
     DisplayUnits,
@@ -16,8 +20,12 @@ from gracie_blue.ui.start_screen import (
     StartScreenDialog,
 )
 from gracie_blue.ui.theme import ThemeName, build_studio_stylesheet, get_studio_palette
+from gracie_blue.ui.workspace_layouts import (
+    SavedWorkspaceLayout,
+    WorkspaceManagerDialog,
+)
 
-WINDOW_STATE_VERSION = 2
+WINDOW_STATE_VERSION = 3
 CANVAS_WORKSPACE_STATE_VERSION = 2
 
 
@@ -99,8 +107,106 @@ class MainWindowSettingsMixin:
         self.action_zoom_out.setIcon(render_ui_icon("zoom_out", size=22, dark_mode=dark_mode))
         self.action_fit_view.setIcon(render_ui_icon("zoom_fit", size=22, dark_mode=dark_mode))
 
+    def _all_studio_docks(self) -> dict[str, QDockWidget]:
+        return {
+            "blocks": self.blocks_dock,
+            "fpp": self.fpp_dock,
+            "fabrics": self.fabrics_dock,
+            "colors": self.colors_dock,
+            "palettes": self.palettes_dock,
+            "layers": self.layers_dock,
+            "history": self.history_dock,
+            "properties": self.properties_dock,
+            "transform": self.transform_dock,
+            "quilt": self.quilt_dock,
+        }
+
+    def _apply_default_dock_layout(self, preset: str = "design") -> None:
+        """Arrange the 10 independent studio docks into a built-in workspace layout."""
+        docks = self._all_studio_docks()
+        for dock in docks.values():
+            self.removeDockWidget(dock)
+
+        left_docks = [
+            self.blocks_dock,
+            self.fpp_dock,
+            self.fabrics_dock,
+            self.colors_dock,
+            self.palettes_dock,
+        ]
+        right_docks = [
+            self.layers_dock,
+            self.history_dock,
+            self.properties_dock,
+            self.transform_dock,
+            self.quilt_dock,
+        ]
+        for dock in left_docks:
+            self.addDockWidget(Qt.DockWidgetArea.LeftDockWidgetArea, dock)
+        for dock in right_docks:
+            self.addDockWidget(Qt.DockWidgetArea.RightDockWidgetArea, dock)
+        for dock in docks.values():
+            dock.setFloating(False)
+            dock.setVisible(True)
+
+        if preset == "compact":
+            for dock in (self.fpp_dock, self.fabrics_dock, self.colors_dock, self.palettes_dock):
+                self.tabifyDockWidget(self.blocks_dock, dock)
+            for dock in (
+                self.properties_dock,
+                self.transform_dock,
+                self.history_dock,
+                self.quilt_dock,
+            ):
+                self.tabifyDockWidget(self.layers_dock, dock)
+            self.blocks_dock.raise_()
+            self.layers_dock.raise_()
+            return
+
+        if preset == "wide":
+            self.splitDockWidget(self.blocks_dock, self.fabrics_dock, Qt.Orientation.Vertical)
+            self.tabifyDockWidget(self.blocks_dock, self.fpp_dock)
+            self.tabifyDockWidget(self.fabrics_dock, self.colors_dock)
+            self.tabifyDockWidget(self.fabrics_dock, self.palettes_dock)
+
+            self.splitDockWidget(self.layers_dock, self.properties_dock, Qt.Orientation.Horizontal)
+            self.tabifyDockWidget(self.layers_dock, self.history_dock)
+            self.tabifyDockWidget(self.properties_dock, self.transform_dock)
+            self.tabifyDockWidget(self.properties_dock, self.quilt_dock)
+            self.resizeDocks(
+                [self.blocks_dock, self.fabrics_dock], [270, 440], Qt.Orientation.Vertical
+            )
+            self.resizeDocks(
+                [self.layers_dock, self.properties_dock], [240, 270], Qt.Orientation.Horizontal
+            )
+            self.blocks_dock.raise_()
+            self.fabrics_dock.raise_()
+            self.layers_dock.raise_()
+            self.properties_dock.raise_()
+            return
+
+        # Default ("design"): 2-stack left + 2-stack right
+        self.splitDockWidget(self.blocks_dock, self.fabrics_dock, Qt.Orientation.Vertical)
+        self.tabifyDockWidget(self.blocks_dock, self.fpp_dock)
+        self.tabifyDockWidget(self.fabrics_dock, self.colors_dock)
+        self.tabifyDockWidget(self.fabrics_dock, self.palettes_dock)
+
+        self.splitDockWidget(self.layers_dock, self.properties_dock, Qt.Orientation.Vertical)
+        self.tabifyDockWidget(self.layers_dock, self.history_dock)
+        self.tabifyDockWidget(self.properties_dock, self.transform_dock)
+        self.tabifyDockWidget(self.properties_dock, self.quilt_dock)
+
+        self.resizeDocks([self.blocks_dock, self.fabrics_dock], [270, 440], Qt.Orientation.Vertical)
+        self.resizeDocks(
+            [self.layers_dock, self.properties_dock], [240, 460], Qt.Orientation.Vertical
+        )
+        self.blocks_dock.raise_()
+        self.fabrics_dock.raise_()
+        self.layers_dock.raise_()
+        self.properties_dock.raise_()
+
     def apply_workspace(self, preset: str) -> None:
-        """Switch between Design, Color & Value, and Canvas Focus workspaces."""
+        """Switch between built-in workspaces or load a user-saved custom workspace layout."""
         if preset == "canvas_focus":
             if not self._canvas_focus_active:
                 self.toggle_canvas_focus()
@@ -112,25 +218,54 @@ class MainWindowSettingsMixin:
             self.canvas_container.set_design_wall_overlay_visible(False)
             self.canvas_container.set_rulers_visible(self._pre_focus_rulers_visible)
 
-        self._workspace_preset = preset
-        self.palette_dock.setVisible(True)
-        self.layers_dock.setVisible(True)
-        self.properties_dock.setVisible(True)
-        self.tools_toolbar.setVisible(True)
-        self.studios_toolbar.setVisible(True)
-        self.options_toolbar.setVisible(True)
+        if preset.startswith("custom:"):
+            custom_name = preset.removeprefix("custom:")
+            if self.load_custom_workspace(custom_name):
+                return
+            preset = "design"
 
-        if preset == "color_value":
+        if preset in ("design", "compact", "wide"):
+            self._workspace_preset = preset
+            self._apply_default_dock_layout(preset)
+            self.tools_toolbar.setVisible(True)
+            self.studios_toolbar.setVisible(True)
+            self.options_toolbar.setVisible(True)
+            self.action_toggle_grayscale.setChecked(False)
+            self.action_toggle_grid.setChecked(True)
+            labels = {
+                "design": "Workspace: Design (Default)",
+                "compact": "Workspace: Compact (Single Rail)",
+                "wide": "Workspace: Wide (Dual Column)",
+            }
+            self.statusBar().showMessage(labels[preset], 2500)
+        elif preset == "color_value":
+            self._workspace_preset = "color_value"
+            for dock in self._all_studio_docks().values():
+                dock.setVisible(True)
+            self.tools_toolbar.setVisible(True)
+            self.studios_toolbar.setVisible(True)
+            self.options_toolbar.setVisible(True)
+            self.fabrics_dock.raise_()
+            self.layers_dock.raise_()
+            self.properties_dock.raise_()
             self.action_toggle_grayscale.setChecked(True)
             self.action_toggle_grid.setChecked(False)
             self.statusBar().showMessage("Workspace: Color & Value Check", 2500)
         else:
+            if self.load_custom_workspace(preset):
+                return
             self._workspace_preset = "design"
+            self._apply_default_dock_layout("design")
+            self.tools_toolbar.setVisible(True)
+            self.studios_toolbar.setVisible(True)
+            self.options_toolbar.setVisible(True)
             self.action_toggle_grayscale.setChecked(False)
             self.action_toggle_grid.setChecked(True)
-            self.statusBar().showMessage("Workspace: Design", 2500)
+            self.statusBar().showMessage("Workspace: Design (Default)", 2500)
 
         self._settings.setValue("ui/workspace", self._workspace_preset)
+        if hasattr(self, "workspace_menu"):
+            self._rebuild_workspace_menu()
 
     def _sync_design_wall_bar(self) -> None:
         self.canvas_container.design_wall_bar.sync_state(
@@ -149,12 +284,7 @@ class MainWindowSettingsMixin:
 
     def toggle_canvas_focus(self) -> None:
         """Toggle Design Wall / Canvas Focus mode (Tab) — hide or restore panels & chrome."""
-        docks = {
-            "palette": self.palette_dock,
-            "layers": self.layers_dock,
-            "history": self.history_dock,
-            "properties": self.properties_dock,
-        }
+        docks = self._all_studio_docks()
         toolbars = {
             "tools": self.tools_toolbar,
             "studios": self.studios_toolbar,
@@ -162,8 +292,11 @@ class MainWindowSettingsMixin:
         }
         if not self._canvas_focus_active:
             self._pre_focus_dock_visibility = {
-                key: dock.isVisible() for key, dock in docks.items()
+                key: not dock.isHidden() for key, dock in docks.items()
             }
+            self._pre_focus_raised_docks = [
+                key for key, dock in docks.items() if dock.isVisible()
+            ]
             self._pre_focus_toolbar_visibility = {
                 key: tb.isVisible() for key, tb in toolbars.items()
             }
@@ -184,12 +317,128 @@ class MainWindowSettingsMixin:
             self.canvas_container.set_design_wall_overlay_visible(False)
             for key, dock in docks.items():
                 dock.setVisible(self._pre_focus_dock_visibility.get(key, True))
+            for key in self._pre_focus_raised_docks:
+                if key in docks and not docks[key].isHidden():
+                    docks[key].raise_()
             for key, tb in toolbars.items():
                 tb.setVisible(self._pre_focus_toolbar_visibility.get(key, True))
             self.canvas_container.set_rulers_visible(self._pre_focus_rulers_visible)
             self._canvas_focus_active = False
             self.action_ws_canvas_focus.setChecked(False)
             self.statusBar().showMessage("Restored Studio panels", 2000)
+
+    def save_custom_workspace(self, name: str) -> SavedWorkspaceLayout:
+        """Capture and persist the current dock arrangement and view toggles under a name."""
+        if self._canvas_focus_active:
+            self.toggle_canvas_focus()
+        clean = name.strip()
+        if not clean:
+            raise ValueError("Workspace name must not be empty.")
+        layout = SavedWorkspaceLayout(
+            name=clean,
+            window_state_b64=base64.b64encode(
+                bytes(self.saveState(WINDOW_STATE_VERSION))
+            ).decode("ascii"),
+            canvas_state_b64=base64.b64encode(
+                bytes(self.canvas_workspace.saveState(CANVAS_WORKSPACE_STATE_VERSION))
+            ).decode("ascii"),
+            geometry_b64=base64.b64encode(bytes(self.saveGeometry())).decode("ascii"),
+            grayscale=self.action_toggle_grayscale.isChecked(),
+            show_grid=self.action_toggle_grid.isChecked(),
+            show_rulers=self.canvas_container.rulers_visible,
+        )
+        self._workspace_store.save(layout)
+        self._workspace_preset = f"custom:{clean}"
+        self._settings.setValue("ui/workspace", self._workspace_preset)
+        if hasattr(self, "workspace_menu"):
+            self._rebuild_workspace_menu()
+        self.statusBar().showMessage(f"Saved workspace layout '{clean}'", 2500)
+        return layout
+
+    def load_custom_workspace(self, name: str) -> bool:
+        """Restore a user-saved custom dock arrangement and view toggles."""
+        layout = self._workspace_store.get(name)
+        if layout is None:
+            return False
+        if self._canvas_focus_active:
+            self._canvas_focus_active = False
+            self.action_ws_canvas_focus.setChecked(False)
+            self.canvas_container.set_design_wall_overlay_visible(False)
+        win_bytes = base64.b64decode(layout.window_state_b64.encode("ascii"))
+        self.restoreState(QByteArray(win_bytes), WINDOW_STATE_VERSION)
+        if layout.canvas_state_b64:
+            ws_bytes = base64.b64decode(layout.canvas_state_b64.encode("ascii"))
+            self.canvas_workspace.restoreState(
+                QByteArray(ws_bytes), CANVAS_WORKSPACE_STATE_VERSION
+            )
+        self.action_toggle_grayscale.setChecked(layout.grayscale)
+        self.action_toggle_grid.setChecked(layout.show_grid)
+        self.canvas_container.set_rulers_visible(layout.show_rulers)
+        self.action_toggle_rulers.setChecked(layout.show_rulers)
+        self._workspace_preset = f"custom:{layout.name}"
+        self._settings.setValue("ui/workspace", self._workspace_preset)
+        if hasattr(self, "workspace_menu"):
+            self._rebuild_workspace_menu()
+        self.statusBar().showMessage(f"Workspace: {layout.name}", 2500)
+        return True
+
+    def delete_custom_workspace(self, name: str) -> bool:
+        deleted = self._workspace_store.delete(name)
+        if deleted:
+            if self._workspace_preset.lower() == f"custom:{name.strip().lower()}":
+                self._workspace_preset = "design"
+                self._settings.setValue("ui/workspace", "design")
+            if hasattr(self, "workspace_menu"):
+                self._rebuild_workspace_menu()
+        return deleted
+
+    def rename_custom_workspace(self, old_name: str, new_name: str) -> bool:
+        renamed = self._workspace_store.rename(old_name, new_name)
+        if renamed:
+            if self._workspace_preset.lower() == f"custom:{old_name.strip().lower()}":
+                self._workspace_preset = f"custom:{new_name.strip()}"
+                self._settings.setValue("ui/workspace", self._workspace_preset)
+            if hasattr(self, "workspace_menu"):
+                self._rebuild_workspace_menu()
+        return renamed
+
+    def reset_workspace_layout(self) -> None:
+        self.apply_workspace("design")
+
+    def prompt_save_workspace_layout(self) -> SavedWorkspaceLayout | None:
+        name, ok = QInputDialog.getText(
+            self,
+            "Save Workspace Layout",
+            "Layout name (e.g. Foundation Piecing, Bargello Studio):",
+        )
+        clean = name.strip()
+        if not ok or not clean:
+            return None
+        if self._workspace_store.get(clean) is not None:
+            ans = QMessageBox.question(
+                self,
+                "Overwrite Workspace",
+                f"A saved layout named '{clean}' already exists. Overwrite it?",
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                QMessageBox.StandardButton.No,
+            )
+            if ans != QMessageBox.StandardButton.Yes:
+                return None
+        return self.save_custom_workspace(clean)
+
+    def open_manage_workspaces_dialog(self) -> None:
+        dlg = WorkspaceManagerDialog(
+            self._workspace_store,
+            on_load=self.load_custom_workspace,
+            on_overwrite=self.save_custom_workspace,
+            on_rename=self.rename_custom_workspace,
+            on_delete=self.delete_custom_workspace,
+            on_reset_default=self.reset_workspace_layout,
+            parent=self,
+        )
+        dlg.exec()
+        if hasattr(self, "workspace_menu"):
+            self._rebuild_workspace_menu()
 
     def _on_welcome_startup_toggled(self, checked: bool) -> None:
         self.preferences.show_welcome_on_startup = bool(checked)
@@ -254,8 +503,6 @@ class MainWindowSettingsMixin:
             self.canvas_workspace.restoreState(ws_state, CANVAS_WORKSPACE_STATE_VERSION)  # type: ignore[arg-type]
 
         # Defensive guard: never allow outer MainWindow to steal canvas_workspace toolbars
-        from PySide6.QtCore import Qt
-
         default_areas = {
             self.tools_toolbar: Qt.ToolBarArea.LeftToolBarArea,
             self.studios_toolbar: Qt.ToolBarArea.TopToolBarArea,
@@ -266,6 +513,8 @@ class MainWindowSettingsMixin:
                 self.removeToolBar(tb)
                 self.canvas_workspace.addToolBar(default_area, tb)
                 tb.setVisible(True)
+        if hasattr(self, "workspace_menu"):
+            self._rebuild_workspace_menu()
 
     def save_studio_settings(self) -> None:
         """Persist current preferences and window/dock layout via QSettings."""

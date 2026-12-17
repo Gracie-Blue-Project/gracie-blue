@@ -2,7 +2,9 @@
 
 ## 1. Goal & Current Status
 **Gracie Blue** is a cross-platform desktop quilt design studio built with Python 3.13, PySide6, Pillow, NumPy and SQLite (`https://github.com/Gracie-Blue-Project/gracie-blue`). Milestones 1–23, 26–32, and 34–36 are done (**Tiers 1 & 2 complete**).
-- **Latest GitHub release:** **`v0.1.0-beta.13`** on `main` (**367 tests passing, 0 ruff errors**, clean working tree).
+- **Latest GitHub release:** **`v0.1.0-beta.14`** on `main` (**372 tests passing, 0 ruff errors**, clean working tree).
+- **Included in `v0.1.0-beta.14` (since `v0.1.0-beta.13`):**
+  - **10 Independent Tabbable Docks & Saved Workspaces (`ui/workspace_layouts.py`, `ui/palette/widget.py`, `ui/properties_panel/`, `ui/main_window/`):** Split left/right rails into 10 independent `QDockWidget`s (`Blocks`, `FPP`, `Fabrics`, `Colors`, `Palettes`, `Layers`, `History`, `Inspector`, `Transform`, `Quilt`) with North dock tabs, nested/grouped dragging, built-in presets (`design`, `compact`, `wide`, `color_value`, `canvas_focus`), user-saved custom layouts (`WorkspaceLayoutStore` / `WorkspaceManagerDialog`), contextual Inspector cards (`hide_when_disabled`, 5 Border cards), and Layers panel polish (always-visible Lock checkbox, clickable Grid color dot, uniform 28px bar buttons) (`tests/ui/test_studio_workspaces_and_panels.py`).
 - **Included in `v0.1.0-beta.13` (since `v0.1.0-beta.12`):**
   - **M31 — Strip Quilt Grids & Measurements (`models/layers.py`, `geometry/grid/strip.py`, `operations/strip_cutting.py`, `operations/pattern_engine.py`, `operations/yardage.py`, `ui/dialogs/new_quilt.py`, `add_layer.py`, `yardage.py`, `ui/properties_panel/grid_section.py`, `ui/main_window/pattern_fill.py`, `cells.py`):** Added `StripGrid` (`jelly_roll`, `brick`, `bargello`, `rail_fence`, `variable`; H/V; `1.5"`/`2.5"`+ presets; 5 symmetry modes), FFD WOF strip cutting (`compute_strip_cut_plan` + `YardageDialog`), M32 palette strip fill (`fill_strip_grid_from_palette`), and symmetric painting (`tests/ui/test_milestone31_strip_quilt_grids.py`).
   - **M27 — Shared Layout Pattern, Symmetry & Scrappy Engine (`models/layers.py`, `storage/project_io.py`, `geometry/border_pieced.py`, `operations/pattern_engine.py`, `ui/pattern_layout_dialog.py`, `ui/fill_dialogs.py`, `ui/properties_panel/border_section.py`, `ui/main_window/pattern_fill.py`):** Added 9 A/B/C sequences, 7 symmetry modes (`pinwheel`, `mirror_*`, `alt_180`), and 4 seeded/M32-palette scrappy cycle modes across grids, selections, and pieced borders, plus 1–6 radial pieced border rows with alternate rotation/mirror/stagger/half-unit offset (`tests/ui/test_milestone27_pattern_symmetry_and_borders.py`).
@@ -19,8 +21,8 @@
 - `src/gracie_blue/ui/`:
   - `pattern_layout_dialog.py`, `fill_dialogs.py`, `colorways_studio.py`, `palette_builder_dialog.py`, `palette/` (`widget.py`, `palettes_tab.py`, `filters.py`, `actions.py`, `fabric_model.py`)
   - `photo_quilt/` + `photo_quilt_dialog.py` shim; `designer_common/`, `block_designer/`, `fpp_designer/`, `fabric_manager/`
-  - `swatch_importer/`, `properties_panel/`, `layers_panel.py` + `layers_panel_tree.py` + `layers_panel_menus.py`, `history_panel.py`
-  - `main_window/` (`layers.py`, `layer_groups.py`, `palettes.py`, `pattern_fill.py`, `window.py`, ...), `canvas/`, `rulers.py`, `theme.py`, `icons.py`.
+  - `swatch_importer/`, `properties_panel/`, `layers_panel.py` + `layers_panel_tree.py` + `layers_panel_menus.py`, `history_panel.py`, `workspace_layouts.py`
+  - `main_window/` (`layers.py`, `layer_groups.py`, `palettes.py`, `pattern_fill.py`, `settings_theme.py`, `window.py`, ...), `canvas/`, `rulers.py`, `theme.py`, `icons.py`.
 - `src/gracie_blue/storage/`: `project_io.py`, `ruler_detect.py`, `swatches.py`, `library/` (SQLite v5 w/ `palettes.py`), `export/` (`_render.py`, `image.py` w/ thumbnails, `*_pdf.py`).
 
 ## 3. Locked-In Decisions & Constraints
@@ -37,4 +39,4 @@
 - **Tier 4 (Post-1.0):** Plugin / module system; Pantograph designer + I/O (low priority).
 
 ## 5. Immediate Next Step
-Verify `v0.1.0-beta.13` 3-OS release builds on GitHub Actions, then begin **Tier 3 — Milestone 25 (Dedicated Appliqué Motif Designer Workshop & Reusable Motifs Library)**.
+Verify `v0.1.0-beta.14` 3-OS release builds on GitHub Actions, then begin **Tier 3 — Milestone 25 (Dedicated Appliqué Motif Designer Workshop & Reusable Motifs Library)**.
