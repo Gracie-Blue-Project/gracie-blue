@@ -2,6 +2,24 @@
 
 from __future__ import annotations
 
+from gracie_blue.operations.photo_quilt.color_ops import (
+    FocusRegion as FocusRegion,
+)
+from gracie_blue.operations.photo_quilt.color_ops import (
+    GenerationCancelledError as GenerationCancelledError,
+)
+from gracie_blue.operations.photo_quilt.color_ops import (
+    PhotoAdjustments as PhotoAdjustments,
+)
+from gracie_blue.operations.photo_quilt.color_ops import (
+    oklab_dist_sq as oklab_dist_sq,
+)
+from gracie_blue.operations.photo_quilt.color_ops import (
+    rgb_tuple_to_oklab as rgb_tuple_to_oklab,
+)
+from gracie_blue.operations.photo_quilt.color_ops import (
+    srgb_to_oklab as srgb_to_oklab,
+)
 from gracie_blue.operations.photo_quilt.common import FPPSectionLayout as FPPSectionLayout
 from gracie_blue.operations.photo_quilt.common import FPPSectionMode as FPPSectionMode
 from gracie_blue.operations.photo_quilt.common import MosaicCellStyle as MosaicCellStyle
@@ -34,13 +52,23 @@ from gracie_blue.operations.photo_quilt.fpp_bsp import (
     _resolve_section_grid as _resolve_section_grid,
 )
 from gracie_blue.operations.photo_quilt.fpp_bsp import (
+    apply_fpp_piece_override as apply_fpp_piece_override,
+)
+from gracie_blue.operations.photo_quilt.fpp_bsp import (
     generate_photo_fpp_pattern as generate_photo_fpp_pattern,
 )
 from gracie_blue.operations.photo_quilt.fpp_bsp import (
     section_index_to_label as section_index_to_label,
 )
 from gracie_blue.operations.photo_quilt.mosaic import _hst_block as _hst_block
-from gracie_blue.operations.photo_quilt.mosaic import _solid_square_block as _solid_square_block
+from gracie_blue.operations.photo_quilt.mosaic import _qst_block as _qst_block
+from gracie_blue.operations.photo_quilt.mosaic import _solid_hex_block as _solid_hex_block
+from gracie_blue.operations.photo_quilt.mosaic import (
+    _solid_square_block as _solid_square_block,
+)
+from gracie_blue.operations.photo_quilt.mosaic import (
+    apply_mosaic_region_override as apply_mosaic_region_override,
+)
 from gracie_blue.operations.photo_quilt.mosaic import (
     generate_photo_mosaic_quilt as generate_photo_mosaic_quilt,
 )

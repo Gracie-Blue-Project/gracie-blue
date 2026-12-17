@@ -1,11 +1,11 @@
 from __future__ import annotations
 
-import cmath
 import math
 from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Literal
 
+import numpy as np
 from PIL import Image, ImageOps
 
 RulerEdge = Literal["top", "bottom", "left", "right"]
@@ -32,76 +32,34 @@ class DetectedRuler:
     summary: str
 
 
-def _fft(vals: list[complex], *, invert: bool = False) -> list[complex]:
-    """Iterative radix-2 Cooley-Tukey FFT on a power-of-2 length list."""
-    n = len(vals)
-    a = list(vals)
-    j = 0
-    for i in range(1, n):
-        bit = n >> 1
-        while j & bit:
-            j ^= bit
-            bit >>= 1
-        j ^= bit
-        if i < j:
-            a[i], a[j] = a[j], a[i]
-
-    length = 2
-    sign = 1.0 if invert else -1.0
-    while length <= n:
-        half = length >> 1
-        ang = sign * 2.0 * math.pi / length
-        wlen = cmath.rect(1.0, ang)
-        for i in range(0, n, length):
-            w = 1.0 + 0j
-            for k in range(half):
-                u = a[i + k]
-                v = a[i + k + half] * w
-                a[i + k] = u + v
-                a[i + k + half] = u - v
-                w *= wlen
-        length <<= 1
-
-    if invert:
-        inv_n = 1.0 / n
-        return [x * inv_n for x in a]
-    return a
-
-
 def _autocorr_fft(signal: Sequence[float], max_lag: int) -> list[float]:
-    """Compute unbiased normalized autocorrelation for lags ``0..max_lag`` via FFT."""
+    """Compute unbiased normalized autocorrelation for lags ``0..max_lag`` via NumPy FFT."""
     n = len(signal)
     if n < 4 or max_lag < 1:
         return [0.0] * (max(0, max_lag) + 1)
-    mean = sum(signal) / n
-    centered = [x - mean for x in signal]
-    energy = sum(x * x for x in centered)
+    arr = np.asarray(signal, dtype=np.float64)
+    centered = arr - float(np.mean(arr))
+    energy = float(np.dot(centered, centered))
     if energy <= 1e-9:
         return [0.0] * (max_lag + 1)
 
-    fft_n = 1
-    target = 2 * n
-    while fft_n < target:
-        fft_n <<= 1
+    fft_n = 1 << (2 * n - 1).bit_length()
+    spec = np.fft.rfft(centered, n=fft_n)
+    raw_ac = np.fft.irfft(spec.real * spec.real + spec.imag * spec.imag, n=fft_n)
 
-    padded: list[complex] = [complex(x, 0.0) for x in centered] + [0j] * (fft_n - n)
-    spec = _fft(padded, invert=False)
-    power = [complex(c.real * c.real + c.imag * c.imag, 0.0) for c in spec]
-    raw_ac = _fft(power, invert=True)
-
-    r0 = raw_ac[0].real
+    r0 = float(raw_ac[0])
     if r0 <= 1e-9:
         return [0.0] * (max_lag + 1)
 
     limit = min(max_lag, n - 2)
     out = [0.0] * (max_lag + 1)
     out[0] = 1.0
-    for lag in range(1, limit + 1):
-        norm = r0 * (1.0 - lag / n)
-        if norm > 1e-9:
-            out[lag] = max(-1.0, min(1.0, raw_ac[lag].real / norm))
-        else:
-            out[lag] = 0.0
+    if limit >= 1:
+        lags = np.arange(1, limit + 1, dtype=np.float64)
+        norms = r0 * (1.0 - lags / n)
+        vals = np.where(norms > 1e-9, raw_ac[1 : limit + 1] / np.maximum(norms, 1e-12), 0.0)
+        vals = np.clip(vals, -1.0, 1.0)
+        out[1 : limit + 1] = vals.tolist()
     return out
 
 

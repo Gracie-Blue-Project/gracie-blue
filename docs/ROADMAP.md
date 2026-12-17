@@ -16,27 +16,17 @@ For completed Milestones 1–23 & 26, SQLite schema (`library.db`), and `.gracie
 
 ## Planned Work — Re-Prioritized Roadmap (Phases 5–6)
 
-*Milestones 1–23, 26, 28, 29, 34, and 35 are complete; see [history/MILESTONES_DONE.md](history/MILESTONES_DONE.md) and Completed Reference below.*
+*Milestones 1–23, 26, 28–30, and 34–36 are complete; see [history/MILESTONES_DONE.md](history/MILESTONES_DONE.md) and Completed Reference below.*
 
-### Tier 1 — Studio Polish, Visual Identity & Flagship Refinements (Phase 5A)
+### Tier 1 — Studio Polish, Visual Identity & Flagship Refinements (Phase 5A) *(Done)*
 
-*Land shared theme tokens, semantic button roles, scrollbars, and flagship studio refinements first so every subsequent milestone inherits the upgraded studio shell without rework.*
-
-36. **Milestone 36 — Photo-to-Quilt & Photo-to-FPP Studio v2 *(Planned — Next)*:**
-    - **Perceptual Color & Razor-Sharp BSP (`operations/photo_quilt/`):** Upgrade palette selection, pixel matching, and BSP split scoring from Redmean/RGB to perceptual **OKLab / CIELAB**; replace fixed 5-offset BSP cut sampling with a **sorted prefix-sum sweep** testing every cut position along each angle; add **Focal-Area Detail Weighting** (Focus Box/Brush weighting faces/subjects 3×–5× higher in BSP).
-    - **Interactive Framing, Palette Curation & Mosaic Styles (`ui/photo_quilt_dialog.py`, `mosaic.py`):** Add draggable crop box, Brightness/Contrast/Saturation/Pre-Smooth controls, an interactive selected-fabric strip (**Lock / Swap / Exclude** + click preview region to inspect/reassign), and expanded mosaic piece styles (QST, Brick/Subway, Hexagon).
-    - **Textured Studio Preview & Background Worker:** Render actual fabric textures in preview with Seam Lines toggle, Grayscale Value Check, Before/After split wipe / photo opacity overlay, resizable `QSplitter` studio shell, and non-blocking `QThread` generation with cancelable progress.
-    - *Dependencies:* `numpy` **approved** for M36 (`pyproject.toml` update when M36 starts — 20×–100× speedup for OKLab/CIELAB, prefix-sum BSP, k-means, and `ruler_detect.py`); `opencv-python-headless` remains an optional future candidate pending approval.
+*Land shared theme tokens, semantic button roles, scrollbars, and flagship studio refinements first so every subsequent milestone inherits the upgraded studio shell without rework. Milestones 34, 35, and 36 are complete (see Completed Reference below).*
 
 ### Tier 2 — Core Quilting Layout & Palette Power (Phase 5B)
 
-*Land Layer Relationships first, then Reusable Palettes (M32) directly before the Scrappy Engine (M27) so M27 and M35 Compare Board consume real saved palettes with zero throwaway UI, followed by Strip Quilt Grids (M31) reusing M27's symmetry engine.*
+*Layer Relationships (M30) is complete. Land Reusable Palettes (M32) directly before the Scrappy Engine (M27) so M27 and M35 Compare Board consume real saved palettes with zero throwaway UI, followed by Strip Quilt Grids (M31) reusing M27's symmetry engine.*
 
-30. **Milestone 30 — Layer Relationships, Overlap Warnings & Grouping *(Planned)*:**
-    - **Grid-Bound Borders:** Tie border layers to specific grid layers so borders surround the target grid rather than only nesting inward from `QuiltDocument` bounds.
-    - **Layer Grouping & Overlap Warnings:** Group layers to move, hide, lock, or duplicate as a unit, with non-blocking warnings when layers overlap unexpectedly.
-
-32. **Milestone 32 — Reusable Color Palettes & Expanded Colorways *(Planned)*:**
+32. **Milestone 32 — Reusable Color Palettes & Expanded Colorways *(Planned — Next)*:**
     - **Saved Color Palettes:** First-class reusable Color Palette assets in SQLite (build from library, stash, photo, harmony rules, or Fabric Studio Compare Board) with 1-click **Apply Palette to Quilt / Selection**.
     - **Expanded Colorways:** Side-by-side Colorway Comparison view and streamlined palette-to-colorway workflows.
 
@@ -88,6 +78,11 @@ For completed Milestones 1–23 & 26, SQLite schema (`library.db`), and `.gracie
     - **First-Class `BackgroundLayer`:** Polymorphic layer (`models/layers.py`, `BackgroundGraphicsItem`) supporting both Sketch solid colors and Library fabric swatches, `fit_to_canvas` (auto-tracking quilt dimensions) or custom rectangle bounds (for split backgrounds / medallion panels), `.gracie` persistence, canvas/PNG/SVG/PDF export, Colorways, Recolor (`BackgroundTarget`), and Duplicate Layer.
     - **Accurate Yardage Modes:** `yardage_mode` (`"whole_piece"` vs `"visual_only"`) so uncut appliqué/wholecloth backgrounds count full area in Yardage & Value Distribution while visual backdrops behind pieced grids never double-count fabric.
 
+30. **Milestone 30 — Layer Relationships, Overlap Warnings & Grouping *(Done)*:**
+    - **Grid-Bound Borders (`BorderSpec.target_layer_id`, `geometry/borders.py`):** Attach single or stacked `BorderLayer`s to a specific `GridLayer` (`sync_grid_bound_borders`) in `AddBorderDialog` and `PropertiesPanelWidget`, automatically following grid moves/resizes and detaching cleanly if the grid is deleted.
+    - **Layer Grouping (`LayerGroup`, `operations/layer_relationships.py`, `ui/layers_panel*.py`):** Collapsible group folders in the Layers panel to move (z-order and spatial X/Y without double-shifting bound borders), hide/show, lock/unlock, rename, duplicate (remapping intra-group targets), or ungroup with full undo/redo and `.gracie` persistence.
+    - **Non-Blocking Layer Overlap Warnings (`detect_layer_overlaps`):** Decomposes hollow borders into 4 edge strips so valid framing borders, `BackgroundLayer`, `ReferenceLayer`, and `FreeformLayer` never trigger false positives, while surfacing unexpected visible Grid/Border/FPP overlaps in a theme-aware banner and `Details ▾` quick-action menu.
+
 34. **Milestone 34 — Studio Visual Identity, Theme Polish & Design Wall Mode *(Done)*:**
     - **Gracie Indigo Brand Theme & Chrome (`ui/theme.py`):** Warm cotton-linen / slate-charcoal palettes with Gracie Indigo accents (`#2B5B9E` / `#4F83CC`), neutral drafting surrounds, slim `QScrollBar` rules, typography/label roles (`muted`, `section`, `accent`, `numeric`), softer `QGroupBox` cards, `resolve_parent_palette()`, and `primary` / `danger` / `compact` button roles fixing compact button clipping (`100%`, WOF chips, `Full`).
     - **Canvas Drafting & Design Wall Mode (`Tab`):** 3-layer soft quilt drop-shadow (`canvas/render.py`), accent ruler hairline + floating `DesignWallOverlayBar` (`rulers.py`, `main_window/`) hiding docks/toolbars/rulers with Grayscale, Grid, Fit, Step Back (`~65%`), and Exit controls.
@@ -96,3 +91,8 @@ For completed Milestones 1–23 & 26, SQLite schema (`library.db`), and `.gracie
 35. **Milestone 35 — Fabric Library Studio & Swatch Preview Refinement *(Done)*:**
     - **Resizable Full-Width Swatch Preview (`ui/swatch_importer/widgets.py`, `ui/fabric_manager/inspector.py`, `dialog.py`, `single_dialog.py`):** Full-width `SwatchTilePreviewWidget` with drag-to-pan, toggleable repeat seams, physical `swatch_scale_in` scale bar, double-click / `⤢` `SwatchLightboxDialog`, `QSettings`-persisted vertical `preview_splitter`, compact media strip, and live scale-bar sync across Fabric Studio & Swatch Import.
     - **Color Map & Compare Board Polish (`color_map.py`, `compare_board.py`):** Added drag-box/lasso multi-select (`select_in_rect` + Ctrl/Shift additive) and Dark/Medium/Light Value Distribution bar in Color & Value Map, plus slot badges and drag-to-reorder pinned fabrics (`reorder_pinned` / `order_changed`) in Compare & Audition.
+
+36. **Milestone 36 — Photo-to-Quilt & Photo-to-FPP Studio v2 *(Done)*:**
+    - **Perceptual OKLab, Prefix-Sum BSP & Focal Weighting (`operations/photo_quilt/color_ops.py`, `common.py`, `fpp_bsp.py`):** Added `numpy` dependency (also accelerating `storage/ruler_detect.py` FFT autocorrelation), perceptual OKLab color conversion & weighted k-means++ palette selection, vectorized sorted prefix-sum BSP sweeps across 10°/15° angles, and `FocusRegion` box/brush detail weighting.
+    - **Expanded Mosaic Styles & Curation (`mosaic.py`, `fpp_bsp.py`):** Added Quarter-Square Triangle (`"qst"`), running-bond Brick (`"brick"`), and Hexagon (`"hex"`) mosaic styles alongside Square and HST, plus `locked_fabrics`, `excluded_fabrics`, `fabric_swaps`, `apply_mosaic_region_override`, and `apply_fpp_piece_override`.
+    - **Modular Studio UI v2 (`ui/photo_quilt/`):** Replaced monolithic dialog with `QSplitter` studio shell (`dialog.py`, `controls_panel.py`), `PhotoCropFocusCanvas` (draggable crop, focus box/brush, live Brightness/Contrast/Saturation/bilateral Pre-Smooth), `PhotoResultPreviewCanvas` (real swatch textures via `build_fabric_brush`, Seam Lines, Grayscale Value Check, draggable Split Wipe, photo opacity overlay, click-to-reassign), `PaletteStripWidget` (Lock/Swap/Exclude + OKLab similarity picker), and cancelable `PhotoGenerationWorker` (`QThread`).

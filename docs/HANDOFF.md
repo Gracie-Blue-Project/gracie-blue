@@ -1,44 +1,43 @@
 # Gracie Blue — Session Handoff
 
 ## 1. Goal & Current Status
-**Gracie Blue** is a cross-platform desktop quilt design studio built with Python 3.13, PySide6, Pillow and SQLite (`https://github.com/Gracie-Blue-Project/gracie-blue`). Milestones 1–23, 26, 28, 29, 34, and 35 are done.
-- **Latest GitHub release / `HEAD` on `main`:** **`v0.1.0-beta.12`** (plus uncommitted **Milestones 34–35** work in progress on `main`; **343 tests passing, 0 ruff errors**).
-- **Uncommitted Milestones 34–35 (Studio Theme Polish, Design Wall Mode & Fabric Studio Refinement):**
-  - **M34:** Gracie Indigo `LIGHT_STUDIO`/`DARK_STUDIO` palettes (`#2B5B9E`/`#4F83CC`), neutral drafting surrounds, slim `QScrollBar` QSS, label/button roles (`primary`/`danger`/`compact`), 3-layer quilt shadow, `Tab` Design Wall Mode with `DesignWallOverlayBar`, and Dark Studio adaptation across legacy dialogs (`tests/ui/test_milestone34_theme_and_design_wall.py`).
-  - **M35:** Full-width `SwatchTilePreviewWidget` with drag-to-pan, seam toggle, `swatch_scale_in` physical scale bar & `SwatchLightboxDialog`; `QSettings`-persisted vertical `preview_splitter` in Fabric Library Studio; Color Map drag-box multi-select & Value Distribution bar; and Compare Board drag-to-reorder (`tests/ui/test_milestone35_fabric_studio_refinement.py`).
-- **Landed in `v0.1.0-beta.12`:**
-  - **Fabric Thumbnail & Preview Zoom (`ui/palette/fabric_model.py`, `widget.py`, `actions.py`, `ui/swatch_importer/widgets.py`, `single_dialog.py`, `ui/fabric_manager/dialog.py`, `inspector.py`):** Sidebar thumbnail slider (`24–96 px`) + `Ctrl+Wheel` scaling, high-res source lookup (`_icon_size > 64`), zoomable `SwatchTilePreviewWidget` (`0.5×–3.0×`, wheel + `−`/`100%`/`+` controls), and expanded `48–180 px` gallery / stash zoom in Fabric Library Studio.
-  - **Layers & Properties Panel Polish (`ui/layers_panel.py`, `ui/main_window/layers.py`, `window.py`, `ui/properties_panel/widgets.py`, `panel.py`):** Solo / Show All / Unlock All (with undo support), `Delete`/`F2`/`Space` tree shortcuts, non-grid layer type icons, initial `resizeDocks` (`220`/`440`), compact `Canvas Size` (`W × H`) row with `CollapsibleSection.set_summary()`, and locked-layer notice banner with 1-click **Unlock**.
-  - **Common History Features (`operations/history.py`, `ui/history_panel.py`, `ui/main_window/`, `ui/icons.py`):** Step `created_at` timestamps, pinned named `HistorySnapshot` milestones (surviving branching & `max_steps` overflow), undoable restore, rename/delete snapshot, rename step, trim after step, clear history, jump to initial state, step filter, and `Edit` menu actions (`Ctrl+Alt+S` snapshot, Clear History) (`tests/ui/test_wishlist_ux_and_history.py`).
-  - **Documentation, License Switch & Testing Guide (`README.md`, `LICENSE`, `NOTICE`, `pyproject.toml`, `ui/help_dialog.py`, `docs/`):** Switched software license to GNU GPLv3 (`GPL-3.0-or-later`, permitting commercial quilting while protecting against proprietary forks); rewrote `README.md` with transparent AI-assisted beta status and `assets/Gracie Blue Screenshot.png`; synced in-app User Guide and `docs/USER_GUIDE.md`; streamlined `docs/TESTING_GUIDE.md` and `SWATCH_CAPTURE_GUIDE.md`.
-- **Previous releases (pruned on GitHub; kept in git history):** Swatch Crop Box, Manual Scale & Auto-Ruler Calibration (`ruler_detect.py`), Fabric Library Studio (`Ctrl+Shift+L`), Persistent Deletion, Properties Panel blank-gap fix, and Milestones 28–29 (`v0.1.0-beta.11`).
+**Gracie Blue** is a cross-platform desktop quilt design studio built with Python 3.13, PySide6, Pillow, NumPy and SQLite (`https://github.com/Gracie-Blue-Project/gracie-blue`). Milestones 1–23, 26, 28–30, and 34–36 are done.
+- **Latest GitHub release:** **`v0.1.0-beta.12`** (`4f47cbc` on `origin/main`); **`HEAD` on `main`:** **`880bb36`** (2 local commits ahead of `origin/main`: `317043f` GPL-3.0 license chore, `880bb36` Milestones 34–35; **uncommitted M36 + M30 + `/wishlist` changes ready in working tree: 353 tests passing, 0 ruff errors**).
+- **Uncommitted on `main` (Milestones 36 & 30 + `docs/WISHLIST.md`):**
+  - **M30 — Layer Relationships, Overlap Warnings & Grouping (`models/layers.py`, `document.py`, `storage/project_io.py`, `geometry/borders.py`, `operations/layer_relationships.py`, `ui/layers_panel*.py`, `ui/main_window/layer_groups.py`, `ui/dialogs/add_layer.py`, `ui/properties_panel/border_section.py`):** Added `BorderSpec.target_layer_id` + `sync_grid_bound_borders` (stacked outward wrapping around target `GridLayer`s with live resize/move tracking and clean delete detach), `LayerGroup` / `Layer.group_id` undoable folder grouping (z-order, X/Y translate without double-shift, visibility/lock, rename, duplicate with intra-group target remapping, ungroup), and hollow-strip `detect_layer_overlaps` non-blocking banner + quick-action menu (`tests/ui/test_milestone30_layer_relationships_and_grouping.py`).
+  - **M36 — Photo-to-Quilt & Photo-to-FPP Studio v2 (`pyproject.toml`, `storage/ruler_detect.py`, `operations/photo_quilt/`, `ui/photo_quilt/`):** Added `numpy==2.5.5`, OKLab + vectorized prefix-sum BSP, `FocusRegion` weighting, QST/Brick/Hex mosaics, fabric lock/swap/exclude curation, modular Studio v2 UI (`QThread` worker), and `tests/ui/test_milestone36_photo_studio_v2.py`.
+- **Landed on `main` since `v0.1.0-beta.12` (committed in `880bb36`):**
+  - **M34:** Gracie Indigo palettes (`#2B5B9E`/`#4F83CC`), neutral surrounds, slim `QScrollBar`, button/label roles, 3-layer quilt shadow, `Tab` Design Wall Mode (`DesignWallOverlayBar`), and Dark Studio dialog theme parity.
+  - **M35:** Full-width `SwatchTilePreviewWidget` with pan/seams/scale bar & `SwatchLightboxDialog`, `preview_splitter` persistence, Color Map drag-box multi-select & Value bar, and Compare Board drag-to-reorder.
+- **Landed in `v0.1.0-beta.12`:** Sidebar/preview thumbnail zoom, Layers/Properties panel polish (Solo/Show All/Unlock All, locked banner, compact canvas size), Common History features (`HistorySnapshot`, timestamps, trim/filter), and GPL-3.0-or-later license + README/docs refresh.
 
 ## 2. Architecture & Key Files
 - `AGENTS.md`: directory map, quiet test/lint commands, ignore rules.
-- `src/gracie_blue/models/layers.py`: `BackgroundLayer`, `CellPlacement`, `BorderSpec`, `FloatingBlock`, `FPPLayer`.
-- `src/gracie_blue/geometry/`: `borders.py`, `grid/`, `smart_transform.py`, `fpp/` (`assembly.py`, `drafting.py`, `designer_state.py`, `polygon_ops.py`).
-- `src/gracie_blue/operations/`: `history.py` (`DocumentHistory`, `HistoryEntry`, `HistorySnapshot`), `recolor.py` (`BackgroundTarget`), `yardage.py`, `colorways.py`, `color_harmony.py`.
+- `src/gracie_blue/models/`: `layers.py` (`BackgroundLayer`, `BorderSpec.target_layer_id`, `LayerGroup`, `FPPLayer`), `document.py` (`layer_groups`).
+- `src/gracie_blue/geometry/`: `borders.py` (`sync_document_layout`, `sync_grid_bound_borders`), `grid/`, `smart_transform.py`, `fpp/`.
+- `src/gracie_blue/operations/`: `layer_relationships.py` (grouping + `detect_layer_overlaps`), `photo_quilt/` (`color_ops.py`, `common.py`, `fpp_bsp.py`, `mosaic.py`), `history.py`, `recolor.py`, `yardage.py`, `colorways.py`.
 - `src/gracie_blue/ui/`:
+  - `photo_quilt/` (`dialog.py`, `controls_panel.py`, `crop_canvas.py`, `preview_canvas.py`, `palette_strip.py`, `worker.py`) + `photo_quilt_dialog.py` shim
   - `designer_common/` (`chrome.py`), `block_designer/`, `fpp_designer/`, `fabric_manager/` (`dialog.py`, `dialog_actions.py`, `inspector.py`, `color_map.py`, `compare_board.py`, `cleanup_view.py`, `modes.py`)
-  - `palette/` (`widget.py`, `actions.py`, `fabric_model.py` `_VirtualizedFabricView`), `swatch_importer/` (`widgets.py` `SwatchTilePreviewWidget` & `SwatchLightboxDialog`, `single_dialog.py`)
-  - `properties_panel/` (`panel.py` locked banner & compact canvas size, `background_section.py`, `widgets.py` with `AutoHeightStackedWidget` & `CollapsibleSection.set_summary`), `layers_panel.py`, `history_panel.py`
-  - `main_window/` (`window.py`, `layers.py` with `add_background_layer`, `cells.py`, `context_menu.py`, `blocks.py`, `settings_theme.py` Design Wall Mode), `canvas/` (`items.py` `BackgroundGraphicsItem`, `view.py`, `render.py` 3-layer shadow, `input.py`), `rulers.py` (`DesignWallOverlayBar`), `theme.py` (`resolve_parent_palette`, Gracie Indigo), `icons.py` (`ALL_SLOT_COLORS`).
+  - `palette/`, `swatch_importer/`, `properties_panel/`, `layers_panel.py` + `layers_panel_tree.py` + `layers_panel_menus.py`, `history_panel.py`
+  - `main_window/` (`layers.py`, `layer_groups.py`, `window.py`, ...), `canvas/`, `rulers.py` (`DesignWallOverlayBar`), `theme.py` (`resolve_parent_palette`, Gracie Indigo), `icons.py`.
 - `src/gracie_blue/storage/`: `project_io.py`, `ruler_detect.py`, `swatches.py`, `library/` (SQLite), `export/` (`_render.py`, `image.py`, `*_pdf.py`).
 
 ## 3. Locked-In Decisions & Constraints
-- **Stack:** Python 3.13 + PySide6 + Pillow + SQLite, managed with `uv` (`uv.lock`, `pyproject.toml`). Lint with `ruff` (`line-length = 100`, `E/F/I/UP/B`), test with `pytest`.
-- **Workspace Rules & Skills:** `.agents/rules/token-hygiene.md`, `.agents/rules/session-handoff.md`, `.agents/rules/brainstorming-dependencies.md`, `.agents/skills/wishlist/`.
+- **Stack:** Python 3.13 + PySide6 + Pillow + NumPy + SQLite, managed with `uv` (`uv.lock`, `pyproject.toml`). Lint with `ruff` (`line-length = 100`, `E/F/I/UP/B`), test with `pytest`.
+- **Workspace Rules & Skills:** `.agents/rules/token-hygiene.md`, `.agents/rules/session-handoff.md`, `.agents/rules/brainstorming-dependencies.md`, `.agents/rules/backward-compatibility.md`, `.agents/skills/wishlist/`.
 - **Release flow:** commit to `main`, create annotated tag `v0.1.0-beta.N`, push `main` and tag (`ci.yml` + `release.yml`). Ask before deleting releases.
-- **Sandbox:** `git commit`, `git tag`, `git push`, and `gh` need `BypassSandbox: true`.
-- **Backward compatibility:** new model fields need `__post_init__` validation and optional defaults in `storage/project_io.py`; keep canvas, `storage/export/`, yardage, cutting checklist, and PDFs in sync.
-- **Before every commit:** `uv run ruff check -q .` clean and `QT_QPA_PLATFORM=offscreen uv run pytest -q -x --no-header` green.
+- **Sandbox:** `git commit`, `git tag`, `git push`, `uv add/lock`, and `gh` need `BypassSandbox: true`; use `uv run --no-sync` inside the sandbox.
+- **Pre-1.0 persistence:** backward compatibility with old `.gracie` files is nice when trivial (optional defaults), but never required at the expense of features or UX; keep canvas, `storage/export/`, yardage, cutting checklist, and PDFs in sync.
+- **Before every commit:** `uv run --no-sync ruff check -q .` clean and `QT_QPA_PLATFORM=offscreen uv run --no-sync pytest -q -x --no-header` green.
 
 ## 4. Known Issues / Open Work
-- **Tier 1 (Phase 5A — Studio Polish & Flagship Refinements):**
-  - **Milestone 36 *(Next)*:** Photo-to-Quilt & Photo-to-FPP Studio v2 (OKLab/CIELAB, prefix-sum BSP, focal-area weighting, interactive crop/palette strip, textured preview, `QThread` worker; `numpy` approved for M36 when started).
-- **Tier 2 (Phase 5B — Core Quilting Layout & Palette Power):** **Milestone 30** (Layer Relationships, Overlap Warnings & Grouping), **Milestone 32** (Reusable Color Palettes & Expanded Colorways), **Milestone 27** (Shared Layout Pattern, Symmetry & Scrappy Engine + multi-row borders), **Milestone 31** (Strip Quilt Grids).
+- **Tier 2 (Phase 5B — Core Quilting Layout & Palette Power):**
+  - **Milestone 32 *(Next)*:** Reusable Color Palettes & Expanded Colorways.
+  - **Milestone 27:** Shared Layout Pattern, Symmetry & Scrappy Engine + multi-row pieced borders.
+  - **Milestone 31:** Strip Quilt Grids & Measurements.
 - **Tier 3 (Phase 6 — Workshops, Unified Pipeline & Manufacturing Exports):** **Milestone 25** (Appliqué Motif Designer), **Milestone 33** (Unified `operations/cut_pieces.py`, Pre-Flight check, Start Screen templates), **Milestone 24** (Laser/Cutter SVG/DXF cut sheets; candidate optional dep `shapely` for M25/M24 pending approval).
 - **Tier 4 (Post-1.0):** Plugin / module system; Pantograph designer + I/O (low priority).
 
 ## 5. Immediate Next Step
-Begin **Tier 1 — Milestone 36 (Photo-to-Quilt & Photo-to-FPP Studio v2)**.
+Review/commit Milestone 36 and Milestone 30 when ready, then begin **Tier 2 — Milestone 32 (Reusable Color Palettes & Expanded Colorways)**.

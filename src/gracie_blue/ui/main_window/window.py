@@ -41,6 +41,7 @@ from gracie_blue.ui.main_window.file_ops import MainWindowFileOpsMixin
 from gracie_blue.ui.main_window.fpp import MainWindowFPPMixin
 from gracie_blue.ui.main_window.freeform import MainWindowFreeformMixin
 from gracie_blue.ui.main_window.fussy_cut import MainWindowFussyCutMixin
+from gracie_blue.ui.main_window.layer_groups import MainWindowLayerGroupsMixin
 from gracie_blue.ui.main_window.layers import MainWindowLayersMixin
 from gracie_blue.ui.main_window.menus_toolbars import MainWindowMenusMixin
 from gracie_blue.ui.main_window.modular_fill import MainWindowModularFillMixin
@@ -67,6 +68,7 @@ class MainWindow(
     MainWindowWorkflowMixin,
     MainWindowFPPMixin,
     MainWindowFussyCutMixin,
+    MainWindowLayerGroupsMixin,
     MainWindowExportMixin,
     MainWindowFileOpsMixin,
     QMainWindow,
@@ -397,6 +399,18 @@ class MainWindow(
         self.layers_panel.layer_solo_requested.connect(self.solo_layer)
         self.layers_panel.show_all_layers_requested.connect(self.show_all_layers)
         self.layers_panel.unlock_all_layers_requested.connect(self.unlock_all_layers)
+        self.layers_panel.group_created.connect(self.group_layers)
+        self.layers_panel.group_ungrouped.connect(self.ungroup_layer_group)
+        self.layers_panel.group_visibility_changed.connect(self.set_group_visible)
+        self.layers_panel.group_lock_changed.connect(self.set_group_locked)
+        self.layers_panel.group_renamed.connect(self.rename_layer_group)
+        self.layers_panel.group_duplicated.connect(self.duplicate_layer_group)
+        self.layers_panel.group_moved_in_stack.connect(self.move_layer_group_in_stack)
+        self.layers_panel.group_translate_requested.connect(self.prompt_translate_layer_group)
+        self.layers_panel.group_collapsed_changed.connect(self.set_group_collapsed)
+        self.layers_panel.layer_added_to_group.connect(self.add_layer_to_group)
+        self.layers_panel.layer_removed_from_group.connect(self.remove_layer_from_group)
+        self.layers_panel.overlap_select_layer_requested.connect(self.select_active_layer)
 
         # Connect properties panel signals
         self.properties_panel.quilt_size_changed.connect(self.set_quilt_size)

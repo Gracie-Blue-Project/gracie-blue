@@ -49,6 +49,13 @@ class BorderSectionMixin:
         form.setContentsMargins(6, 6, 6, 6)
         self._border_form = form
 
+        self.border_target_combo = QComboBox()
+        self.border_target_combo.addItem("Quilt Canvas (Whole Quilt)", None)
+        self.border_target_combo.setToolTip(
+            "Attach this border to a specific Grid layer so it frames and follows that grid, "
+            "or leave attached to Quilt Canvas"
+        )
+
         self.border_fit_canvas_check = QCheckBox("Fit Inside Quilt Canvas (Constrained)")
         self.border_fit_canvas_check.setChecked(True)
         self.border_fit_canvas_check.setToolTip(
@@ -245,6 +252,7 @@ class BorderSectionMixin:
         )
         self.wrap_border_btn.clicked.connect(self._on_wrap_border_clicked)
 
+        form.addRow("Attached To:", self.border_target_combo)
         form.addRow("", self.border_fit_canvas_check)
         form.addRow("", self.border_link_widths_check)
         form.addRow("Top Width:", self.border_top_spin)
@@ -289,6 +297,7 @@ class BorderSectionMixin:
         ):
             spin.valueChanged.connect(self._on_border_width_changed)
 
+        self.border_target_combo.currentIndexChanged.connect(self._on_border_target_changed)
         self.border_fit_canvas_check.toggled.connect(self._on_border_spec_widget_changed)
         self.border_corner_combo.currentIndexChanged.connect(self._on_border_spec_widget_changed)
         self.border_strip_orient_combo.currentIndexChanged.connect(
@@ -413,7 +422,8 @@ class BorderSectionMixin:
         corner_style = str(self.border_corner_combo.currentData() or "butt")
         is_butt = corner_style == "butt"
         is_cornerstone = corner_style == "cornerstone"
-        is_constrained = self.border_fit_canvas_check.isChecked()
+        has_target_grid = self.border_target_combo.currentData() is not None
+        is_constrained = self.border_fit_canvas_check.isChecked() and not has_target_grid
         edge_shape = str(self.border_edge_shape_combo.currentData() or "straight")
         is_shaped = edge_shape != "straight"
         uses_repeat = edge_shape in ("scalloped", "wavy", "sawtooth")
@@ -506,16 +516,34 @@ class BorderSectionMixin:
             is_pieced or is_cornerstone,
             disabled_reason="Applies to Cornerstone corners or Pieced Borders",
         )
-        inner_reason = "Uncheck 'Fit Inside Quilt Canvas' to edit inner bounds manually"
+        sync_form_row_enabled(
+            bf,
+            self.border_fit_canvas_check,
+            not has_target_grid,
+            disabled_reason="Border is attached to a specific Grid layer",
+        )
+        inner_reason = (
+            "Border bounds track the attached Grid layer automatically"
+            if has_target_grid
+            else "Uncheck 'Fit Inside Quilt Canvas' to edit inner bounds manually"
+        )
         for spin in (
             self.border_inner_x_spin,
             self.border_inner_y_spin,
             self.border_inner_w_spin,
             self.border_inner_h_spin,
         ):
-            sync_form_row_enabled(bf, spin, not is_constrained, disabled_reason=inner_reason)
+            sync_form_row_enabled(
+                bf,
+                spin,
+                (not is_constrained) and (not has_target_grid),
+                disabled_reason=inner_reason,
+            )
         sync_form_row_enabled(
-            bf, self.wrap_border_btn, not is_constrained, disabled_reason=inner_reason
+            bf,
+            self.wrap_border_btn,
+            (not is_constrained) and (not has_target_grid),
+            disabled_reason=inner_reason,
         )
 
     def _on_border_width_changed(self, value: float) -> None:
@@ -533,6 +561,18 @@ class BorderSectionMixin:
                     spin.setValue(value)
             finally:
                 self._syncing = False
+        self._emit_border_spec()
+
+    def _on_border_target_changed(self) -> None:
+        if self._syncing or self._current_layer_id is None:
+            return
+        if self.border_target_combo.currentData() is not None:
+            self._syncing = True
+            try:
+                self.border_fit_canvas_check.setChecked(False)
+            finally:
+                self._syncing = False
+        self._sync_border_enabled_fields()
         self._emit_border_spec()
 
     def _on_border_spec_widget_changed(self) -> None:
@@ -584,6 +624,7 @@ class BorderSectionMixin:
             pieced_style=self.border_pieced_style_combo.currentData() or "block",
             pieced_start_offset_in=self.border_pieced_offset_spin.inches(),
             pieced_patch_overrides=dict(existing.pieced_patch_overrides),
+            target_layer_id=self.border_target_combo.currentData(),
         )
         self._refresh_border_fit_status(updated)
         self.border_spec_changed.emit(self._current_layer_id, updated)

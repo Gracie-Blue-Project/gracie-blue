@@ -21,6 +21,11 @@ terms remain satisfied.
 - **Website:** https://python-pillow.org/
 - **Source Code:** https://github.com/python-pillow/Pillow
 
+## NumPy
+- **License:** BSD 3-Clause License (BSD-3-Clause)
+- **Website:** https://numpy.org/
+- **Source Code:** https://github.com/numpy/numpy
+
 ## Python Standard Library & CPython Runtime
 - **License:** Python Software Foundation License v2 (PSF-2.0)
 - **Website:** https://www.python.org/

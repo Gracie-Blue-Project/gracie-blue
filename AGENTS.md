@@ -16,7 +16,7 @@ Desktop quilt design studio. Python 3.13 · PySide6 · Pillow · SQLite · manag
 - `.github/workflows/` — `ci.yml` (lint + test), `release.yml` (tag → 3-OS build)
 
 ## Where logic lives
-- New layer field → `models/layers.py` (validate in `__post_init__`) + `storage/project_io.py` (backward-compatible load)
+- New layer field → `models/layers.py` (validate in `__post_init__`) + `storage/project_io.py` (serialize/deserialize; defaults when trivial)
 - Border shapes / pieced units → `geometry/borders.py`
 - Grid cell geometry → `geometry/grid/<type>.py`; factory `create_grid_geometry` in `grid/factory.py`
 - Canvas drawing → `ui/canvas/render.py`; mouse/keys → `ui/canvas/input.py`
@@ -48,5 +48,5 @@ Before committing: lint clean + full suite green. Don't push or tag unless asked
 
 ## Conventions
 - Ruff: line length 100, rules E/F/I/UP/B. Type hints everywhere, `from __future__ import annotations`.
-- Saved `.gracie` files must stay loadable across versions; add new fields with defaults.
+- Backward compatibility for old `.gracie` files is nice-to-have when trivial, but not required pre-1.0 — never compromise features or UX for legacy save files (see `.agents/rules/backward-compatibility.md`).
 - Release flow & sandbox rules: see `docs/HANDOFF.md`.

@@ -5,7 +5,7 @@ from dataclasses import dataclass, field
 from typing import Any, Literal
 
 from gracie_blue.models.assets import Block, Fabric
-from gracie_blue.models.layers import Layer
+from gracie_blue.models.layers import Layer, LayerGroup
 
 DisplayUnits = Literal["in", "mm", "cm"]
 QuiltingPattern = Literal["none", "matchstick", "crosshatch", "echo", "stipple"]
@@ -149,6 +149,7 @@ class QuiltDocument:
     quilting_overlay: QuiltingOverlaySpec = field(default_factory=QuiltingOverlaySpec)
     project_spec: ProjectSpecCard = field(default_factory=ProjectSpecCard)
     completed_cut_keys: list[str] = field(default_factory=list)
+    layer_groups: list[LayerGroup] = field(default_factory=list)
 
     def __post_init__(self) -> None:
         if self.width_in <= 0 or self.height_in <= 0:
@@ -160,6 +161,19 @@ class QuiltDocument:
         layer_ids = [layer.id for layer in self.layers]
         if len(layer_ids) != len(set(layer_ids)):
             raise ValueError("Layer IDs within a QuiltDocument must be unique.")
+        group_ids = [grp.id for grp in self.layer_groups]
+        if len(group_ids) != len(set(group_ids)):
+            raise ValueError("LayerGroup IDs within a QuiltDocument must be unique.")
+
+    def get_group(self, group_id: str) -> LayerGroup:
+        for grp in self.layer_groups:
+            if grp.id == group_id:
+                return grp
+        raise KeyError(f"LayerGroup '{group_id}' not found in document '{self.name}'.")
+
+    def group_layers(self, group_id: str) -> list[Layer]:
+        """Return member layers of ``group_id`` in document bottom-to-top z-order."""
+        return [layer for layer in self.layers if layer.group_id == group_id]
 
     def get_layer(self, layer_id: str) -> Layer:
         for layer in self.layers:

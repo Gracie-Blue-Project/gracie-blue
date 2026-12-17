@@ -144,6 +144,40 @@ def border_patch_override_key(
 
 
 @dataclass
+class LayerGroup:
+    """Named collapsible group uniting multiple layers for batch visibility, lock, and moves."""
+
+    id: str
+    name: str
+    collapsed: bool = False
+    color_hex: str | None = None
+
+    def __post_init__(self) -> None:
+        self.id = str(self.id).strip()
+        if not self.id:
+            raise ValueError("LayerGroup id must not be empty.")
+        self.name = str(self.name).strip()
+        if not self.name:
+            raise ValueError("LayerGroup name must not be empty.")
+        self.collapsed = bool(self.collapsed)
+        if self.color_hex is not None:
+            cleaned = str(self.color_hex).strip()
+            if not cleaned:
+                self.color_hex = None
+            else:
+                raw = cleaned.lstrip("#")
+                if len(raw) == 3:
+                    raw = "".join(ch * 2 for ch in raw)
+                if len(raw) != 6:
+                    raise ValueError(f"Invalid LayerGroup color_hex: {self.color_hex!r}")
+                try:
+                    int(raw, 16)
+                except ValueError as exc:
+                    raise ValueError(f"Invalid LayerGroup color_hex: {self.color_hex!r}") from exc
+                self.color_hex = f"#{raw.upper()}"
+
+
+@dataclass
 class Layer:
     id: str
     name: str
@@ -151,6 +185,7 @@ class Layer:
     visible: bool = True
     locked: bool = False
     opacity: float = 1.0
+    group_id: str | None = None
 
     def __post_init__(self) -> None:
         if not self.id or not self.id.strip():
@@ -159,6 +194,9 @@ class Layer:
             raise ValueError("Layer name must not be empty.")
         if not 0.0 <= self.opacity <= 1.0:
             raise ValueError("Layer opacity must be between 0.0 and 1.0.")
+        if self.group_id is not None:
+            cleaned_gid = str(self.group_id).strip()
+            self.group_id = cleaned_gid if cleaned_gid else None
 
 
 @dataclass
@@ -385,6 +423,7 @@ class BorderSpec:
     pieced_style: PiecedBorderStyle = "block"
     pieced_start_offset_in: float = 0.0
     pieced_patch_overrides: dict[str, str] = field(default_factory=dict)
+    target_layer_id: str | None = None
 
     def __post_init__(self) -> None:
         if self.corner_style not in CORNER_STYLES:
@@ -445,6 +484,9 @@ class BorderSpec:
         self.pieced_patch_overrides = {
             str(k): str(v) for k, v in self.pieced_patch_overrides.items() if k and v
         }
+        if self.target_layer_id is not None:
+            cleaned_tid = str(self.target_layer_id).strip()
+            self.target_layer_id = cleaned_tid if cleaned_tid else None
 
     def outer_bounds_in(self) -> RectBounds:
         return RectBounds(

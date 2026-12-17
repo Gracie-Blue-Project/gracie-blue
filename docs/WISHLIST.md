@@ -36,6 +36,7 @@ Referenced by [ROADMAP.md](ROADMAP.md).
 - [ ] **Pantograph Designer *(Low priority)*:** A designer for creating pantograph (edge-to-edge) quilting stitch patterns. This goes beyond the preset Quilting / Stitching Preview Overlay from Milestone 12.
 - [ ] **Import / Export Pantograph Files *(Low priority)*:** Load and save pantograph stitch pattern files.
 - [x] **Common History Features:** Add standard history/undo/redo and revision features for design steps.
+- [ ] **Built-in Quilt Blocks Library:** Add comprehensive standard traditional and modern quilt blocks, including designs that correlate to Creative Grids templates
 
 ---
 

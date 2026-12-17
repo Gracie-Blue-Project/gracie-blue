@@ -33,6 +33,7 @@ from gracie_blue.geometry.borders import (
     pieced_border_style_slot_count,
     shift_document_layers,
     sync_document_layout,
+    sync_grid_bound_borders,
     transform_pieced_unit_points,
 )
 from gracie_blue.geometry.fpp import (
@@ -224,6 +225,7 @@ __all__ = [
     "subunit_segments",
     "swap_fpp_piece_order",
     "sync_document_layout",
+    "sync_grid_bound_borders",
     "transform_normalized_point",
     "transform_normalized_polygon",
     "transform_pieced_unit_points",

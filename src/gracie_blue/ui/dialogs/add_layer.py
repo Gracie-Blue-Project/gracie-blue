@@ -30,6 +30,7 @@ from gracie_blue.models import (
     BorderWidths,
     CornerStyle,
     Fabric,
+    GridLayer,
     GridSpec,
 )
 from gracie_blue.ui.dialogs.new_quilt import GRID_TYPE_LABELS
@@ -212,6 +213,8 @@ class AddBorderDialog(QDialog):
         initial_secondary_fabric: Fabric | None = None,
         stash_ids: set[int] | None = None,
         dark_mode: bool = False,
+        grid_layers: list[GridLayer] | None = None,
+        default_target_layer_id: str | None = None,
         parent: QWidget | None = None,
     ) -> None:
         super().__init__(parent)
@@ -223,6 +226,18 @@ class AddBorderDialog(QDialog):
         self._dark_mode = bool(dark_mode)
 
         self.name_edit = QLineEdit(default_name)
+
+        self.target_layer_combo = QComboBox()
+        self.target_layer_combo.addItem("Quilt Canvas (Whole Quilt)", None)
+        for grid in grid_layers or ():
+            self.target_layer_combo.addItem(f"Grid: {grid.name}", grid.id)
+        if default_target_layer_id is not None:
+            t_idx = self.target_layer_combo.findData(default_target_layer_id)
+            if t_idx >= 0:
+                self.target_layer_combo.setCurrentIndex(t_idx)
+        self.target_layer_combo.setToolTip(
+            "Wrap the whole quilt canvas, or tie this border directly to a specific Grid layer"
+        )
 
         self.keep_quilt_size_check = QCheckBox("Keep Quilt Size (fit border inside canvas)")
         self.keep_quilt_size_check.setChecked(True)
@@ -335,6 +350,7 @@ class AddBorderDialog(QDialog):
         form = QFormLayout()
         self._border_form = form
         form.addRow("Border Name:", self.name_edit)
+        form.addRow("Attached To:", self.target_layer_combo)
         form.addRow("", self.keep_quilt_size_check)
         form.addRow("", self.link_widths_check)
         form.addRow("Edge Widths:", widths_row)
@@ -364,6 +380,7 @@ class AddBorderDialog(QDialog):
         self.fill_mode_combo.currentIndexChanged.connect(self._sync_mode_fields)
         self.corner_style_combo.currentIndexChanged.connect(self._sync_mode_fields)
         self.edge_shape_combo.currentIndexChanged.connect(self._sync_mode_fields)
+        self.target_layer_combo.currentIndexChanged.connect(self._sync_mode_fields)
         self._sync_mode_fields()
 
     @staticmethod
@@ -437,6 +454,10 @@ class AddBorderDialog(QDialog):
             self._syncing_widths = False
 
     def _sync_mode_fields(self) -> None:
+        has_grid_target = self.target_layer_combo.currentData() is not None
+        self.keep_quilt_size_check.setEnabled(not has_grid_target)
+        if has_grid_target:
+            self.keep_quilt_size_check.setChecked(False)
         is_pieced = self.fill_mode_combo.currentData() == "pieced"
         corner_style = str(self.corner_style_combo.currentData() or "butt")
         is_butt = corner_style == "butt"
@@ -481,6 +502,7 @@ class AddBorderDialog(QDialog):
             "pieced_block": self.pieced_block_combo.currentData(),
             "pieced_unit_length_in": self.pieced_unit_spin.value(),
             "auto_expand_canvas": not self.keep_quilt_size_check.isChecked(),
+            "target_layer_id": self.target_layer_combo.currentData(),
         }
 
 

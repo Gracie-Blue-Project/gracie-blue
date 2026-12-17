@@ -1,10 +1,11 @@
 from __future__ import annotations
 
 import math
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
+import numpy as np
 from PIL import Image, ImageDraw
 
 from gracie_blue.geometry.block_builder import polygon_interior_point, polygon_signed_area
@@ -21,26 +22,40 @@ from gracie_blue.models import (
     FPPSection,
     Point,
 )
+from gracie_blue.operations.photo_quilt.color_ops import (
+    FocusRegion,
+    GenerationCancelledError,
+    PhotoAdjustments,
+    build_focus_weight_grid,
+    nearest_palette_indices_oklab,
+    srgb_to_oklab,
+)
 from gracie_blue.operations.photo_quilt.common import (
     FPPSectionLayout,
     FPPSectionMode,
     PhotoFitMode,
     PhotoFPPResult,
+    _hex_to_rgb,
     _load_and_prepare_image,
-    _nearest_palette_idx,
+    _palette_oklab_array,
     _select_best_fabric_subset,
 )
 
 # ======================================================================
-# Stage 2: Zero-Y-Seam BSP Photo-to-FPP Vectorizer
+# Stage 2: Zero-Y-Seam OKLab Prefix-Sum BSP Photo-to-FPP Vectorizer
 # ======================================================================
 
 
 @dataclass
 class _BSPLeaf:
     polygon: list[Point]
-    pixels: list[tuple[float, float, float, float, float]]  # (u, v, r, g, b)
+    uv: np.ndarray  # shape (N, 2)
+    oklab: np.ndarray  # shape (N, 3)
+    rgb: np.ndarray  # shape (N, 3)
+    weights: np.ndarray  # shape (N,)
     sse: float
+    weight_sum: float
+    mean_oklab: tuple[float, float, float]
     mean_rgb: tuple[float, float, float]
 
 
@@ -58,26 +73,39 @@ class _MacroBSPNode:
         return self.left is None and self.right is None
 
 
-_ORGANIC_ANGLES: tuple[float, ...] = (
-    0.0,
-    15.0,
-    30.0,
-    45.0,
-    60.0,
-    75.0,
-    90.0,
-    105.0,
-    120.0,
-    135.0,
-    150.0,
-    165.0,
-)
-_GRID_ANGLES: tuple[float, ...] = (0.0, 22.5, 45.0, 67.5, 90.0, 112.5, 135.0, 157.5)
+_ORGANIC_ANGLES: tuple[float, ...] = tuple(float(a) for a in range(0, 180, 10))
+_GRID_ANGLES: tuple[float, ...] = tuple(float(a) for a in range(0, 180, 15))
+
+
+def _compute_leaf_stats_arrays(
+    oklab: np.ndarray,
+    rgb: np.ndarray,
+    weights: np.ndarray,
+) -> tuple[float, float, tuple[float, float, float], tuple[float, float, float]]:
+    n = int(oklab.shape[0])
+    if n == 0:
+        return (0.0, 0.0, (0.8, 0.0, 0.0), (200.0, 200.0, 200.0))
+    w_sum = float(np.sum(weights))
+    if w_sum <= 1e-12:
+        return (0.0, 0.0, (0.8, 0.0, 0.0), (200.0, 200.0, 200.0))
+    w_col = weights[:, None]
+    s_lab = np.sum(w_col * oklab, axis=0)
+    m_lab = s_lab / w_sum
+    q_lab = float(np.sum(weights * np.sum(oklab * oklab, axis=1)))
+    sse = max(0.0, q_lab - float(np.dot(s_lab, s_lab)) / w_sum)
+    m_rgb = np.sum(w_col * rgb, axis=0) / w_sum
+    return (
+        sse,
+        w_sum,
+        (float(m_lab[0]), float(m_lab[1]), float(m_lab[2])),
+        (float(m_rgb[0]), float(m_rgb[1]), float(m_rgb[2])),
+    )
 
 
 def _compute_leaf_stats(
-    pixels: list[tuple[float, float, float, float, float]],
+    pixels: Sequence[tuple[float, float, float, float, float]],
 ) -> tuple[float, tuple[float, float, float]]:
+    """Legacy helper returning ``(rgb_sse, mean_rgb)`` for ``(u, v, r, g, b)`` tuples."""
     n = len(pixels)
     if n == 0:
         return (0.0, (200.0, 200.0, 200.0))
@@ -90,6 +118,27 @@ def _compute_leaf_stats(
         for p in pixels
     )
     return (sse, (mr, mg, mb))
+
+
+def _make_bsp_leaf(
+    polygon: list[Point],
+    uv: np.ndarray,
+    oklab: np.ndarray,
+    rgb: np.ndarray,
+    weights: np.ndarray,
+) -> _BSPLeaf:
+    sse, w_sum, mean_lab, mean_rgb = _compute_leaf_stats_arrays(oklab, rgb, weights)
+    return _BSPLeaf(
+        polygon=polygon,
+        uv=uv,
+        oklab=oklab,
+        rgb=rgb,
+        weights=weights,
+        sse=sse,
+        weight_sum=w_sum,
+        mean_oklab=mean_lab,
+        mean_rgb=mean_rgb,
+    )
 
 
 def section_index_to_label(index: int) -> str:
@@ -157,115 +206,133 @@ def _best_bsp_split_for_leaf(
     min_pixels: int = 6,
     angles: tuple[float, ...] = _GRID_ANGLES,
 ) -> tuple[_BSPLeaf, _BSPLeaf] | None:
-    """Find the single straight cut line across leaf.polygon that minimizes color SSE."""
-    if len(leaf.pixels) < min_pixels * 2:
+    """Find the optimal straight cut line across leaf.polygon via sorted OKLab prefix-sum sweep."""
+    n = int(leaf.uv.shape[0])
+    if n < min_pixels * 2 or leaf.weight_sum <= 1e-9:
         return None
     pts_in = [(u * width_in, v * height_in) for (u, v) in leaf.polygon]
     if abs(polygon_signed_area(pts_in)) < (min_piece_in * min_piece_in) * 0.9:
         return None
 
-    # Require meaningful color reduction per pixel so solid flat areas stay clean
-    best_gain = max(60.0, len(leaf.pixels) * 18.0)
-    best_line: tuple[Point, Point] | None = None
+    # Require meaningful perceptual OKLab SSE reduction per weighted pixel
+    min_gain = max(0.004, leaf.weight_sum * 0.00035)
+    w_arr = leaf.weights
+    lab_arr = leaf.oklab
+    lab_sq = np.sum(lab_arr * lab_arr, axis=1)
+    s_tot = np.sum(w_arr[:, None] * lab_arr, axis=0)
+    q_tot = float(np.sum(w_arr * lab_sq))
+
+    candidates: list[tuple[float, float, float, float, float, float]] = []
 
     for deg in angles:
         rad = math.radians(deg)
         nx, ny = math.cos(rad), math.sin(rad)
-        tx, ty = -ny, nx  # Tangent along the cut line
-        projs = [pt[0] * nx + pt[1] * ny for pt in leaf.polygon]
-        lo, hi = min(projs), max(projs)
-        span = hi - lo
-        if span <= 1e-4:
+        tx, ty = -ny, nx
+        d = leaf.uv[:, 0] * nx + leaf.uv[:, 1] * ny
+        order = np.argsort(d, kind="mergesort")
+        d_s = d[order]
+        if float(d_s[-1] - d_s[0]) <= 1e-4:
             continue
 
-        # Project all interior pixels once along this normal
-        px_proj = [(p[0] * nx + p[1] * ny, p[2], p[3], p[4]) for p in leaf.pixels]
-        for frac in (0.25, 0.375, 0.5, 0.625, 0.75):
-            thresh = lo + span * frac
-            n1 = n2 = 0
-            r1 = g1 = b1 = 0.0
-            r2 = g2 = b2 = 0.0
-            r1_sq = g1_sq = b1_sq = 0.0
-            r2_sq = g2_sq = b2_sq = 0.0
-            for d_val, rr, gg, bb in px_proj:
-                if d_val <= thresh:
-                    n1 += 1
-                    r1 += rr
-                    g1 += gg
-                    b1 += bb
-                    r1_sq += rr * rr
-                    g1_sq += gg * gg
-                    b1_sq += bb * bb
-                else:
-                    n2 += 1
-                    r2 += rr
-                    g2 += gg
-                    b2 += bb
-                    r2_sq += rr * rr
-                    g2_sq += gg * gg
-                    b2_sq += bb * bb
-            if n1 < min_pixels or n2 < min_pixels:
-                continue
-            sse1 = (r1_sq - (r1 * r1) / n1) + (g1_sq - (g1 * g1) / n1) + (b1_sq - (b1 * b1) / n1)
-            sse2 = (r2_sq - (r2 * r2) / n2) + (g2_sq - (g2 * g2) / n2) + (b2_sq - (b2 * b2) / n2)
-            gain = leaf.sse - (sse1 + sse2)
-            if gain > best_gain:
-                p0 = (nx * thresh, ny * thresh)
-                cand_p1 = (p0[0] - tx * 2.0, p0[1] - ty * 2.0)
-                cand_p2 = (p0[0] + tx * 2.0, p0[1] + ty * 2.0)
-                best_gain = gain
-                best_line = (cand_p1, cand_p2)
+        w_s = w_arr[order]
+        c_s = lab_arr[order]
+        q_s = lab_sq[order]
 
-    if best_line is None:
-        return None
-    halves = split_polygon_by_line(
-        leaf.polygon, best_line[0], best_line[1], require_segment_overlap=False
-    )
-    if halves is None:
-        return None
-    poly_a, poly_b = halves
-    if not _polygon_is_sewable(
-        poly_a, width_in=width_in, height_in=height_in, min_piece_in=min_piece_in
-    ) or not _polygon_is_sewable(
-        poly_b, width_in=width_in, height_in=height_in, min_piece_in=min_piece_in
-    ):
+        w1 = np.cumsum(w_s)[:-1]
+        w2 = leaf.weight_sum - w1
+        s1 = np.cumsum(w_s[:, None] * c_s, axis=0)[:-1]
+        s2 = s_tot - s1
+        q1 = np.cumsum(w_s * q_s)[:-1]
+        q2 = q_tot - q1
+
+        valid = (d_s[1:] > d_s[:-1] + 1e-6) & (w1 > 1e-9) & (w2 > 1e-9)
+        if min_pixels > 1:
+            valid[: min_pixels - 1] = False
+            valid[n - min_pixels :] = False
+        if not np.any(valid):
+            continue
+
+        safe_w1 = np.where(valid, w1, 1.0)
+        safe_w2 = np.where(valid, w2, 1.0)
+        sse1 = np.maximum(0.0, q1 - np.sum(s1 * s1, axis=1) / safe_w1)
+        sse2 = np.maximum(0.0, q2 - np.sum(s2 * s2, axis=1) / safe_w2)
+        gains = np.where(valid, leaf.sse - (sse1 + sse2), -1.0)
+
+        best_idx = int(np.argmax(gains))
+        best_angle_gain = float(gains[best_idx])
+        if best_angle_gain > min_gain:
+            thresh = 0.5 * (float(d_s[best_idx]) + float(d_s[best_idx + 1]))
+            candidates.append((best_angle_gain, thresh, nx, ny, tx, ty))
+
+    if not candidates:
         return None
 
-    # Partition pixels cleanly into the two new convex polygons
-    dx = best_line[1][0] - best_line[0][0]
-    dy = best_line[1][1] - best_line[0][1]
-    px_a: list[tuple[float, float, float, float, float]] = []
-    px_b: list[tuple[float, float, float, float, float]] = []
-    for p in leaf.pixels:
-        side = dx * (p[1] - best_line[0][1]) - dy * (p[0] - best_line[0][0])
-        if side >= 0.0:
-            px_a.append(p)
-        else:
-            px_b.append(p)
-    if not px_a or not px_b:
-        return None
-    sse_a, mean_a = _compute_leaf_stats(px_a)
-    sse_b, mean_b = _compute_leaf_stats(px_b)
-    return (
-        _BSPLeaf(polygon=poly_a, pixels=px_a, sse=sse_a, mean_rgb=mean_a),
-        _BSPLeaf(polygon=poly_b, pixels=px_b, sse=sse_b, mean_rgb=mean_b),
-    )
+    candidates.sort(key=lambda item: -item[0])
+
+    for _gain, thresh, nx, ny, tx, ty in candidates[:10]:
+        p0 = (nx * thresh, ny * thresh)
+        cand_p1 = (p0[0] - tx * 2.0, p0[1] - ty * 2.0)
+        cand_p2 = (p0[0] + tx * 2.0, p0[1] + ty * 2.0)
+
+        halves = split_polygon_by_line(
+            leaf.polygon, cand_p1, cand_p2, require_segment_overlap=False
+        )
+        if halves is None:
+            continue
+        poly_a, poly_b = halves
+        if not _polygon_is_sewable(
+            poly_a, width_in=width_in, height_in=height_in, min_piece_in=min_piece_in
+        ) or not _polygon_is_sewable(
+            poly_b, width_in=width_in, height_in=height_in, min_piece_in=min_piece_in
+        ):
+            continue
+
+        dx = cand_p2[0] - cand_p1[0]
+        dy = cand_p2[1] - cand_p1[1]
+        cx_a, cy_a = polygon_interior_point(poly_a)
+        side_a_sign = dx * (cy_a - cand_p1[1]) - dy * (cx_a - cand_p1[0])
+        side = dx * (leaf.uv[:, 1] - cand_p1[1]) - dy * (leaf.uv[:, 0] - cand_p1[0])
+        mask_a = side >= 0.0 if side_a_sign >= 0.0 else side < 0.0
+        mask_b = ~mask_a
+        min_side = max(2, min_pixels // 2)
+        if int(np.count_nonzero(mask_a)) < min_side or int(np.count_nonzero(mask_b)) < min_side:
+            continue
+
+        return (
+            _make_bsp_leaf(
+                poly_a,
+                leaf.uv[mask_a],
+                leaf.oklab[mask_a],
+                leaf.rgb[mask_a],
+                leaf.weights[mask_a],
+            ),
+            _make_bsp_leaf(
+                poly_b,
+                leaf.uv[mask_b],
+                leaf.oklab[mask_b],
+                leaf.rgb[mask_b],
+                leaf.weights[mask_b],
+            ),
+        )
+
+    return None
 
 
 def _build_organic_bsp_sections(
-    all_pixels: list[tuple[float, float, float, float, float]],
+    uv: np.ndarray,
+    oklab: np.ndarray,
+    rgb: np.ndarray,
+    weights: np.ndarray,
     *,
     width_in: float,
     height_in: float,
     target_sections: int,
     min_sew_in: float,
+    cancel_check: Callable[[], bool] | None = None,
 ) -> tuple[list[tuple[str, _BSPLeaf]], list[str]]:
     """Build an organic (non-grid) BSP tree of odd polygonal sections + zero-Y-seam join steps."""
     init_poly: list[Point] = [(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0)]
-    init_sse, init_mean = _compute_leaf_stats(all_pixels)
-    root = _MacroBSPNode(
-        leaf=_BSPLeaf(polygon=init_poly, pixels=all_pixels, sse=init_sse, mean_rgb=init_mean)
-    )
+    root = _MacroBSPNode(leaf=_make_bsp_leaf(init_poly, uv, oklab, rgb, weights))
     leaves: list[_MacroBSPNode] = [root]
     exhausted: set[int] = set()
     # Keep each macro section slightly larger than min piece size so it stays cleanly sewable
@@ -273,10 +340,12 @@ def _build_organic_bsp_sections(
     max_secs = max(1, min(64, int(target_sections)))
 
     while len(leaves) < max_secs:
+        if cancel_check is not None and cancel_check():
+            raise GenerationCancelledError("FPP generation cancelled.")
         candidates = [
             (idx, node.leaf.sse)
             for idx, node in enumerate(leaves)
-            if id(node) not in exhausted and node.leaf.sse > 160.0
+            if id(node) not in exhausted and node.leaf.sse > 0.008
         ]
         if not candidates:
             break
@@ -338,6 +407,109 @@ def _build_organic_bsp_sections(
     return ([(node.label, node.leaf) for node in sorted_leaves], join_steps)
 
 
+def _render_fpp_preview(
+    pattern: FPPPattern,
+    fabrics: Sequence[Fabric],
+    *,
+    target_aspect: float,
+) -> Image.Image:
+    prev_max = 420
+    if target_aspect >= 1.0:
+        pw, ph = prev_max, max(120, round(prev_max / target_aspect))
+    else:
+        ph, pw = prev_max, max(120, round(prev_max * target_aspect))
+    preview = Image.new("RGB", (pw, ph), (255, 255, 255))
+    draw = ImageDraw.Draw(preview)
+    fab_rgb = {f.name: _hex_to_rgb(f.color_hex) for f in fabrics}
+    sec_colors = ((37, 99, 235), (5, 150, 105), (217, 119, 6), (124, 58, 237))
+    for s_idx, sec in enumerate(pattern.sections):
+        outline_rgb = sec_colors[s_idx % len(sec_colors)]
+        sec_pts_norm: list[Point] = []
+        for piece in sec.pieces:
+            sec_pts_norm.extend(piece.points)
+            pts_px = [(pt[0] * (pw - 1), pt[1] * (ph - 1)) for pt in piece.points]
+            fill_rgb = fab_rgb.get(piece.fabric_id or "", (200, 200, 200))
+            draw.polygon(pts_px, fill=fill_rgb, outline=(55, 65, 81))
+        hull = convex_hull_polygon(sec_pts_norm)
+        if len(hull) >= 3:
+            hull_px = [(pt[0] * (pw - 1), pt[1] * (ph - 1)) for pt in hull]
+            draw.line([*hull_px, hull_px[0]], fill=outline_rgb, width=2)
+    return preview
+
+
+def apply_fpp_piece_override(
+    result: PhotoFPPResult,
+    section_label: str,
+    piece_number: int,
+    fabric: Fabric,
+    *,
+    fabric_pool: Sequence[Fabric] = (),
+) -> PhotoFPPResult:
+    """Return an updated PhotoFPPResult with a single piece reassigned to ``fabric``."""
+    updated_sections: list[FPPSection] = []
+    used_names: set[str] = set()
+    counts: dict[str, int] = {}
+
+    for sec in result.pattern.sections:
+        new_pieces: list[FPPPiece] = []
+        for piece in sec.pieces:
+            if sec.label == section_label and piece.piece_number == piece_number:
+                new_piece = FPPPiece(
+                    piece_number=piece.piece_number,
+                    points=list(piece.points),
+                    color_slot=piece.color_slot,
+                    fabric_id=fabric.name,
+                )
+            else:
+                new_piece = piece
+            new_pieces.append(new_piece)
+            if new_piece.fabric_id:
+                used_names.add(new_piece.fabric_id)
+                counts[new_piece.fabric_id] = counts.get(new_piece.fabric_id, 0) + 1
+        updated_sections.append(
+            FPPSection(
+                id=sec.id,
+                label=sec.label,
+                x_in=sec.x_in,
+                y_in=sec.y_in,
+                width_in=sec.width_in,
+                height_in=sec.height_in,
+                pieces=new_pieces,
+            )
+        )
+
+    pat = result.pattern
+    new_pattern = FPPPattern(
+        name=pat.name,
+        width_in=pat.width_in,
+        height_in=pat.height_in,
+        sections=updated_sections,
+        notes=pat.notes,
+        assembly_steps=list(pat.assembly_steps),
+        source_library_id=pat.source_library_id,
+        created_at=pat.created_at,
+    )
+    by_name: dict[str, Fabric] = {f.name: f for f in result.selected_fabrics}
+    for f in fabric_pool:
+        by_name.setdefault(f.name, f)
+    by_name[fabric.name] = fabric
+    selected = [by_name[name] for name in by_name if name in used_names]
+    preview = _render_fpp_preview(
+        new_pattern,
+        selected,
+        target_aspect=max(0.1, pat.width_in / max(0.1, pat.height_in)),
+    )
+    return PhotoFPPResult(
+        pattern=new_pattern,
+        preview_image=preview,
+        selected_fabrics=selected,
+        all_sections_valid=result.all_sections_valid,
+        validation_messages=list(result.validation_messages),
+        prepared_photo=result.prepared_photo,
+        fabric_counts=counts,
+    )
+
+
 def generate_photo_fpp_pattern(
     source: Path | str | Image.Image,
     fabric_pool: Sequence[Fabric],
@@ -355,55 +527,82 @@ def generate_photo_fpp_pattern(
     max_fabrics: int = 12,
     match_by_value: bool = False,
     fit_mode: PhotoFitMode = "crop",
+    adjustments: PhotoAdjustments | None = None,
+    focus_region: FocusRegion | None = None,
+    locked_fabrics: Sequence[str] = (),
+    excluded_fabrics: Sequence[str] = (),
+    fabric_swaps: dict[str, str] | None = None,
+    piece_fabric_overrides: dict[tuple[str, int], str] | None = None,
+    progress_callback: Callable[[int, str], None] | None = None,
+    cancel_check: Callable[[], bool] | None = None,
 ) -> PhotoFPPResult:
-    """Vectorize a photo into a guaranteed zero-Y-seam straight-line multi-section FPPPattern.
+    """Vectorize a photo into a guaranteed zero-Y-seam straight-line multi-section FPPPattern."""
+    if cancel_check is not None and cancel_check():
+        raise GenerationCancelledError("FPP generation cancelled.")
 
-    Supports two section styles:
-      - ``section_mode="organic"``: Non-grid two-level BSP tree producing natural odd-shaped
-        polygonal sections (triangles, trapezoids, pentagons, wedges up to 64 sections) with
-        adaptive detail and exact tree-ordered zero-Y-seam assembly steps.
-      - ``section_mode="grid"``: Regular subsection grid up to 8×8 = 64 sections (`A..BL`).
-    """
     w_in = max(2.0, float(width_in))
     h_in = max(2.0, float(height_in))
     max_pcs = 64 if pieces_per_section is None else max(2, min(64, int(pieces_per_section)))
     min_sew_in = max(0.30, min(4.0, float(min_piece_in)))
     target_aspect = w_in / h_in
 
-    img = _load_and_prepare_image(source, target_aspect=target_aspect, fit_mode=fit_mode)
-    palette = _select_best_fabric_subset(
-        img, fabric_pool, max_fabrics=max_fabrics, match_by_value=match_by_value
+    if progress_callback is not None:
+        progress_callback(5, "Preparing photo & perceptual palette…")
+
+    img = _load_and_prepare_image(
+        source, target_aspect=target_aspect, fit_mode=fit_mode, adjustments=adjustments
     )
+    if cancel_check is not None and cancel_check():
+        raise GenerationCancelledError("FPP generation cancelled.")
+
+    palette = _select_best_fabric_subset(
+        img,
+        fabric_pool,
+        max_fabrics=max_fabrics,
+        match_by_value=match_by_value,
+        locked_fabrics=locked_fabrics,
+        excluded_fabrics=excluded_fabrics,
+        focus_region=focus_region,
+    )
+    palette_oklab = _palette_oklab_array(palette)
+    pool_by_name = {f.name: f for f in fabric_pool}
+    for fab, _, _ in palette:
+        pool_by_name.setdefault(fab.name, fab)
 
     macro_sections: list[tuple[str, _BSPLeaf]] = []
     assembly_steps: list[str] = []
 
+    if progress_callback is not None:
+        progress_callback(18, "Analyzing OKLab gradients & section layout…")
+
     if section_mode == "organic":
         t_secs = max(1, min(64, int(target_sections)))
-        base_res = max(84, min(140, round(math.sqrt(t_secs) * 24)))
+        base_res = max(100, min(168, round(math.sqrt(t_secs) * 28)))
         if target_aspect >= 1.0:
             gw = base_res
-            gh = max(40, round(base_res / target_aspect))
+            gh = max(48, round(base_res / target_aspect))
         else:
             gh = base_res
-            gw = max(40, round(base_res * target_aspect))
+            gw = max(48, round(base_res * target_aspect))
         work_img = img.resize((gw, gh), Image.Resampling.BILINEAR)
-        px_access = work_img.load()
-        assert px_access is not None
-        all_pixels: list[tuple[float, float, float, float, float]] = []
-        for j in range(gh):
-            v = (j + 0.5) / gh
-            for i in range(gw):
-                u = (i + 0.5) / gw
-                r_v, g_v, b_v = px_access[i, j]
-                all_pixels.append((u, v, float(r_v), float(g_v), float(b_v)))
+        arr_rgb = np.asarray(work_img, dtype=np.float64).reshape(-1, 3)
+        arr_lab = srgb_to_oklab(arr_rgb)
+        us = (np.arange(gw, dtype=np.float64) + 0.5) / float(gw)
+        vs = (np.arange(gh, dtype=np.float64) + 0.5) / float(gh)
+        uu, vv = np.meshgrid(us, vs)
+        uv = np.stack((uu.reshape(-1), vv.reshape(-1)), axis=1)
+        weights = build_focus_weight_grid(gw, gh, focus_region).reshape(-1)
 
         macro_sections, assembly_steps = _build_organic_bsp_sections(
-            all_pixels,
+            uv,
+            arr_lab,
+            arr_rgb,
+            weights,
             width_in=w_in,
             height_in=h_in,
             target_sections=t_secs,
             min_sew_in=min_sew_in,
+            cancel_check=cancel_check,
         )
         mode_note = (
             f"Organic non-grid BSP FPP ({len(macro_sections)} odd-shaped section(s), "
@@ -412,23 +611,18 @@ def generate_photo_fpp_pattern(
         micro_angles = _ORGANIC_ANGLES
     else:
         scols, srows = _resolve_section_grid(section_layout, section_cols, section_rows)
-        gw = max(64, min(160, scols * 20))
-        gh = max(64, min(160, srows * 20))
+        gw = max(72, min(180, scols * 24))
+        gh = max(72, min(180, srows * 24))
         work_img = img.resize((gw, gh), Image.Resampling.BILINEAR)
-        px_access = work_img.load()
-        assert px_access is not None
+        arr_rgb_2d = np.asarray(work_img, dtype=np.float64)
+        arr_lab_2d = srgb_to_oklab(arr_rgb_2d)
+        weights_2d = build_focus_weight_grid(gw, gh, focus_region)
 
-        buckets: dict[tuple[int, int], list[tuple[float, float, float, float, float]]] = {
-            (c, r): [] for r in range(srows) for c in range(scols)
-        }
-        for j in range(gh):
-            v = (j + 0.5) / gh
-            sr = min(srows - 1, int(v * srows))
-            for i in range(gw):
-                u = (i + 0.5) / gw
-                sc = min(scols - 1, int(u * scols))
-                r_v, g_v, b_v = px_access[i, j]
-                buckets[(sc, sr)].append((u, v, float(r_v), float(g_v), float(b_v)))
+        us = (np.arange(gw, dtype=np.float64) + 0.5) / float(gw)
+        vs = (np.arange(gh, dtype=np.float64) + 0.5) / float(gh)
+        uu, vv = np.meshgrid(us, vs)
+        col_idx = np.minimum(scols - 1, (uu * scols).astype(np.intp))
+        row_idx = np.minimum(srows - 1, (vv * srows).astype(np.intp))
 
         sec_idx = 0
         for r in range(srows):
@@ -438,18 +632,13 @@ def generate_photo_fpp_pattern(
                 sec_label = section_index_to_label(sec_idx)
                 sec_idx += 1
                 init_poly: list[Point] = [(x0, y0), (x1, y0), (x1, y1), (x0, y1)]
-                sec_pixels = buckets[(c, r)]
-                init_sse, init_mean = _compute_leaf_stats(sec_pixels)
+                mask = (col_idx == c) & (row_idx == r)
+                sec_uv = np.stack((uu[mask], vv[mask]), axis=1)
+                sec_lab = arr_lab_2d[mask]
+                sec_rgb = arr_rgb_2d[mask]
+                sec_w = weights_2d[mask]
                 macro_sections.append(
-                    (
-                        sec_label,
-                        _BSPLeaf(
-                            polygon=init_poly,
-                            pixels=sec_pixels,
-                            sse=init_sse,
-                            mean_rgb=init_mean,
-                        ),
-                    )
+                    (sec_label, _make_bsp_leaf(init_poly, sec_uv, sec_lab, sec_rgb, sec_w))
                 )
         mode_note = (
             f"Auto-generated zero-Y-seam FPP ({scols}×{srows} = {len(macro_sections)} section(s), "
@@ -458,16 +647,26 @@ def generate_photo_fpp_pattern(
         micro_angles = _GRID_ANGLES
 
     sections: list[FPPSection] = []
-    used_pal_indices: set[int] = set()
+    used_fabrics_map: dict[str, Fabric] = {}
+    fabric_counts: dict[str, int] = {}
     validation_msgs: list[str] = []
     all_valid = True
+    total_secs = max(1, len(macro_sections))
 
     for sec_idx, (sec_label, macro_leaf) in enumerate(macro_sections, start=1):
+        if cancel_check is not None and cancel_check():
+            raise GenerationCancelledError("FPP generation cancelled.")
+        if progress_callback is not None:
+            pct = 30 + round(60 * (sec_idx - 1) / total_secs)
+            progress_callback(pct, f"Vectorizing Section {sec_label} ({sec_idx}/{total_secs})…")
+
         # Level 2 — Sequential (caterpillar) BSP inside each section -> 100% zero Y-seams!
         peeled_leaves: list[_BSPLeaf] = []
         active_leaf = macro_leaf
 
-        while len(peeled_leaves) + 1 < max_pcs and active_leaf.sse > 120.0:
+        while len(peeled_leaves) + 1 < max_pcs and active_leaf.sse > 0.006:
+            if cancel_check is not None and cancel_check():
+                raise GenerationCancelledError("FPP generation cancelled.")
             split_res = _best_bsp_split_for_leaf(
                 active_leaf,
                 width_in=w_in,
@@ -486,16 +685,31 @@ def generate_photo_fpp_pattern(
                 active_leaf = lf_a
 
         ordered_leaves = [active_leaf, *reversed(peeled_leaves)]
+        leaf_labs = np.array([lf.mean_oklab for lf in ordered_leaves], dtype=np.float64)
+        matched_indices = nearest_palette_indices_oklab(
+            leaf_labs, palette_oklab, match_by_value=match_by_value
+        )
+
         fpp_pieces: list[FPPPiece] = []
-        for p_num, lf in enumerate(ordered_leaves, start=1):
-            p_idx = _nearest_palette_idx(lf.mean_rgb, palette, match_by_value=match_by_value)
-            used_pal_indices.add(p_idx)
+        for p_num, (lf, p_idx_np) in enumerate(
+            zip(ordered_leaves, matched_indices, strict=True), 1
+        ):
+            p_idx = int(p_idx_np)
             fab = palette[p_idx][0]
+            if fabric_swaps and fab.name in fabric_swaps:
+                fab = pool_by_name.get(fabric_swaps[fab.name], fab)
+            slot = (p_idx % 6) + 1
+            if piece_fabric_overrides:
+                ov_name = piece_fabric_overrides.get((sec_label, p_num))
+                if ov_name and ov_name in pool_by_name:
+                    fab = pool_by_name[ov_name]
+            used_fabrics_map[fab.name] = fab
+            fabric_counts[fab.name] = fabric_counts.get(fab.name, 0) + 1
             fpp_pieces.append(
                 FPPPiece(
                     piece_number=p_num,
                     points=list(lf.polygon),
-                    color_slot=(p_idx % 6) + 1,
+                    color_slot=slot,
                     fabric_id=fab.name,
                 )
             )
@@ -518,6 +732,9 @@ def generate_photo_fpp_pattern(
         validation_msgs.append(recheck.message)
         sections.append(sec)
 
+    if progress_callback is not None:
+        progress_callback(95, "Rendering FPP preview…")
+
     pattern = FPPPattern(
         name=name.strip() or "Photo FPP Pattern",
         width_in=w_in,
@@ -527,34 +744,22 @@ def generate_photo_fpp_pattern(
         assembly_steps=assembly_steps,
     )
 
-    # Render crisp FPP preview image with colored pieces + exact polygonal section outlines
-    prev_max = 420
-    if target_aspect >= 1.0:
-        pw, ph = prev_max, max(120, round(prev_max / target_aspect))
-    else:
-        ph, pw = prev_max, max(120, round(prev_max * target_aspect))
-    preview = Image.new("RGB", (pw, ph), (255, 255, 255))
-    draw = ImageDraw.Draw(preview)
-    fab_rgb = {f.name: rgb for f, rgb, _ in palette}
-    sec_colors = ((37, 99, 235), (5, 150, 105), (217, 119, 6), (124, 58, 237))
-    for s_idx, sec in enumerate(sections):
-        outline_rgb = sec_colors[s_idx % len(sec_colors)]
-        sec_pts_norm: list[Point] = []
-        for piece in sec.pieces:
-            sec_pts_norm.extend(piece.points)
-            pts_px = [(pt[0] * (pw - 1), pt[1] * (ph - 1)) for pt in piece.points]
-            fill_rgb = fab_rgb.get(piece.fabric_id or "", (200, 200, 200))
-            draw.polygon(pts_px, fill=fill_rgb, outline=(55, 65, 81))
-        hull = convex_hull_polygon(sec_pts_norm)
-        if len(hull) >= 3:
-            hull_px = [(pt[0] * (pw - 1), pt[1] * (ph - 1)) for pt in hull]
-            draw.line([*hull_px, hull_px[0]], fill=outline_rgb, width=2)
+    selected_fabrics = [fab for fab, _, _ in palette if fab.name in used_fabrics_map]
+    for fab_name, fab in used_fabrics_map.items():
+        if all(f.name != fab_name for f in selected_fabrics):
+            selected_fabrics.append(fab)
 
-    used_fabrics = [palette[i][0] for i in sorted(used_pal_indices)]
+    preview = _render_fpp_preview(pattern, selected_fabrics, target_aspect=target_aspect)
+
+    if progress_callback is not None:
+        progress_callback(100, "Done")
+
     return PhotoFPPResult(
         pattern=pattern,
         preview_image=preview,
-        selected_fabrics=used_fabrics,
+        selected_fabrics=selected_fabrics,
         all_sections_valid=all_valid,
         validation_messages=validation_msgs,
+        prepared_photo=img,
+        fabric_counts=fabric_counts,
     )

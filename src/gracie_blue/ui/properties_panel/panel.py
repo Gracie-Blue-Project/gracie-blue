@@ -440,6 +440,16 @@ class PropertiesPanelWidget(
             elif isinstance(layer, BorderLayer):
                 bspec = layer.border_spec
                 self.type_stack.setCurrentIndex(PAGE_BORDER)
+                self.border_target_combo.clear()
+                self.border_target_combo.addItem("Quilt Canvas (Whole Quilt)", None)
+                if document is not None:
+                    for doc_layer in document.layers:
+                        if isinstance(doc_layer, GridLayer):
+                            self.border_target_combo.addItem(
+                                f"Grid: {doc_layer.name}", doc_layer.id
+                            )
+                t_idx = self.border_target_combo.findData(bspec.target_layer_id)
+                self.border_target_combo.setCurrentIndex(t_idx if t_idx >= 0 else 0)
                 self.border_fit_canvas_check.setChecked(bspec.fit_to_canvas)
                 w = bspec.widths_in
                 all_equal = (

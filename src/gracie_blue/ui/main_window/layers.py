@@ -16,6 +16,7 @@ from gracie_blue.geometry import (
     pieced_border_style_slot_count,
     shift_document_layers,
     sync_document_layout,
+    sync_grid_bound_borders,
 )
 from gracie_blue.models import (
     BORDER_CORNERS,
@@ -39,6 +40,10 @@ from gracie_blue.models import (
     ReferenceLayer,
     make_sketch_fabric,
 )
+from gracie_blue.operations.layer_relationships import (
+    detect_layer_overlaps,
+    prune_empty_groups,
+)
 from gracie_blue.ui.dialogs import (
     IMAGE_FILE_FILTER,
     AddBorderDialog,
@@ -56,9 +61,12 @@ class MainWindowLayersMixin:
     # ------------------------------------------------------------------
 
     def _refresh_layers_panel(self) -> None:
+        overlaps = detect_layer_overlaps(self._document)
         self.layers_panel.set_layers(
             self._document.layers,
             active_layer_id=self.canvas.active_layer_id,
+            layer_groups=self._document.layer_groups,
+            overlap_warnings=overlaps,
         )
         self._refresh_properties_panel()
         self._refresh_place_block_coloring_bar()
@@ -158,8 +166,9 @@ class MainWindowLayersMixin:
         edge_repeat_in: float = 6.0,
         edge_depth_in: float = 1.5,
         strip_orientation: BorderStripOrientation = "top_bottom_full",
+        target_layer_id: str | None = None,
     ) -> BorderLayer:
-        """Stack a new solid or pieced BorderLayer (fits inside quilt max dimensions by default)."""
+        """Stack a new solid or pieced BorderLayer (fits canvas or wraps target GridLayer)."""
         layer_id, _ = self._next_layer_id_and_name()
         primary = primary_fabric or self.palette.selected_fabric()
         secondary = secondary_fabric or self.palette.secondary_fabric() or primary
@@ -196,11 +205,12 @@ class MainWindowLayersMixin:
             pieced_unit_length_in=pieced_unit_length_in,
             pieced_slot_fabrics=pieced_slot_fabrics if fill_mode == "pieced" else None,
             auto_expand_canvas=auto_expand_canvas,
-            fit_to_canvas=True,
+            fit_to_canvas=(target_layer_id is None),
             edge_shape=edge_shape,
             edge_repeat_in=edge_repeat_in,
             edge_depth_in=edge_depth_in,
             strip_orientation=strip_orientation,
+            target_layer_id=target_layer_id,
         )
         self.canvas.set_active_layer(border_layer.id)
         self._mark_modified_and_redraw()
@@ -217,6 +227,7 @@ class MainWindowLayersMixin:
     def _on_add_border_layer(self) -> None:
         border_count = sum(1 for layer in self._document.layers if isinstance(layer, BorderLayer))
         default_name = f"Border {border_count + 1}" if border_count > 0 else "Outer Border"
+        grid_layers = [ly for ly in self._document.layers if isinstance(ly, GridLayer)]
         dialog = AddBorderDialog(
             fabrics=self.palette.all_fabrics(),
             blocks=self._library_repo.list_blocks(),
@@ -225,6 +236,7 @@ class MainWindowLayersMixin:
             initial_secondary_fabric=self.palette.secondary_fabric(),
             stash_ids=self._library_repo.stash_fabric_ids(),
             dark_mode=self.current_theme == "dark",
+            grid_layers=grid_layers,
             parent=self,
         )
         if dialog.exec() == AddBorderDialog.DialogCode.Accepted:
@@ -243,6 +255,7 @@ class MainWindowLayersMixin:
                 edge_repeat_in=float(cfg.get("edge_repeat_in", 6.0)),  # type: ignore[arg-type]
                 edge_depth_in=float(cfg.get("edge_depth_in", 1.5)),  # type: ignore[arg-type]
                 strip_orientation=cfg.get("strip_orientation", "top_bottom_full"),  # type: ignore[arg-type]
+                target_layer_id=cfg.get("target_layer_id"),  # type: ignore[arg-type]
             )
 
     def add_freeform_layer(self, name: str | None = None) -> FreeformLayer:
@@ -490,6 +503,14 @@ class MainWindowLayersMixin:
             return False
 
         self._document.layers.pop(target_index)
+        for remaining in self._document.layers:
+            if (
+                isinstance(remaining, BorderLayer)
+                and remaining.border_spec.target_layer_id == layer_id
+            ):
+                remaining.border_spec.target_layer_id = None
+                remaining.border_spec.fit_to_canvas = False
+        prune_empty_groups(self._document)
         sync_document_layout(self._document)
         if self.canvas.active_layer_id == layer_id:
             next_index = min(target_index, len(self._document.layers) - 1)
@@ -599,6 +620,8 @@ class MainWindowLayersMixin:
         layer.grid_spec = spec
         if spec.fit_to_canvas:
             sync_document_layout(self._document)
+        else:
+            sync_grid_bound_borders(self._document)
         self._mark_modified_and_redraw("Update Grid")
         self._refresh_layers_panel()
         self._refresh_properties_panel()
@@ -662,10 +685,14 @@ class MainWindowLayersMixin:
                 if third_key is not None:
                     spec.pieced_slot_fabrics[3] = third_key
 
+        prev_target_id = layer.border_spec.target_layer_id
         layer.border_spec = spec
         if spec.fit_to_canvas:
             sync_document_layout(self._document)
+        elif spec.target_layer_id is not None or prev_target_id is not None:
+            sync_grid_bound_borders(self._document)
         self._mark_modified_and_redraw()
+        self._refresh_layers_panel()
         self._refresh_properties_panel()
 
     def apply_border_fabric(self, layer_id: str, target_kind: str, fabric: Fabric) -> None:

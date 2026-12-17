@@ -143,17 +143,22 @@ def shift_document_layers(doc: QuiltDocument, dx_in: float, dy_in: float) -> Non
 
 
 def sync_document_layout(doc: QuiltDocument) -> RectBounds:
-    """Keep all fit_to_canvas borders and grid layers aligned to the quilt canvas size.
+    """Keep constrained borders, grid layers, and grid-bound borders aligned.
 
-    Constrained borders stack inward from the quilt's max dimensions (width_in x height_in),
-    outermost to innermost, and every constrained grid layer fills the resulting inner quilt body.
-    Unconstrained layers (fit_to_canvas=False) are left untouched.
+    Canvas-constrained borders (``fit_to_canvas=True`` and ``target_layer_id is None``) stack
+    inward from the quilt's max dimensions, and ``fit_to_canvas`` grids fill the inner body.
+    Grid-bound borders (``target_layer_id`` set) then wrap outward around their target grid
+    in bottom-to-top stacking order.
     """
     current_body = RectBounds(x=0.0, y=0.0, width=doc.width_in, height=doc.height_in)
 
-    # Walk constrained borders from outermost (top of layer stack) inward
+    # Pass 1a: Walk canvas-constrained borders from outermost (top of layer stack) inward
     for layer in reversed(doc.layers):
-        if not isinstance(layer, BorderLayer) or not layer.border_spec.fit_to_canvas:
+        if (
+            not isinstance(layer, BorderLayer)
+            or not layer.border_spec.fit_to_canvas
+            or layer.border_spec.target_layer_id is not None
+        ):
             continue
         w = layer.border_spec.widths_in
         inner_w = max(1.0, current_body.width - w.left - w.right)
@@ -167,7 +172,7 @@ def sync_document_layout(doc: QuiltDocument) -> RectBounds:
         layer.border_spec.inner_bounds_in = inner
         current_body = inner
 
-    # Reflow every constrained grid layer to fill the inner quilt body edge-to-edge
+    # Pass 1b: Reflow every constrained grid layer to fill the inner quilt body edge-to-edge
     for layer in doc.layers:
         if not isinstance(layer, GridLayer) or not layer.grid_spec.fit_to_canvas:
             continue
@@ -188,7 +193,34 @@ def sync_document_layout(doc: QuiltDocument) -> RectBounds:
             spec.clip_width_in = current_body.width
             spec.clip_height_in = current_body.height
 
+    sync_grid_bound_borders(doc)
     return current_body
+
+
+def sync_grid_bound_borders(doc: QuiltDocument) -> None:
+    """Wrap grid-bound borders (``target_layer_id`` set) outward around their target grids."""
+    doc_canvas = RectBounds(x=0.0, y=0.0, width=doc.width_in, height=doc.height_in)
+    grid_layers_by_id = {
+        layer.id: layer for layer in doc.layers if isinstance(layer, GridLayer)
+    }
+    current_target_bounds: dict[str, RectBounds] = {}
+    for layer in doc.layers:
+        if not isinstance(layer, BorderLayer):
+            continue
+        tid = layer.border_spec.target_layer_id
+        if tid is None or tid not in grid_layers_by_id:
+            continue
+        layer.border_spec.fit_to_canvas = False
+        if tid not in current_target_bounds:
+            target_grid = grid_layers_by_id[tid]
+            current_target_bounds[tid] = grid_bounds_in(
+                target_grid.grid_spec, canvas_bounds=doc_canvas
+            )
+        tb = current_target_bounds[tid]
+        layer.border_spec.inner_bounds_in = RectBounds(
+            x=tb.x, y=tb.y, width=tb.width, height=tb.height
+        )
+        current_target_bounds[tid] = layer.border_spec.outer_bounds_in()
 
 
 def add_stacked_border_layer(
@@ -211,8 +243,63 @@ def add_stacked_border_layer(
     edge_repeat_in: float = 6.0,
     edge_depth_in: float = 1.5,
     strip_orientation: BorderStripOrientation = "top_bottom_full",
+    target_layer_id: str | None = None,
 ) -> BorderLayer:
-    """Create and stack a BorderLayer wrapping the quilt body (inside or expanding canvas)."""
+    """Create and stack a BorderLayer wrapping the quilt body or a specific target GridLayer."""
+    if target_layer_id is not None:
+        spec = BorderSpec(
+            inner_bounds_in=RectBounds(x=0.0, y=0.0, width=doc.width_in, height=doc.height_in),
+            widths_in=widths_in,
+            corner_style=corner_style,
+            fill_mode=fill_mode,
+            edge_fabrics=dict(edge_fabrics) if edge_fabrics else {},
+            cornerstone_fabrics=dict(cornerstone_fabrics) if cornerstone_fabrics else {},
+            pieced_block_key=pieced_block_key,
+            pieced_unit_length_in=pieced_unit_length_in,
+            pieced_slot_fabrics=dict(pieced_slot_fabrics) if pieced_slot_fabrics else {},
+            cornerstone_block_key=cornerstone_block_key,
+            fit_to_canvas=False,
+            edge_shape=edge_shape,
+            edge_repeat_in=edge_repeat_in,
+            edge_depth_in=edge_depth_in,
+            strip_orientation=strip_orientation,
+            target_layer_id=target_layer_id,
+        )
+        border_layer = BorderLayer(id=layer_id, name=name, border_spec=spec)
+        insert_idx = len(doc.layers)
+        for idx, existing in enumerate(doc.layers):
+            if existing.id == target_layer_id or (
+                isinstance(existing, BorderLayer)
+                and existing.border_spec.target_layer_id == target_layer_id
+            ):
+                insert_idx = idx + 1
+        doc.layers.insert(insert_idx, border_layer)
+        sync_document_layout(doc)
+        if auto_expand_canvas:
+            outer = border_layer.border_spec.outer_bounds_in()
+            if outer.x < 0.0 or outer.y < 0.0:
+                for existing_layer in doc.layers:
+                    if (
+                        isinstance(existing_layer, GridLayer)
+                        and existing_layer.grid_spec.fit_to_canvas
+                    ):
+                        if (
+                            existing_layer.grid_spec.grid_type != "square"
+                            and (
+                                existing_layer.grid_spec.clip_width_in is None
+                                or existing_layer.grid_spec.clip_height_in is None
+                            )
+                        ):
+                            existing_layer.grid_spec.clip_width_in = doc.width_in
+                            existing_layer.grid_spec.clip_height_in = doc.height_in
+                        existing_layer.grid_spec.fit_to_canvas = False
+                shift_document_layers(doc, max(0.0, -outer.x), max(0.0, -outer.y))
+                sync_document_layout(doc)
+                outer = border_layer.border_spec.outer_bounds_in()
+            doc.width_in = max(doc.width_in, outer.x + outer.width)
+            doc.height_in = max(doc.height_in, outer.y + outer.height)
+        return border_layer
+
     if not auto_expand_canvas:
         spec = BorderSpec(
             inner_bounds_in=RectBounds(x=0.0, y=0.0, width=doc.width_in, height=doc.height_in),

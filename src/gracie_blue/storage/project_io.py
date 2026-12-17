@@ -33,6 +33,7 @@ from gracie_blue.models.layers import (
     GridLayer,
     GridSpec,
     Layer,
+    LayerGroup,
     RectBounds,
     ReferenceLayer,
 )
@@ -234,6 +235,8 @@ def _serialize_layer(layer: Layer) -> dict[str, Any]:
         "locked": layer.locked,
         "opacity": layer.opacity,
     }
+    if layer.group_id is not None:
+        base["group_id"] = layer.group_id
     if isinstance(layer, GridLayer):
         spec = layer.grid_spec
         grid_dict: dict[str, Any] = {
@@ -367,6 +370,8 @@ def _serialize_layer(layer: Layer) -> dict[str, Any]:
             border_dict["pieced_start_offset_in"] = bspec.pieced_start_offset_in
         if bspec.pieced_patch_overrides:
             border_dict["pieced_patch_overrides"] = dict(bspec.pieced_patch_overrides)
+        if bspec.target_layer_id is not None:
+            border_dict["target_layer_id"] = bspec.target_layer_id
         base["border_spec"] = border_dict
         return base
 
@@ -484,6 +489,7 @@ def _deserialize_layer(data: dict[str, Any]) -> Layer:
         "visible": bool(data.get("visible", True)),
         "locked": bool(data.get("locked", False)),
         "opacity": float(data.get("opacity", 1.0)),
+        "group_id": data.get("group_id"),
     }
 
     if layer_type == "grid":
@@ -592,6 +598,7 @@ def _deserialize_layer(data: dict[str, Any]) -> Layer:
             pieced_patch_overrides={
                 str(k): str(v) for k, v in raw_spec.get("pieced_patch_overrides", {}).items()
             },
+            target_layer_id=raw_spec.get("target_layer_id"),
         )
         return BorderLayer(**common, border_spec=border_spec)
 
@@ -861,6 +868,16 @@ def serialize_document(doc: QuiltDocument) -> dict[str, Any]:
         out["project_spec"] = _serialize_project_spec(doc.project_spec)
     if doc.completed_cut_keys:
         out["completed_cut_keys"] = list(dict.fromkeys(doc.completed_cut_keys))
+    if doc.layer_groups:
+        out["layer_groups"] = [
+            {
+                "id": grp.id,
+                "name": grp.name,
+                "collapsed": grp.collapsed,
+                **({"color_hex": grp.color_hex} if grp.color_hex is not None else {}),
+            }
+            for grp in doc.layer_groups
+        ]
     return out
 
 
@@ -904,6 +921,16 @@ def deserialize_document(data: dict[str, Any]) -> QuiltDocument:
         if isinstance(raw_cuts, list)
         else []
     )
+    layer_groups = [
+        LayerGroup(
+            id=str(raw_grp["id"]),
+            name=str(raw_grp["name"]),
+            collapsed=bool(raw_grp.get("collapsed", False)),
+            color_hex=raw_grp.get("color_hex"),
+        )
+        for raw_grp in data.get("layer_groups", [])
+        if isinstance(raw_grp, dict) and raw_grp.get("id") and raw_grp.get("name")
+    ]
 
     return QuiltDocument(
         schema_version=schema_version,
@@ -920,6 +947,7 @@ def deserialize_document(data: dict[str, Any]) -> QuiltDocument:
         quilting_overlay=quilting_overlay,
         project_spec=project_spec,
         completed_cut_keys=completed_cut_keys,
+        layer_groups=layer_groups,
     )
 
 
