@@ -27,6 +27,7 @@ Referenced by [ROADMAP.md](ROADMAP.md).
 - [x] **Fabric Thumbnail Zoom:** Add ability to zoom/scale fabric thumbnails and previews
 - [x] **Layers & Properties Panel Polish:** Clean up the whole layers / properties area on the UI/UX to make it less clunky.
 - [ ] **Clickable Grid Color Swatch in Layers Panel:** Always show the grid line color indicator in the Layers panel and allow clicking it directly to change the grid color.
+- [ ] **Layers Panel Action Bar Button Heights:** Make the buttons below the Layers panel (Add Layer, Duplicate, Group, Move Up/Down, Rename, Delete) a consistent height.
 
 ---
 
