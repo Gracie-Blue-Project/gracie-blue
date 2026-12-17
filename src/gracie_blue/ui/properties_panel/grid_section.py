@@ -8,8 +8,12 @@ from PySide6.QtWidgets import (
     QCheckBox,
     QColorDialog,
     QComboBox,
+    QDoubleSpinBox,
     QFormLayout,
+    QGroupBox,
     QHBoxLayout,
+    QLabel,
+    QLineEdit,
     QPushButton,
     QSpinBox,
     QVBoxLayout,
@@ -18,10 +22,16 @@ from PySide6.QtWidgets import (
 
 from gracie_blue.models import (
     DEFAULT_SINGLE_GRID_LINE_COLOR,
+    STRIP_STYLE_LABELS,
+    STRIP_STYLES,
+    STRIP_SYMMETRY_LABELS,
+    STRIP_SYMMETRY_MODES,
+    STRIP_WIDTH_PRESETS_IN,
     Fabric,
     GridLayer,
     GridSpec,
     QuiltDocument,
+    StripStyle,
     resolve_grid_line_color,
 )
 from gracie_blue.ui.dialogs import GRID_TYPE_LABELS
@@ -150,11 +160,78 @@ class GridSectionMixin:
         sash_form.addRow("Strip Fabric:", self.grid_sashing_fabric_combo)
         sash_form.addRow("Corner Fabric:", self.grid_sashing_corner_fabric_combo)
 
+        # Strip quilt controls (Strip grids)
+        self.grid_strip_box = QGroupBox("Strip Quilt Settings")
+        strip_form = QFormLayout(self.grid_strip_box)
+        strip_form.setContentsMargins(6, 6, 6, 6)
+        self._strip_form = strip_form
+
+        self.grid_strip_style_combo = QComboBox()
+        for style in STRIP_STYLES:
+            self.grid_strip_style_combo.addItem(STRIP_STYLE_LABELS[style], style)
+
+        self.grid_strip_preset_combo = QComboBox()
+        self.grid_strip_preset_combo.addItem("Custom Width", None)
+        for label, _cut_w, fin_w in STRIP_WIDTH_PRESETS_IN:
+            self.grid_strip_preset_combo.addItem(label, fin_w)
+
+        self.grid_strip_width_spin = self._make_inch_spin(0.5, 18.0, 2.0)
+        self.grid_strip_width_spin.setSingleStep(0.25)
+        self.grid_strip_cut_label = QLabel('Cut: 2.5"')
+        strip_w_row = QWidget()
+        strip_w_lay = QHBoxLayout(strip_w_row)
+        strip_w_lay.setContentsMargins(0, 0, 0, 0)
+        strip_w_lay.setSpacing(6)
+        strip_w_lay.addWidget(self.grid_strip_width_spin, 1)
+        strip_w_lay.addWidget(self.grid_strip_cut_label)
+
+        self.grid_strip_seg_len_spin = self._make_inch_spin(0.5, 48.0, 12.0)
+        self.grid_strip_seg_len_spin.setSingleStep(0.5)
+
+        self.grid_strip_stagger_spin = QDoubleSpinBox()
+        self.grid_strip_stagger_spin.setRange(0.0, 0.95)
+        self.grid_strip_stagger_spin.setDecimals(2)
+        self.grid_strip_stagger_spin.setSingleStep(0.05)
+        self.grid_strip_stagger_spin.setValue(0.5)
+
+        self.grid_strip_amplitude_spin = QSpinBox()
+        self.grid_strip_amplitude_spin.setRange(1, 12)
+        self.grid_strip_amplitude_spin.setValue(3)
+
+        self.grid_strip_rail_count_spin = QSpinBox()
+        self.grid_strip_rail_count_spin.setRange(2, 8)
+        self.grid_strip_rail_count_spin.setValue(3)
+
+        self.grid_strip_var_widths_edit = QLineEdit()
+        self.grid_strip_var_widths_edit.setPlaceholderText("e.g. 1.5, 2.5, 1.0")
+        self.grid_strip_var_lengths_edit = QLineEdit()
+        self.grid_strip_var_lengths_edit.setPlaceholderText("e.g. 8, 12, 6")
+
+        self.grid_strip_symmetry_combo = QComboBox()
+        for sym_mode in STRIP_SYMMETRY_MODES:
+            self.grid_strip_symmetry_combo.addItem(STRIP_SYMMETRY_LABELS[sym_mode], sym_mode)
+
+        self.fill_strip_palette_btn = QPushButton("Fill Strip Quilt from Palette...")
+        self.fill_strip_palette_btn.clicked.connect(self._on_fill_strip_palette_clicked)
+
+        strip_form.addRow("Strip Style:", self.grid_strip_style_combo)
+        strip_form.addRow("Precut Preset:", self.grid_strip_preset_combo)
+        strip_form.addRow("Fin. Strip Width:", strip_w_row)
+        strip_form.addRow("Segment Length:", self.grid_strip_seg_len_spin)
+        strip_form.addRow("Brick Stagger:", self.grid_strip_stagger_spin)
+        strip_form.addRow("Bargello Amp.:", self.grid_strip_amplitude_spin)
+        strip_form.addRow("Rail Strip Count:", self.grid_strip_rail_count_spin)
+        strip_form.addRow("Var. Widths (in):", self.grid_strip_var_widths_edit)
+        strip_form.addRow("Var. Lengths (in):", self.grid_strip_var_lengths_edit)
+        strip_form.addRow("Paint Symmetry:", self.grid_strip_symmetry_combo)
+        strip_form.addRow("", self.fill_strip_palette_btn)
+
         grid_page = QWidget()
         grid_page_layout = QVBoxLayout(grid_page)
         grid_page_layout.setContentsMargins(0, 0, 0, 0)
         grid_page_layout.setSpacing(8)
         grid_page_layout.addWidget(self.grid_section)
+        grid_page_layout.addWidget(self.grid_strip_box)
         grid_page_layout.addWidget(self.grid_sashing_section)
         grid_page_layout.addStretch(1)
 
@@ -184,6 +261,18 @@ class GridSectionMixin:
         self.grid_sashing_corner_fabric_combo.currentIndexChanged.connect(
             lambda: self._on_sashing_fabric_changed("cornerstone")
         )
+        self.grid_strip_style_combo.currentIndexChanged.connect(self._on_grid_changed)
+        self.grid_strip_preset_combo.currentIndexChanged.connect(
+            self._on_grid_strip_preset_changed
+        )
+        self.grid_strip_width_spin.valueChanged.connect(self._on_grid_strip_width_changed)
+        self.grid_strip_seg_len_spin.valueChanged.connect(self._on_grid_changed)
+        self.grid_strip_stagger_spin.valueChanged.connect(self._on_grid_changed)
+        self.grid_strip_amplitude_spin.valueChanged.connect(self._on_grid_changed)
+        self.grid_strip_rail_count_spin.valueChanged.connect(self._on_grid_changed)
+        self.grid_strip_var_widths_edit.editingFinished.connect(self._on_grid_changed)
+        self.grid_strip_var_lengths_edit.editingFinished.connect(self._on_grid_changed)
+        self.grid_strip_symmetry_combo.currentIndexChanged.connect(self._on_grid_changed)
 
         self.type_stack.addWidget(grid_page)
 
@@ -208,6 +297,95 @@ class GridSectionMixin:
                     self.grid_sashing_corner_fabric_combo.setCurrentIndex(idx)
                     break
 
+    @staticmethod
+    def _parse_float_list(text: str) -> list[float]:
+        vals: list[float] = []
+        for tok in text.replace(";", ",").split(","):
+            s = tok.strip()
+            if not s:
+                continue
+            try:
+                v = float(s)
+            except ValueError:
+                continue
+            if 0.25 <= v <= 72.0:
+                vals.append(v)
+        return vals
+
+    def _refresh_grid_strip_cut_label(self) -> None:
+        sa = (
+            max(0.0, float(self._current_document.seam_allowance_in))
+            if self._current_document is not None
+            else 0.25
+        )
+        cut_w = self.grid_strip_width_spin.inches() + 2.0 * sa
+        self.grid_strip_cut_label.setText(f'Cut: {cut_w:g}"')
+
+    def _populate_strip_controls(
+        self,
+        spec: GridSpec,
+        document: QuiltDocument | None,
+    ) -> None:
+        s_idx = self.grid_strip_style_combo.findData(spec.strip_style)
+        self.grid_strip_style_combo.setCurrentIndex(s_idx if s_idx >= 0 else 0)
+        self.grid_strip_width_spin.set_inches(spec.strip_width_in)
+        match_p = 0
+        for idx in range(1, self.grid_strip_preset_combo.count()):
+            pdata = self.grid_strip_preset_combo.itemData(idx)
+            if isinstance(pdata, (int, float)) and abs(float(pdata) - spec.strip_width_in) < 0.02:
+                match_p = idx
+                break
+        self.grid_strip_preset_combo.setCurrentIndex(match_p)
+        sa = max(0.0, float(document.seam_allowance_in)) if document is not None else 0.25
+        self.grid_strip_cut_label.setText(f'Cut: {spec.strip_width_in + 2.0 * sa:g}"')
+        self.grid_strip_seg_len_spin.set_inches(spec.strip_segment_length_in)
+        self.grid_strip_stagger_spin.setValue(spec.strip_stagger_ratio)
+        self.grid_strip_amplitude_spin.setValue(spec.strip_bargello_amplitude)
+        self.grid_strip_rail_count_spin.setValue(spec.strip_rail_count)
+        self.grid_strip_var_widths_edit.setText(
+            ", ".join(f"{v:g}" for v in spec.strip_variable_widths_in)
+        )
+        self.grid_strip_var_lengths_edit.setText(
+            ", ".join(f"{v:g}" for v in spec.strip_variable_lengths_in)
+        )
+        sym_idx = self.grid_strip_symmetry_combo.findData(spec.strip_symmetry_mode)
+        self.grid_strip_symmetry_combo.setCurrentIndex(sym_idx if sym_idx >= 0 else 0)
+
+    def _on_grid_strip_preset_changed(self) -> None:
+        if self._syncing or self._current_layer_id is None:
+            return
+        fin_w = self.grid_strip_preset_combo.currentData()
+        if isinstance(fin_w, (int, float)):
+            self._syncing = True
+            try:
+                self.grid_strip_width_spin.set_inches(float(fin_w))
+            finally:
+                self._syncing = False
+            self._refresh_grid_strip_cut_label()
+            self._on_grid_changed()
+
+    def _on_grid_strip_width_changed(self) -> None:
+        if self._syncing or self._current_layer_id is None:
+            return
+        val = self.grid_strip_width_spin.inches()
+        match_p = 0
+        for idx in range(1, self.grid_strip_preset_combo.count()):
+            pdata = self.grid_strip_preset_combo.itemData(idx)
+            if isinstance(pdata, (int, float)) and abs(float(pdata) - val) < 0.02:
+                match_p = idx
+                break
+        self._syncing = True
+        try:
+            self.grid_strip_preset_combo.setCurrentIndex(match_p)
+        finally:
+            self._syncing = False
+        self._refresh_grid_strip_cut_label()
+        self._on_grid_changed()
+
+    def _on_fill_strip_palette_clicked(self) -> None:
+        if self._current_layer_id is not None:
+            self.fill_strip_palette_requested.emit(self._current_layer_id)
+
     def _sync_grid_enabled_fields(
         self,
         grid_type: str,
@@ -215,10 +393,12 @@ class GridSectionMixin:
         *,
         sashing_width_in: float | None = None,
         sashing_cornerstones: bool | None = None,
+        strip_style: str | None = None,
     ) -> None:
         is_square = grid_type == "square"
         is_modular = grid_type == "modular"
-        has_orient = grid_type in ("hex", "triangle")
+        is_strip = grid_type == "strip"
+        has_orient = grid_type in ("hex", "triangle", "strip")
         is_tri_or_dia = grid_type in ("triangle", "diamond")
         gf = self._grid_form
 
@@ -226,7 +406,7 @@ class GridSectionMixin:
             gf,
             self.grid_orientation_combo,
             has_orient,
-            disabled_reason="Orientation switching applies to Hexagon and Triangle grids",
+            disabled_reason="Orientation switching applies to Hexagon, Triangle, and Strip grids",
         )
         sync_form_row_enabled(
             gf,
@@ -243,8 +423,12 @@ class GridSectionMixin:
         sync_form_row_enabled(
             gf,
             self.fit_grid_units_btn,
-            not is_modular,
-            disabled_reason="Modular blocks are sized individually",
+            not is_modular and not is_strip,
+            disabled_reason=(
+                "Strip widths follow Strip Quilt Settings"
+                if is_strip
+                else "Modular blocks are sized individually"
+            ),
         )
 
         sync_form_row_enabled(
@@ -260,11 +444,17 @@ class GridSectionMixin:
             disabled_reason="Rows are computed automatically for non-Square grid types",
         )
 
-        cell_w_enabled = (not is_modular) and ((not is_square) or (not fit_to_canvas))
+        cell_w_enabled = (
+            (not is_modular) and (not is_strip) and ((not is_square) or (not fit_to_canvas))
+        )
         cell_w_reason = (
-            "Modular blocks each have their own individual size"
-            if is_modular
-            else "Uncheck 'Fit to Quilt Canvas' to set block width independently"
+            "Strip width is configured in Strip Quilt Settings"
+            if is_strip
+            else (
+                "Modular blocks each have their own individual size"
+                if is_modular
+                else "Uncheck 'Fit to Quilt Canvas' to set block width independently"
+            )
         )
         sync_form_row_enabled(
             gf, self.grid_cell_w_spin, cell_w_enabled, disabled_reason=cell_w_reason
@@ -272,7 +462,10 @@ class GridSectionMixin:
 
         uses_height = grid_type in ("square", "diamond", "triangle", "tumbler")
         cell_h_enabled = (
-            uses_height and (not is_modular) and ((not is_square) or (not fit_to_canvas))
+            uses_height
+            and (not is_modular)
+            and (not is_strip)
+            and ((not is_square) or (not fit_to_canvas))
         )
         if is_modular:
             cell_h_reason = "Modular blocks each have their own individual size"
@@ -324,6 +517,52 @@ class GridSectionMixin:
             not fit_to_canvas,
             disabled_reason="Already fitted to the quilt canvas",
         )
+
+        self.grid_strip_box.setVisible(is_strip)
+        self.grid_strip_box.setEnabled(
+            is_strip and not (self._current_layer is not None and self._current_layer.locked)
+        )
+        if is_strip:
+            cur_style = strip_style or str(
+                self.grid_strip_style_combo.currentData() or "jelly_roll"
+            )
+            st_f = self._strip_form
+            sync_form_row_enabled(
+                st_f,
+                self.grid_strip_seg_len_spin,
+                cur_style in ("brick", "bargello", "rail_fence", "variable"),
+                disabled_reason="Jelly Roll strips span full quilt width/height",
+            )
+            sync_form_row_enabled(
+                st_f,
+                self.grid_strip_stagger_spin,
+                cur_style == "brick",
+                disabled_reason="Only applies to Running-Bond Brick strips",
+            )
+            sync_form_row_enabled(
+                st_f,
+                self.grid_strip_amplitude_spin,
+                cur_style == "bargello",
+                disabled_reason="Only applies to Bargello Wave style",
+            )
+            sync_form_row_enabled(
+                st_f,
+                self.grid_strip_rail_count_spin,
+                cur_style == "rail_fence",
+                disabled_reason="Only applies to Rail Fence style",
+            )
+            sync_form_row_enabled(
+                st_f,
+                self.grid_strip_var_widths_edit,
+                cur_style == "variable",
+                disabled_reason="Only applies to Variable-Width Modern Strips",
+            )
+            sync_form_row_enabled(
+                st_f,
+                self.grid_strip_var_lengths_edit,
+                cur_style == "variable",
+                disabled_reason="Only applies to Variable-Width Modern Strips",
+            )
 
         sw = (
             sashing_width_in
@@ -387,6 +626,10 @@ class GridSectionMixin:
             elif grid_type == "triangle":
                 self.grid_orientation_combo.addItem("Horizontal (Up / Down)", "horizontal")
                 self.grid_orientation_combo.addItem("Vertical (Left / Right)", "vertical")
+                target = "vertical" if current_orientation == "vertical" else "horizontal"
+            elif grid_type == "strip":
+                self.grid_orientation_combo.addItem("Horizontal Strips", "horizontal")
+                self.grid_orientation_combo.addItem("Vertical Strips", "vertical")
                 target = "vertical" if current_orientation == "vertical" else "horizontal"
             else:
                 self.grid_orientation_combo.addItem("Standard", "default")
@@ -475,16 +718,23 @@ class GridSectionMixin:
             if isinstance(self._current_layer, GridLayer)
             else None
         )
+        cur_strip_style = str(self.grid_strip_style_combo.currentData() or "jelly_roll")
         self._sync_grid_enabled_fields(
             gtype,
             fit_to_canvas,
             sashing_width_in=sash_w,
             sashing_cornerstones=sash_cs,
+            strip_style=cur_strip_style,
         )
         orient = (
             str(self.grid_orientation_combo.currentData() or "default")
-            if gtype in ("hex", "triangle")
+            if gtype in ("hex", "triangle", "strip")
             else "default"
+        )
+        strip_style_val: StripStyle = (
+            cur_strip_style  # type: ignore[assignment]
+            if gtype == "strip"
+            else "jelly_roll"
         )
         spec = GridSpec(
             grid_type=gtype,
@@ -506,6 +756,21 @@ class GridSectionMixin:
             snap_increment_in=max(0.25, self.grid_snap_inc_spin.inches()),
             grid_line_color=self._current_grid_line_color,
             orientation=orient,
+            strip_style=strip_style_val,
+            strip_width_in=self.grid_strip_width_spin.inches(),
+            strip_segment_length_in=self.grid_strip_seg_len_spin.inches(),
+            strip_variable_widths_in=self._parse_float_list(
+                self.grid_strip_var_widths_edit.text()
+            ),
+            strip_variable_lengths_in=self._parse_float_list(
+                self.grid_strip_var_lengths_edit.text()
+            ),
+            strip_stagger_ratio=self.grid_strip_stagger_spin.value(),
+            strip_bargello_amplitude=int(self.grid_strip_amplitude_spin.value()),
+            strip_rail_count=self.grid_strip_rail_count_spin.value(),
+            strip_symmetry_mode=str(
+                self.grid_strip_symmetry_combo.currentData() or "none"
+            ),
         )
         self.grid_spec_changed.emit(self._current_layer_id, spec)
 

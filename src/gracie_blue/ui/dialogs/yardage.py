@@ -10,6 +10,7 @@ from PySide6.QtWidgets import (
     QDialog,
     QDialogButtonBox,
     QFileDialog,
+    QGroupBox,
     QHBoxLayout,
     QHeaderView,
     QLabel,
@@ -172,7 +173,18 @@ class YardageDialog(QDialog):
         table_tab = QWidget()
         table_layout = QVBoxLayout(table_tab)
         table_layout.setContentsMargins(0, 4, 0, 0)
+        self.strip_cut_box = QGroupBox("Strip Quilt WOF Cutting Plan")
+        strip_cut_lay = QVBoxLayout(self.strip_cut_box)
+        self.strip_cut_label = QLabel()
+        self.strip_cut_label.setWordWrap(True)
+        self.strip_cut_label.setTextInteractionFlags(
+            Qt.TextInteractionFlag.TextSelectableByMouse
+        )
+        strip_cut_lay.addWidget(self.strip_cut_label)
+        self.strip_cut_box.setVisible(False)
+
         table_layout.addWidget(self.table, 1)
+        table_layout.addWidget(self.strip_cut_box)
         table_layout.addWidget(self.summary_label)
         self.tabs.addTab(table_tab, "Yardage && Stash Summary")
 
@@ -364,6 +376,31 @@ class YardageDialog(QDialog):
                 f'<br><span style="color: {self._palette.warning};">'
                 f"<b>Size Advisory:</b> {joined_warns}</span>"
             )
+
+        if r.strip_cut_plans:
+            plan_lines: list[str] = []
+            for plan in r.strip_cut_plans:
+                grp_parts: list[str] = []
+                for grp in plan.groups:
+                    jr = (
+                        f" (~{grp.jelly_roll_strips_equiv} Jelly Roll)"
+                        if grp.jelly_roll_strips_equiv > 0
+                        else ""
+                    )
+                    grp_parts.append(
+                        f'{grp.cut_width_in:g}" × {grp.wof_strips_needed} WOF '
+                        f"({grp.piece_count} pcs){jr}"
+                    )
+                plan_lines.append(
+                    f"<b>{plan.fabric_name}:</b> {plan.total_wof_strips} WOF strip(s) "
+                    f"({format_yardage_fraction(plan.total_yardage_yd)}) — "
+                    + "; ".join(grp_parts)
+                )
+            self.strip_cut_label.setText("<br>".join(plan_lines))
+            self.strip_cut_box.setVisible(True)
+        else:
+            self.strip_cut_label.clear()
+            self.strip_cut_box.setVisible(False)
 
         self.summary_label.setText(
             f"<b>Quilt Top Total:</b> {format_yardage_fraction(r.total_recommended_yards)} "

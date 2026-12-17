@@ -86,9 +86,11 @@ class PropertiesPanelWidget(
     border_corner_block_changed = Signal(str, object)  # layer_id, Block | None
     fit_quilt_bounds_requested = Signal()
     fit_grid_units_requested = Signal(str)  # layer_id
+    fill_strip_palette_requested = Signal(str)  # layer_id
     fit_border_units_requested = Signal(str)  # layer_id
     reset_border_unit_rotations_requested = Signal(str)  # layer_id
     reset_border_patch_colors_requested = Signal(str)  # layer_id
+    scrappy_border_requested = Signal(str)  # layer_id
     wrap_border_requested = Signal(str)  # layer_id
     freeform_item_selected = Signal(str, str, str)  # layer_id, item_kind, item_id
     freeform_item_renamed = Signal(str, str, str, str)  # layer_id, item_kind, item_id, new_name
@@ -431,11 +433,13 @@ class PropertiesPanelWidget(
                 self.grid_sashing_outer_check.setChecked(spec.sashing_outer_edges)
                 self.grid_sashing_cornerstones_check.setChecked(spec.sashing_cornerstones)
                 self._select_sashing_fabrics_in_combos(spec, document)
+                self._populate_strip_controls(spec, document)
                 self._sync_grid_enabled_fields(
                     spec.grid_type,
                     spec.fit_to_canvas,
                     sashing_width_in=spec.sashing_width_in,
                     sashing_cornerstones=spec.sashing_cornerstones,
+                    strip_style=spec.strip_style,
                 )
             elif isinstance(layer, BorderLayer):
                 bspec = layer.border_spec
@@ -476,7 +480,15 @@ class PropertiesPanelWidget(
                 ps_idx = self.border_pieced_style_combo.findData(bspec.pieced_style)
                 self.border_pieced_style_combo.setCurrentIndex(ps_idx if ps_idx >= 0 else 0)
                 self.border_pieced_unit_spin.set_inches(bspec.pieced_unit_length_in)
+                self.border_pieced_rows_spin.setValue(bspec.pieced_rows)
+                rrot_idx = self.border_pieced_row_rot_combo.findData(
+                    bspec.pieced_row_alt_rotation_deg
+                )
+                self.border_pieced_row_rot_combo.setCurrentIndex(rrot_idx if rrot_idx >= 0 else 0)
+                self.border_pieced_row_mirror_check.setChecked(bspec.pieced_row_mirror)
+                self.border_pieced_row_stagger_check.setChecked(bspec.pieced_row_half_offset)
                 self.border_pieced_offset_spin.set_inches(bspec.pieced_start_offset_in)
+                self.border_pieced_center_half_check.setChecked(bspec.pieced_center_half_offset)
                 self.border_pieced_lock_check.setChecked(bspec.pieced_lock_unit_size)
 
                 br_idx = self.border_pieced_base_rot_combo.findData(bspec.pieced_base_rotation_deg)

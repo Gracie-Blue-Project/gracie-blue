@@ -48,7 +48,16 @@ def window(qapp: QApplication) -> Generator[MainWindow]:
 def test_grid_role_classification_and_wedding_ring_regions() -> None:
     assert BLOCK_GRID_TYPES == frozenset({"square", "on_point", "modular"})
     assert FABRIC_ONLY_GRID_TYPES == frozenset(
-        {"hex", "diamond", "triangle", "wedding_ring", "clamshell", "apple_core", "tumbler"}
+        {
+            "hex",
+            "diamond",
+            "triangle",
+            "wedding_ring",
+            "clamshell",
+            "apple_core",
+            "tumbler",
+            "strip",
+        }
     )
     assert not is_fabric_only_grid("square")
     assert not is_fabric_only_grid("on_point")
@@ -61,6 +70,7 @@ def test_grid_role_classification_and_wedding_ring_regions() -> None:
         "clamshell",
         "apple_core",
         "tumbler",
+        "strip",
     ):
         assert is_fabric_only_grid(gtype)
 

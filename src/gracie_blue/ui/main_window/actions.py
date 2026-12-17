@@ -284,6 +284,30 @@ class MainWindowActionsMixin:
         )
         self.action_alternating_layout.triggered.connect(self._on_alternating_layout)
 
+        self.action_pattern_layout = QAction("Layout &Pattern && Symmetry Studio...", self)
+        self._set_action_help(
+            self.action_pattern_layout,
+            "Fill the grid or selected cells with A/B/C sequences, symmetry, and scrappy pools",
+        )
+        self.action_pattern_layout.triggered.connect(lambda: self.open_pattern_layout_dialog())
+
+        self.action_sym_pinwheel = QAction("Pinwheel (4-Patch Clockwise Turn)", self)
+        self.action_sym_pinwheel.triggered.connect(
+            lambda: self.apply_symmetry_to_selection("pinwheel")
+        )
+        self.action_sym_mirror_h = QAction("Mirror Columns (Book-Fold H)", self)
+        self.action_sym_mirror_h.triggered.connect(
+            lambda: self.apply_symmetry_to_selection("mirror_h")
+        )
+        self.action_sym_mirror_v = QAction("Mirror Rows (Book-Fold V)", self)
+        self.action_sym_mirror_v.triggered.connect(
+            lambda: self.apply_symmetry_to_selection("mirror_v")
+        )
+        self.action_sym_mirror_4way = QAction("4-Way Pinwheel Mirror (2×2)", self)
+        self.action_sym_mirror_4way.triggered.connect(
+            lambda: self.apply_symmetry_to_selection("mirror_4way")
+        )
+
         self.action_colorways = QAction("Saved &Colorways...", self)
         self.action_colorways.setIcon(render_tool_icon("colorways"))
         self.action_colorways.setIconText("Colorways")

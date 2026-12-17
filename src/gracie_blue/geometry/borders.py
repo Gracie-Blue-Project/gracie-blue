@@ -4,6 +4,7 @@ import math
 from dataclasses import dataclass
 
 from gracie_blue.geometry.border_pieced import (
+    BORDER_ROW_UNIT_STRIDE,
     BorderPiece,
     PiecedBorderFitAnalysis,
     PiecedEdgeFit,
@@ -12,6 +13,8 @@ from gracie_blue.geometry.border_pieced import (
     build_pieced_edge_pieces,
     builtin_pieced_border_unit_patches,
     cornerstone_polygons,
+    decode_border_unit_index,
+    encode_border_unit_index,
     pieced_border_style_slot_count,
     solid_edge_polygons,
     transform_pieced_unit_points,
@@ -39,6 +42,7 @@ _solid_edge_polygons = solid_edge_polygons
 _cornerstone_polygons = cornerstone_polygons
 _pieced_edge_pieces = build_pieced_edge_pieces
 __all__ = [
+    "BORDER_ROW_UNIT_STRIDE",
     "BorderPiece",
     "PiecedBorderFitAnalysis",
     "PiecedEdgeFit",
@@ -49,8 +53,10 @@ __all__ = [
     "build_border_pieces",
     "build_shaped_outer_silhouette",
     "builtin_pieced_border_unit_patches",
+    "decode_border_unit_index",
     "document_content_bounds_in",
     "document_outer_silhouette_in",
+    "encode_border_unit_index",
     "outer_silhouette_perimeter_in",
     "outermost_shaped_border_layer",
     "pieced_border_style_slot_count",

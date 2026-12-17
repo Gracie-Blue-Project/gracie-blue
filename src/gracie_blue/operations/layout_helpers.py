@@ -133,6 +133,7 @@ def scrappy_randomize_cells(
     keep_background_slot: int | None = None,
     background_fabric_key: str | None = None,
     seed: int | None = None,
+    cycle_mode: str = "random",
 ) -> int:
     """Assign scrappy randomized fabrics to color slots across target GridLayer cells.
 
@@ -164,9 +165,11 @@ def scrappy_randomize_cells(
     if not target_keys:
         return 0
 
+    from gracie_blue.operations.pattern_engine import choose_scrappy_slot_fabrics
+
     is_wedding_ring = layer.grid_spec.grid_type == "wedding_ring"
     changed = 0
-    for key in target_keys:
+    for idx, key in enumerate(target_keys):
         cell = layer.cells[key]
         block = doc.blocks.get(cell.block_key)
         if block is None:
@@ -185,34 +188,20 @@ def scrappy_randomize_cells(
                 changed += 1
             continue
 
-        locked_bg_slot: int | None = None
-        locked_bg_fab: str | None = None
-        if keep_background_slot is not None and len(slots) > 1 and keep_background_slot in slots:
-            locked_bg_slot = keep_background_slot
-            locked_bg_fab = bg_override or cell.slot_fabrics.get(locked_bg_slot)
-
-        fg_candidates = [
-            f for f in valid_fabs if locked_bg_fab is None or f != locked_bg_fab
-        ]
-        if not fg_candidates:
-            fg_candidates = list(valid_fabs)
-
-        # Sample distinct fabrics per foreground slot where possible for lively contrast
-        pool = list(fg_candidates)
-        rng.shuffle(pool)
-        new_slots: dict[int, str] = {}
-        fg_idx = 0
-        for slot in slots:
-            if slot == locked_bg_slot and locked_bg_fab is not None:
-                new_slots[slot] = locked_bg_fab
-                continue
-            if fg_idx < len(pool):
-                new_slots[slot] = pool[fg_idx]
-            else:
-                new_slots[slot] = rng.choice(fg_candidates)
-            fg_idx += 1
-
-        cell.slot_fabrics = new_slots
+        cr = parse_cell_key(key)
+        col = cr[0] if cr is not None else idx
+        row = cr[1] if cr is not None else 0
+        cell.slot_fabrics = choose_scrappy_slot_fabrics(
+            slots,
+            valid_fabs,
+            rng=rng,
+            cycle_mode=cycle_mode,  # type: ignore[arg-type]
+            col=col,
+            row=row,
+            keep_background_slot=keep_background_slot,
+            background_fabric_key=bg_override,
+            existing_slots=cell.slot_fabrics,
+        )
         cell.patch_overrides.clear()
         changed += 1
 

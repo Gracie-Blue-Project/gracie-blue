@@ -20,9 +20,13 @@ from PySide6.QtWidgets import (
 
 from gracie_blue.geometry import grid_bounds_in
 from gracie_blue.models import (
+    STRIP_STYLE_LABELS,
+    STRIP_STYLES,
+    STRIP_WIDTH_PRESETS_IN,
     GridLayer,
     GridSpec,
     QuiltDocument,
+    StripStyle,
 )
 from gracie_blue.ui.theme import resolve_parent_palette
 
@@ -37,6 +41,7 @@ GRID_TYPE_LABELS: tuple[tuple[str, str], ...] = (
     ("Clamshell (Curved)", "clamshell"),
     ("Apple Core (Curved)", "apple_core"),
     ("Tumbler (Trapezoid)", "tumbler"),
+    ("Strip Quilt (Jelly Roll / Bargello)", "strip"),
 )
 
 
@@ -65,6 +70,10 @@ def create_new_quilt_document(
     snap_blocks_together: bool = True,
     snap_increment_in: float = 1.0,
     orientation: str = "default",
+    strip_style: StripStyle = "jelly_roll",
+    strip_width_in: float = 2.0,
+    strip_segment_length_in: float = 10.0,
+    strip_symmetry_mode: str = "none",
 ) -> QuiltDocument:
     """Create a fresh QuiltDocument with a single GridLayer of the chosen GridGeometry."""
     width_in = max(
@@ -94,6 +103,10 @@ def create_new_quilt_document(
         snap_blocks_together=snap_blocks_together,
         snap_increment_in=max(0.25, float(snap_increment_in)),
         orientation=orientation,
+        strip_style=strip_style,
+        strip_width_in=strip_width_in,
+        strip_segment_length_in=strip_segment_length_in,
+        strip_symmetry_mode=strip_symmetry_mode,
     )
     bounds = grid_bounds_in(spec)
     grid_layer = GridLayer(
@@ -303,6 +316,63 @@ class NewQuiltDialog(QDialog):
         grid_form.addRow(self._tess_hint_label)
         layout_vbox.addWidget(self._grid_container)
 
+        # 2c. Strip quilt sizing container
+        self._strip_container = QWidget()
+        strip_form = QFormLayout(self._strip_container)
+        strip_form.setContentsMargins(0, 0, 0, 0)
+        strip_form.setSpacing(6)
+
+        self.strip_style_combo = QComboBox()
+        for style in STRIP_STYLES:
+            self.strip_style_combo.addItem(STRIP_STYLE_LABELS[style], style)
+
+        self.strip_orientation_combo = QComboBox()
+        self.strip_orientation_combo.addItem("Horizontal Strips (Rows)", "horizontal")
+        self.strip_orientation_combo.addItem("Vertical Strips (Columns)", "vertical")
+
+        self.strip_width_preset_combo = QComboBox()
+        self.strip_width_preset_combo.addItem("Custom Strip Width", None)
+        for label, _cut_w, fin_w in STRIP_WIDTH_PRESETS_IN:
+            self.strip_width_preset_combo.addItem(label, fin_w)
+
+        self.strip_width_spin = QDoubleSpinBox()
+        self.strip_width_spin.setRange(0.5, 18.0)
+        self.strip_width_spin.setDecimals(2)
+        self.strip_width_spin.setSingleStep(0.25)
+        self.strip_width_spin.setSuffix(" in")
+        self.strip_width_spin.setValue(2.0)
+        self.strip_width_spin.setToolTip(
+            "Finished strip width in inches (excluding seam allowance)"
+        )
+        self._strip_cut_hint = QLabel('Cut: 2.5" (with 1/4" SA)')
+        self._strip_cut_hint.setProperty("role", "muted")
+        self._strip_cut_hint.setStyleSheet(f"color: {pal.text_secondary}; font-size: 11px;")
+
+        strip_w_row = QWidget()
+        strip_w_lay = QHBoxLayout(strip_w_row)
+        strip_w_lay.setContentsMargins(0, 0, 0, 0)
+        strip_w_lay.setSpacing(6)
+        strip_w_lay.addWidget(self.strip_width_spin, 1)
+        strip_w_lay.addWidget(self._strip_cut_hint)
+
+        self.strip_seg_length_spin = QDoubleSpinBox()
+        self.strip_seg_length_spin.setRange(0.5, 48.0)
+        self.strip_seg_length_spin.setDecimals(2)
+        self.strip_seg_length_spin.setSingleStep(0.5)
+        self.strip_seg_length_spin.setSuffix(" in")
+        self.strip_seg_length_spin.setValue(12.0)
+        self.strip_seg_length_spin.setToolTip(
+            "Default finished segment length for brick, bargello, and rail fence strips"
+        )
+
+        strip_form.addRow("Strip Style:", self.strip_style_combo)
+        strip_form.addRow("Strip Direction:", self.strip_orientation_combo)
+        strip_form.addRow("Precut Preset:", self.strip_width_preset_combo)
+        strip_form.addRow("Finished Width:", strip_w_row)
+        strip_form.addRow("Segment Length:", self.strip_seg_length_spin)
+        self.strip_width_preset_combo.setCurrentIndex(1)
+        layout_vbox.addWidget(self._strip_container)
+
         # --- Live Summary ---
         self.size_preview = QLabel()
         self.size_preview.setWordWrap(True)
@@ -335,6 +405,11 @@ class NewQuiltDialog(QDialog):
         self.orientation_combo.currentIndexChanged.connect(self._update_size_preview)
         self.snap_together_check.toggled.connect(self._update_size_preview)
         self.snap_increment_combo.currentIndexChanged.connect(self._update_size_preview)
+        self.strip_style_combo.currentIndexChanged.connect(self._update_size_preview)
+        self.strip_orientation_combo.currentIndexChanged.connect(self._update_size_preview)
+        self.strip_width_preset_combo.currentIndexChanged.connect(self._on_strip_preset_changed)
+        self.strip_width_spin.valueChanged.connect(self._on_strip_width_changed)
+        self.strip_seg_length_spin.valueChanged.connect(self._update_size_preview)
 
         self._on_grid_type_changed()
 
@@ -514,15 +589,51 @@ class NewQuiltDialog(QDialog):
                 self._syncing = False
             self._update_size_preview()
 
+    def _on_strip_preset_changed(self) -> None:
+        if self._syncing:
+            return
+        fin_w = self.strip_width_preset_combo.currentData()
+        if isinstance(fin_w, (int, float)):
+            self._syncing = True
+            try:
+                self.strip_width_spin.setValue(float(fin_w))
+            finally:
+                self._syncing = False
+        self._sync_strip_cut_hint()
+        self._update_size_preview()
+
+    def _on_strip_width_changed(self) -> None:
+        if not self._syncing:
+            val = self.strip_width_spin.value()
+            match_idx = 0
+            for idx in range(1, self.strip_width_preset_combo.count()):
+                pdata = self.strip_width_preset_combo.itemData(idx)
+                if isinstance(pdata, (int, float)) and abs(float(pdata) - val) < 0.02:
+                    match_idx = idx
+                    break
+            self._syncing = True
+            try:
+                self.strip_width_preset_combo.setCurrentIndex(match_idx)
+            finally:
+                self._syncing = False
+        self._sync_strip_cut_hint()
+        self._update_size_preview()
+
+    def _sync_strip_cut_hint(self) -> None:
+        cut_w = self.strip_width_spin.value() + 0.5
+        self._strip_cut_hint.setText(f'Cut: {cut_w:g}" (with 1/4" SA)')
+
     def _on_grid_type_changed(self) -> None:
         gtype = self._current_grid_type()
         is_modular = gtype == "modular"
+        is_strip = gtype == "strip"
         is_square = gtype == "square"
         is_tri_or_dia = gtype in ("triangle", "diamond")
         uses_height = is_square or is_tri_or_dia or gtype == "tumbler"
 
         self._modular_container.setVisible(is_modular)
-        self._grid_container.setVisible(not is_modular)
+        self._grid_container.setVisible(not is_modular and not is_strip)
+        self._strip_container.setVisible(is_strip)
 
         self._cols_rows_label.setVisible(is_square)
         self._cols_rows_row.setVisible(is_square)
@@ -653,6 +764,14 @@ class NewQuiltDialog(QDialog):
                 f'Finished Quilt: {actual_w:g}" × {actual_h:g}"  •  '
                 f'{cols} × {rows} blocks @ {cw:g}" × {ch:g}"'
             )
+        elif gtype == "strip":
+            style_key = str(self.strip_style_combo.currentData() or "jelly_roll")
+            style_lbl = STRIP_STYLE_LABELS.get(style_key, "Strip Quilt")  # type: ignore[arg-type]
+            sw = self.strip_width_spin.value()
+            self.size_preview.setText(
+                f'Finished Quilt: {qw:g}" × {qh:g}"  •  {style_lbl} '
+                f'({sw:g}" fin / {sw + 0.5:g}" cut)'
+            )
         elif gtype in ("triangle", "diamond", "tumbler"):
             label = {
                 "triangle": "60° Triangle",
@@ -686,6 +805,17 @@ class NewQuiltDialog(QDialog):
                 cell_width_in=cw,
                 cell_height_in=ch,
                 grid_type="square",
+            )
+        if gtype == "strip":
+            return create_new_quilt_document(
+                name=self.name_edit.text(),
+                grid_type="strip",
+                quilt_width_in=qw,
+                quilt_height_in=qh,
+                orientation=str(self.strip_orientation_combo.currentData() or "horizontal"),
+                strip_style=str(self.strip_style_combo.currentData() or "jelly_roll"),  # type: ignore[arg-type]
+                strip_width_in=self.strip_width_spin.value(),
+                strip_segment_length_in=self.strip_seg_length_spin.value(),
             )
         snap_inc = float(self.snap_increment_combo.currentData() or 1.0)
         orient = (

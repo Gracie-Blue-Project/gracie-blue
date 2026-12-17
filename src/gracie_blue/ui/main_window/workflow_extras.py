@@ -9,15 +9,18 @@ from gracie_blue.geometry import (
 )
 from gracie_blue.models import (
     Block,
+    BorderLayer,
     ColorwayVariation,
     Fabric,
     QuiltingOverlaySpec,
     RectBounds,
 )
 from gracie_blue.operations import (
+    ScrappyCycleMode,
     apply_colorway,
     cycle_next_colorway,
     fill_alternating_checkerboard,
+    fill_strip_grid_from_palette,
     save_colorway,
     scrappy_randomize_cells,
 )
@@ -39,15 +42,33 @@ class MainWindowWorkflowMixin:
         favorites = self._library_repo.query_fabrics(favorites_only=True)
         in_quilt = list(self._document.fabrics.values())
         all_lib = self._library_repo.list_fabrics()
-        return {
+        pools: dict[str, tuple[str, list[Fabric]]] = {
             "visible_palette": ("Current Palette Filter", visible),
             "in_stash": ("In My Stash Only", in_stash),
             "favorites": ("★ Favorites Only", favorites),
             "in_quilt": ("Used in This Quilt", in_quilt),
             "all_library": ("All Library Fabrics", all_lib),
         }
+        for pal in self._library_repo.list_color_palettes():
+            if pal.source_library_id is None:
+                continue
+            resolved = self._library_repo.resolve_palette_fabrics(pal)
+            if resolved:
+                pools[f"palette:{pal.source_library_id}"] = (
+                    f"Saved Palette: {pal.name}",
+                    resolved,
+                )
+        return pools
 
     def _on_scrappy_randomize(self) -> None:
+        if self.canvas.active_layer_id is not None:
+            active_layer = self._document.get_layer(self.canvas.active_layer_id)
+            if (
+                isinstance(active_layer, BorderLayer)
+                and active_layer.border_spec.fill_mode == "pieced"
+            ):
+                self.open_scrappy_border_dialog(active_layer.id)
+                return
         layer = self.canvas.active_grid_layer()
         if layer is None:
             self.statusBar().showMessage("Select a Grid layer to randomize.", 2000)
@@ -81,6 +102,8 @@ class MainWindowWorkflowMixin:
             fabrics=dialog.selected_fabrics(),
             keep_background_slot=dialog.keep_background_slot(),
             background_fabric=dialog.background_fabric(),
+            seed=dialog.seed(),
+            cycle_mode=dialog.cycle_mode(),
         )
 
     def scrappy_randomize_active_layer(
@@ -90,6 +113,7 @@ class MainWindowWorkflowMixin:
         keep_background_slot: int | None = None,
         background_fabric: Fabric | None = None,
         seed: int | None = None,
+        cycle_mode: ScrappyCycleMode = "random",
     ) -> int:
         layer = self.canvas.active_grid_layer()
         if layer is None:
@@ -115,15 +139,26 @@ class MainWindowWorkflowMixin:
             else None
         )
         target_cells = self.canvas.selected_cells or None
-        count = scrappy_randomize_cells(
-            self._document,
-            layer,
-            fabric_keys,
-            cell_keys=target_cells,
-            keep_background_slot=keep_background_slot,
-            background_fabric_key=bg_key,
-            seed=seed,
-        )
+        if layer.grid_spec.grid_type == "strip":
+            count = fill_strip_grid_from_palette(
+                self._document,
+                layer,
+                fabric_keys,
+                mode="brick_scrappy" if cycle_mode != "random" else "random",
+                seed=seed,
+                cell_keys=target_cells,
+            )
+        else:
+            count = scrappy_randomize_cells(
+                self._document,
+                layer,
+                fabric_keys,
+                cell_keys=target_cells,
+                keep_background_slot=keep_background_slot,
+                background_fabric_key=bg_key,
+                seed=seed,
+                cycle_mode=cycle_mode,
+            )
         if count > 0:
             self._mark_modified_and_redraw("Scrappy Randomize")
             self.statusBar().showMessage(f"Randomized fabrics in {count} block(s)", 2500)

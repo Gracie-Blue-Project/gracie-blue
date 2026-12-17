@@ -272,6 +272,22 @@ def _serialize_layer(layer: Layer) -> dict[str, Any]:
             grid_dict["grid_line_color"] = spec.grid_line_color
         if spec.orientation != "default":
             grid_dict["orientation"] = spec.orientation
+        if spec.grid_type == "strip" or spec.strip_style != "jelly_roll":
+            grid_dict["strip_style"] = spec.strip_style
+            grid_dict["strip_width_in"] = spec.strip_width_in
+            grid_dict["strip_segment_length_in"] = spec.strip_segment_length_in
+            if spec.strip_variable_widths_in:
+                grid_dict["strip_variable_widths_in"] = list(spec.strip_variable_widths_in)
+            if spec.strip_variable_lengths_in:
+                grid_dict["strip_variable_lengths_in"] = list(spec.strip_variable_lengths_in)
+            if abs(spec.strip_stagger_ratio - 0.5) > 1e-6:
+                grid_dict["strip_stagger_ratio"] = spec.strip_stagger_ratio
+            if spec.strip_bargello_amplitude != 3:
+                grid_dict["strip_bargello_amplitude"] = spec.strip_bargello_amplitude
+            if spec.strip_rail_count != 3:
+                grid_dict["strip_rail_count"] = spec.strip_rail_count
+            if spec.strip_symmetry_mode != "none":
+                grid_dict["strip_symmetry_mode"] = spec.strip_symmetry_mode
         base["grid_spec"] = grid_dict
         base["cells"] = {
             cell_key: _serialize_cell(cell) for cell_key, cell in layer.cells.items()
@@ -370,6 +386,16 @@ def _serialize_layer(layer: Layer) -> dict[str, Any]:
             border_dict["pieced_start_offset_in"] = bspec.pieced_start_offset_in
         if bspec.pieced_patch_overrides:
             border_dict["pieced_patch_overrides"] = dict(bspec.pieced_patch_overrides)
+        if bspec.pieced_rows != 1:
+            border_dict["pieced_rows"] = bspec.pieced_rows
+        if bspec.pieced_row_alt_rotation_deg != 0:
+            border_dict["pieced_row_alt_rotation_deg"] = bspec.pieced_row_alt_rotation_deg
+        if bspec.pieced_row_mirror:
+            border_dict["pieced_row_mirror"] = True
+        if bspec.pieced_row_half_offset:
+            border_dict["pieced_row_half_offset"] = True
+        if bspec.pieced_center_half_offset:
+            border_dict["pieced_center_half_offset"] = True
         if bspec.target_layer_id is not None:
             border_dict["target_layer_id"] = bspec.target_layer_id
         base["border_spec"] = border_dict
@@ -516,6 +542,19 @@ def _deserialize_layer(data: dict[str, Any]) -> Layer:
             snap_increment_in=float(raw_spec.get("snap_increment_in", 1.0)),
             grid_line_color=raw_spec.get("grid_line_color"),
             orientation=str(raw_spec.get("orientation", "default")),
+            strip_style=raw_spec.get("strip_style", "jelly_roll"),
+            strip_width_in=float(raw_spec.get("strip_width_in", 2.0)),
+            strip_segment_length_in=float(raw_spec.get("strip_segment_length_in", 10.0)),
+            strip_variable_widths_in=[
+                float(x) for x in raw_spec.get("strip_variable_widths_in", [])
+            ],
+            strip_variable_lengths_in=[
+                float(x) for x in raw_spec.get("strip_variable_lengths_in", [])
+            ],
+            strip_stagger_ratio=float(raw_spec.get("strip_stagger_ratio", 0.5)),
+            strip_bargello_amplitude=int(raw_spec.get("strip_bargello_amplitude", 3)),
+            strip_rail_count=int(raw_spec.get("strip_rail_count", 3)),
+            strip_symmetry_mode=str(raw_spec.get("strip_symmetry_mode", "none")),
         )
         cells = {
             str(cell_key): _deserialize_cell(raw_cell)
@@ -598,6 +637,11 @@ def _deserialize_layer(data: dict[str, Any]) -> Layer:
             pieced_patch_overrides={
                 str(k): str(v) for k, v in raw_spec.get("pieced_patch_overrides", {}).items()
             },
+            pieced_rows=int(raw_spec.get("pieced_rows", 1)),
+            pieced_row_alt_rotation_deg=int(raw_spec.get("pieced_row_alt_rotation_deg", 0)),
+            pieced_row_mirror=bool(raw_spec.get("pieced_row_mirror", False)),
+            pieced_row_half_offset=bool(raw_spec.get("pieced_row_half_offset", False)),
+            pieced_center_half_offset=bool(raw_spec.get("pieced_center_half_offset", False)),
             target_layer_id=raw_spec.get("target_layer_id"),
         )
         return BorderLayer(**common, border_spec=border_spec)

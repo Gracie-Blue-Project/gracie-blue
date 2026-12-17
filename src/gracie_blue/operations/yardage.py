@@ -32,6 +32,10 @@ from gracie_blue.operations.recolor import (
     resolve_floating_patch_fabric,
     resolve_patch_fabric,
 )
+from gracie_blue.operations.strip_cutting import (
+    FabricStripCutPlan,
+    compute_strip_cut_plan,
+)
 
 DEFAULT_WASTE_FACTOR = 1.15
 DEFAULT_USABLE_WOF_TRIM_IN = 2.0
@@ -242,6 +246,7 @@ class QuiltYardageReport:
     binding_perimeter_in: float = 0.0
     binding_edge_shape: str = "straight"
     setting_triangle_specs: list[OnPointSettingTriangleSpec] = field(default_factory=list)
+    strip_cut_plans: list[FabricStripCutPlan] = field(default_factory=list)
     size_warnings: list[str] = field(default_factory=list)
 
     def entry_by_fabric_id(self, fabric_id: str) -> FabricYardageEntry:
@@ -307,6 +312,25 @@ class QuiltYardageReport:
             lines.append("On-Point Setting & Corner Triangles (Straight-of-Grain Oversized):")
             for st in self.setting_triangle_specs:
                 lines.append(f"  • {st.summary_line}")
+        if self.strip_cut_plans:
+            lines.append("-" * 72)
+            lines.append("Strip Quilt WOF Cutting Plan:")
+            for plan in self.strip_cut_plans:
+                lines.append(
+                    f"  {plan.fabric_name}: {plan.total_wof_strips} WOF strip(s) "
+                    f"({plan.total_yardage_yd:.3f} yd)"
+                )
+                for grp in plan.groups:
+                    jr_note = (
+                        f" (~{grp.jelly_roll_strips_equiv} Jelly Roll strip(s))"
+                        if grp.jelly_roll_strips_equiv > 0
+                        else ""
+                    )
+                    lines.append(
+                        f'    • {grp.cut_width_in:.2f}" cut × '
+                        f"{grp.wof_strips_needed} WOF strip(s) "
+                        f"[{grp.piece_count} seg(s)]{jr_note}"
+                    )
         if self.size_warnings:
             lines.append("-" * 72)
             lines.append("Block Size Advisories:")
@@ -850,6 +874,11 @@ def estimate_yardage(
             trim_in=usable_wof_trim_in,
         )
 
+    strip_cut_plans = compute_strip_cut_plan(
+        doc,
+        seam_allowance_in=doc.seam_allowance_in,
+        include_hidden=include_hidden,
+    )
     return QuiltYardageReport(
         quilt_name=doc.name,
         quilt_width_in=doc.width_in,
@@ -870,5 +899,6 @@ def estimate_yardage(
         binding_perimeter_in=round(binding_perimeter_in, 2),
         binding_edge_shape=binding_edge_shape,
         setting_triangle_specs=setting_triangle_specs,
+        strip_cut_plans=strip_cut_plans,
         size_warnings=size_warnings,
     )

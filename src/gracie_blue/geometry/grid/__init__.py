@@ -51,6 +51,7 @@ from gracie_blue.geometry.grid.onpoint_diamond import OnPointGrid as OnPointGrid
 from gracie_blue.geometry.grid.square import SashingPiece as SashingPiece
 from gracie_blue.geometry.grid.square import SquareGrid as SquareGrid
 from gracie_blue.geometry.grid.square import build_sashing_pieces as build_sashing_pieces
+from gracie_blue.geometry.grid.strip import StripGrid as StripGrid
 from gracie_blue.geometry.grid.templates import SpecialtyGridTemplate as SpecialtyGridTemplate
 from gracie_blue.geometry.grid.templates import _make_template_record as _make_template_record
 from gracie_blue.geometry.grid.templates import _offset_simple_polygon as _offset_simple_polygon

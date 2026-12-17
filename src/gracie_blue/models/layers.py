@@ -27,6 +27,42 @@ BorderStripOrientation = Literal["top_bottom_full", "sides_full", "pinwheel_cw",
 PiecedEdgeSymmetry = Literal["none", "mirror_inward", "mirror_outward"]
 PiecedQuiltSymmetry = Literal["rotational", "mirror"]
 PiecedCornerMode = Literal["cornerstone", "continuous", "dedicated_corner"]
+StripStyle = Literal["jelly_roll", "brick", "bargello", "rail_fence", "variable"]
+STRIP_STYLES: tuple[StripStyle, ...] = (
+    "jelly_roll",
+    "brick",
+    "bargello",
+    "rail_fence",
+    "variable",
+)
+STRIP_STYLE_LABELS: dict[StripStyle, str] = {
+    "jelly_roll": "Jelly Roll / Straight Strips",
+    "brick": "Running-Bond Brick Strips",
+    "bargello": "Bargello Wave",
+    "rail_fence": "Rail Fence (Alternating H/V)",
+    "variable": "Variable-Width Modern Strips",
+}
+STRIP_SYMMETRY_MODES: tuple[str, ...] = (
+    "none",
+    "mirror_h",
+    "mirror_v",
+    "mirror_4way",
+    "wave_repeat",
+)
+STRIP_SYMMETRY_LABELS: dict[str, str] = {
+    "none": "None",
+    "mirror_h": "Mirror Left ↔ Right",
+    "mirror_v": "Mirror Top ↕ Bottom",
+    "mirror_4way": "4-Way Book-Fold Mirror",
+    "wave_repeat": "Continuous Wave Repeat",
+}
+STRIP_WIDTH_PRESETS_IN: tuple[tuple[str, float, float], ...] = (
+    ('2.5" Cut → 2.0" Fin. (Jelly Roll)', 2.5, 2.0),
+    ('1.5" Cut → 1.0" Fin. (Honeybun)', 1.5, 1.0),
+    ('3.5" Cut → 3.0" Fin.', 3.5, 3.0),
+    ('4.5" Cut → 4.0" Fin.', 4.5, 4.0),
+    ('5.0" Cut → 4.5" Fin. (Charm Strip)', 5.0, 4.5),
+)
 PiecedBorderStyle = Literal[
     "block",
     "piano_keys",
@@ -220,6 +256,15 @@ class GridSpec:
     snap_increment_in: float = 1.0
     grid_line_color: str | None = None
     orientation: str = "default"
+    strip_style: StripStyle = "jelly_roll"
+    strip_width_in: float = 2.0
+    strip_segment_length_in: float = 10.0
+    strip_variable_widths_in: list[float] = field(default_factory=list)
+    strip_variable_lengths_in: list[float] = field(default_factory=list)
+    strip_stagger_ratio: float = 0.5
+    strip_bargello_amplitude: int = 3
+    strip_rail_count: int = 3
+    strip_symmetry_mode: str = "none"
 
     def __post_init__(self) -> None:
         if self.cols < 1 or self.rows < 1:
@@ -236,6 +281,25 @@ class GridSpec:
             raise ValueError("Grid snap_increment_in must be positive.")
         if self.orientation not in ("default", "pointy", "flat", "horizontal", "vertical"):
             raise ValueError(f"Unsupported grid orientation: {self.orientation!r}.")
+        if self.strip_style not in STRIP_STYLES:
+            raise ValueError(f"Unsupported strip_style: {self.strip_style!r}.")
+        self.strip_width_in = float(self.strip_width_in)
+        if not (0.25 <= self.strip_width_in <= 24.0):
+            raise ValueError("strip_width_in must be between 0.25 and 24.0.")
+        self.strip_segment_length_in = float(self.strip_segment_length_in)
+        if self.strip_segment_length_in < 0.0:
+            raise ValueError("strip_segment_length_in must be non-negative.")
+        self.strip_variable_widths_in = [float(v) for v in self.strip_variable_widths_in]
+        if any(v <= 0.0 for v in self.strip_variable_widths_in):
+            raise ValueError("strip_variable_widths_in values must be positive.")
+        self.strip_variable_lengths_in = [float(v) for v in self.strip_variable_lengths_in]
+        if any(v <= 0.0 for v in self.strip_variable_lengths_in):
+            raise ValueError("strip_variable_lengths_in values must be positive.")
+        self.strip_stagger_ratio = max(0.0, min(1.0, float(self.strip_stagger_ratio)))
+        self.strip_bargello_amplitude = max(1, min(12, int(self.strip_bargello_amplitude)))
+        self.strip_rail_count = max(2, min(6, int(self.strip_rail_count)))
+        if self.strip_symmetry_mode not in STRIP_SYMMETRY_MODES:
+            raise ValueError(f"Unsupported strip_symmetry_mode: {self.strip_symmetry_mode!r}.")
         if self.grid_line_color is not None:
             cleaned = str(self.grid_line_color).strip()
             if not cleaned:
@@ -423,6 +487,11 @@ class BorderSpec:
     pieced_style: PiecedBorderStyle = "block"
     pieced_start_offset_in: float = 0.0
     pieced_patch_overrides: dict[str, str] = field(default_factory=dict)
+    pieced_rows: int = 1
+    pieced_row_alt_rotation_deg: int = 0
+    pieced_row_mirror: bool = False
+    pieced_row_half_offset: bool = False
+    pieced_center_half_offset: bool = False
     target_layer_id: str | None = None
 
     def __post_init__(self) -> None:
@@ -484,6 +553,15 @@ class BorderSpec:
         self.pieced_patch_overrides = {
             str(k): str(v) for k, v in self.pieced_patch_overrides.items() if k and v
         }
+        self.pieced_rows = int(self.pieced_rows)
+        if not (1 <= self.pieced_rows <= 6):
+            raise ValueError("pieced_rows must be between 1 and 6.")
+        self.pieced_row_alt_rotation_deg = int(self.pieced_row_alt_rotation_deg) % 360
+        if self.pieced_row_alt_rotation_deg not in (0, 90, 180, 270):
+            raise ValueError("pieced_row_alt_rotation_deg must be one of 0, 90, 180, 270.")
+        self.pieced_row_mirror = bool(self.pieced_row_mirror)
+        self.pieced_row_half_offset = bool(self.pieced_row_half_offset)
+        self.pieced_center_half_offset = bool(self.pieced_center_half_offset)
         if self.target_layer_id is not None:
             cleaned_tid = str(self.target_layer_id).strip()
             self.target_layer_id = cleaned_tid if cleaned_tid else None

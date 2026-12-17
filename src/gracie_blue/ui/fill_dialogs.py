@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import random
+
 from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
@@ -8,12 +10,20 @@ from PySide6.QtWidgets import (
     QDoubleSpinBox,
     QFormLayout,
     QGroupBox,
+    QHBoxLayout,
     QLabel,
+    QPushButton,
+    QSpinBox,
     QVBoxLayout,
     QWidget,
 )
 
 from gracie_blue.models import Fabric
+from gracie_blue.operations.pattern_engine import (
+    SCRAPPY_CYCLE_LABELS,
+    SCRAPPY_CYCLE_MODES,
+    ScrappyCycleMode,
+)
 from gracie_blue.ui.icons import render_fabric_icon
 from gracie_blue.ui.theme import resolve_parent_palette
 
@@ -47,6 +57,26 @@ class ScrappyRandomizeDialog(QDialog):
             self.source_combo.addItem(f"{label} ({len(fabs)} fabric(s))", key)
         self.source_combo.currentIndexChanged.connect(self._sync_controls)
         pool_form.addRow("Draw Fabrics From:", self.source_combo)
+
+        self.cycle_mode_combo = QComboBox()
+        for cmode in SCRAPPY_CYCLE_MODES:
+            self.cycle_mode_combo.addItem(SCRAPPY_CYCLE_LABELS[cmode], cmode)
+        pool_form.addRow("Color Cycling:", self.cycle_mode_combo)
+
+        seed_row = QHBoxLayout()
+        seed_row.setContentsMargins(0, 0, 0, 0)
+        self.seed_spin = QSpinBox()
+        self.seed_spin.setRange(0, 99999)
+        self.seed_spin.setSpecialValueText("Auto (Random)")
+        self.seed_spin.setValue(0)
+        self.shuffle_seed_btn = QPushButton("Shuffle")
+        self.shuffle_seed_btn.setProperty("compact", True)
+        self.shuffle_seed_btn.clicked.connect(
+            lambda: self.seed_spin.setValue(random.randint(1, 99999))
+        )
+        seed_row.addWidget(self.seed_spin, 1)
+        seed_row.addWidget(self.shuffle_seed_btn)
+        pool_form.addRow("Seed:", seed_row)
 
         # Consistent Background option
         bg_group = QGroupBox("Background Handling")
@@ -139,6 +169,13 @@ class ScrappyRandomizeDialog(QDialog):
             return None
         data = self.bg_fabric_combo.currentData()
         return data if isinstance(data, Fabric) else None
+
+    def cycle_mode(self) -> ScrappyCycleMode:
+        return self.cycle_mode_combo.currentData() or "random"
+
+    def seed(self) -> int | None:
+        val = self.seed_spin.value()
+        return val if val > 0 else None
 
 
 class ModularFillDialog(QDialog):

@@ -3,6 +3,7 @@ from __future__ import annotations
 from PySide6.QtCore import Qt
 
 from gracie_blue.geometry import (
+    StripGrid,
     create_grid_geometry,
     is_fabric_only_grid,
     is_modular_grid,
@@ -55,6 +56,19 @@ class MainWindowCellsMixin:
             is_builtin=True,
         )
 
+    def _strip_symmetric_targets(self, layer: GridLayer, cell_key: str) -> list[str]:
+        if (
+            layer.grid_spec.grid_type == "strip"
+            and layer.grid_spec.strip_symmetry_mode != "none"
+        ):
+            bounds = RectBounds(0.0, 0.0, self._document.width_in, self._document.height_in)
+            geom = create_grid_geometry(layer.grid_spec, canvas_bounds=bounds)
+            if isinstance(geom, StripGrid):
+                return geom.symmetric_cell_keys(
+                    cell_key, layer.grid_spec.strip_symmetry_mode
+                )
+        return [cell_key]
+
     def _paint_fabric_cell(
         self,
         layer: GridLayer,
@@ -67,22 +81,28 @@ class MainWindowCellsMixin:
             return False
         fabric_key = self._ensure_document_fabric_key(fabric)
         solid_key = self._ensure_document_block_key(self._solid_square_block())
-        existing = layer.cells.get(cell_key)
-        if (
-            existing is not None
-            and existing.block_key == solid_key
-            and existing.slot_fabrics == {1: fabric_key}
-            and not existing.patch_overrides
-        ):
+        targets = self._strip_symmetric_targets(layer, cell_key)
+        changed = False
+        for tkey in targets:
+            existing = layer.cells.get(tkey)
+            if (
+                existing is not None
+                and existing.block_key == solid_key
+                and existing.slot_fabrics == {1: fabric_key}
+                and not existing.patch_overrides
+            ):
+                continue
+            layer.cells[tkey] = CellPlacement(
+                block_key=solid_key,
+                rotation_deg=0,
+                flip_h=False,
+                flip_v=False,
+                slot_fabrics={1: fabric_key},
+                patch_overrides={},
+            )
+            changed = True
+        if not changed:
             return False
-        layer.cells[cell_key] = CellPlacement(
-            block_key=solid_key,
-            rotation_deg=0,
-            flip_h=False,
-            flip_v=False,
-            slot_fabrics={1: fabric_key},
-            patch_overrides={},
-        )
         self._mark_modified_and_redraw("Paint Fabric", record_history=record_history)
         return True
 
@@ -244,7 +264,7 @@ class MainWindowCellsMixin:
         layer = self._resolve_grid_layer(layer_id)
         if layer is None or layer.locked or not layer.visible:
             return False
-        targets = [cell_key]
+        targets = self._strip_symmetric_targets(layer, cell_key)
         if (
             self.tool_options.symmetry_paint_enabled()
             and layer.grid_spec.grid_type == "square"

@@ -21,6 +21,20 @@ from gracie_blue.models import (
     border_patch_override_key,
 )
 
+BORDER_ROW_UNIT_STRIDE = 1000
+
+
+def encode_border_unit_index(row_index: int, unit_index: int) -> int:
+    """Encode ``(row_index, unit_index)`` cleanly while keeping row 0 identical to raw index."""
+    return unit_index if row_index <= 0 else (row_index * BORDER_ROW_UNIT_STRIDE + unit_index)
+
+
+def decode_border_unit_index(encoded: int) -> tuple[int, int]:
+    """Decode a pieced border unit index back into ``(row_index, raw_unit_index)``."""
+    if encoded < BORDER_ROW_UNIT_STRIDE:
+        return (0, encoded)
+    return divmod(encoded, BORDER_ROW_UNIT_STRIDE)
+
 
 @dataclass(frozen=True)
 class BorderPiece:
@@ -34,6 +48,7 @@ class BorderPiece:
     unit_index: int | None = None
     fpp_label: str = ""
     patch_index: int | None = None
+    row_index: int = 0
 
 
 @dataclass(frozen=True)
@@ -392,6 +407,8 @@ def transform_pieced_unit_points(
     unit_index: int,
     unit_count: int,
     spec: BorderSpec,
+    row_index: int = 0,
+    unit_override_key: int | None = None,
 ) -> list[Point]:
     """Apply base/alternate rotation, edge symmetry, quilt symmetry, and unit override."""
     edge_pos = _edge_travel_index(edge, unit_index, unit_count, spec.pieced_quilt_symmetry)
@@ -423,6 +440,13 @@ def transform_pieced_unit_points(
         elif spec.pieced_edge_symmetry == "mirror_outward" and edge_pos < unit_count // 2:
             pts = [(1.0 - x, y) for x, y in pts]
 
+    # Alternate-row radial mirror & rotation (applied before outward edge rotation)
+    if row_index % 2 == 1:
+        if spec.pieced_row_mirror:
+            pts = [(x, 1.0 - y) for x, y in pts]
+        if spec.pieced_row_alt_rotation_deg:
+            pts = transform_normalized_polygon(pts, rotation_deg=spec.pieced_row_alt_rotation_deg)
+
     # Around-quilt orientation
     if spec.pieced_quilt_symmetry == "rotational":
         edge_rot = {"top": 0, "right": 90, "bottom": 180, "left": 270}[edge]
@@ -436,7 +460,8 @@ def transform_pieced_unit_points(
             pts = [(y, x) for x, y in pts]
 
     # Per-unit click-to-rotate override
-    override_deg = spec.pieced_unit_overrides.get(edge, {}).get(unit_index, 0)
+    ov_idx = unit_override_key if unit_override_key is not None else unit_index
+    override_deg = spec.pieced_unit_overrides.get(edge, {}).get(ov_idx, 0)
     if override_deg:
         pts = transform_normalized_polygon(pts, rotation_deg=override_deg)
 
@@ -517,13 +542,10 @@ def build_pieced_edge_pieces(
     if offset > 1e-4:
         _emit_spacer(0.0, offset)
 
-    raw_offset = max(0.0, float(spec.pieced_start_offset_in))
-    whole_shift = int(math.floor((raw_offset + 1e-9) / step))
-    frac_shift = raw_offset - whole_shift * step
-    if frac_shift >= step - 1e-6:
-        whole_shift += 1
-        frac_shift = 0.0
-    has_frac_offset = frac_shift > 1e-4
+    raw_base_offset = max(0.0, float(spec.pieced_start_offset_in))
+    num_rows = max(1, int(spec.pieced_rows))
+    thickness = (y1 - y0) if is_horizontal else (x1 - x0)
+    band = thickness / float(num_rows)
 
     if offset > 1e-4:
         p_start, p_end = offset, offset + count * step
@@ -544,86 +566,143 @@ def build_pieced_edge_pieces(
     else:
         pieced_region_poly = clip_poly
 
-    if has_frac_offset:
-        unit_slots = [
-            (
-                emit_idx,
-                offset + frac_shift + (emit_idx - 1) * step,
-                offset + frac_shift + emit_idx * step,
-                (emit_idx - 1) + whole_shift,
-                False,
-            )
-            for emit_idx in range(count + 1)
-        ]
-    else:
-        unit_slots = [
-            (
-                i,
-                offset + i * step,
-                offset + (i + 1) * step,
-                i + whole_shift,
-                True,
-            )
-            for i in range(count)
-        ]
-
-    for emit_idx, u0, u1, phase_idx, is_exact_grid in unit_slots:
+    for row_idx in range(num_rows):
         if is_horizontal:
-            unit_rect = [(x0 + u0, y0), (x0 + u1, y0), (x0 + u1, y1), (x0 + u0, y1)]
+            if edge == "top":
+                ry1 = y1 - row_idx * band
+                ry0 = y1 - (row_idx + 1) * band
+            else:
+                ry0 = y0 + row_idx * band
+                ry1 = y0 + (row_idx + 1) * band
+            rx0, rx1 = x0, x1
         else:
-            unit_rect = [(x0, y0 + u0), (x1, y0 + u0), (x1, y0 + u1), (x0, y0 + u1)]
+            if edge == "left":
+                rx1 = x1 - row_idx * band
+                rx0 = x1 - (row_idx + 1) * band
+            else:
+                rx0 = x0 + row_idx * band
+                rx1 = x0 + (row_idx + 1) * band
+            ry0, ry1 = y0, y1
 
-        edge_pos = _edge_travel_index(edge, emit_idx, count, spec.pieced_quilt_symmetry)
-        if spec.pieced_edge_symmetry != "none":
-            alt_pos = min(edge_pos, (count - 1) - edge_pos)
-            parity_idx = alt_pos
-        else:
-            alt_pos = edge_pos + whole_shift
-            parity_idx = phase_idx
-        is_center = (
-            is_exact_grid
-            and spec.pieced_edge_symmetry != "none"
-            and count % 2 == 1
-            and edge_pos == count // 2
-        )
-        unit_block = center_block if (is_center and center_block is not None) else pieced_block
+        eff_offset = raw_base_offset
+        if spec.pieced_center_half_offset:
+            eff_offset += 0.5 * step
+        if spec.pieced_row_half_offset and row_idx % 2 == 1:
+            eff_offset += 0.5 * step
 
-        def _clip_piece(poly: list[Point]) -> list[Point]:
-            clipped = poly
-            if has_frac_offset:
-                clipped = clip_polygon_to_convex(clipped, pieced_region_poly)
-                if len(clipped) < 3:
-                    return []
-            if spec.corner_style == "mitered" or has_frac_offset:
-                clipped = clip_polygon_to_convex(clipped, clip_poly)
-            return clipped
+        whole_shift = int(math.floor((eff_offset + 1e-9) / step))
+        frac_shift = eff_offset - whole_shift * step
+        if frac_shift >= step - 1e-6:
+            whole_shift += 1
+            frac_shift = 0.0
+        has_frac_offset = frac_shift > 1e-4
 
-        use_builtin_style = (
-            not (is_center and center_block is not None)
-            and spec.pieced_style not in ("block", "piano_keys")
-        )
-        style_patches = (
-            builtin_pieced_border_unit_patches(spec.pieced_style, parity_idx)
-            if use_builtin_style
-            else []
-        )
-
-        if unit_block is not None or style_patches:
-            src_patches = unit_block.patches if unit_block is not None else style_patches
-            for patch in src_patches:
-                transformed = transform_pieced_unit_points(
-                    patch.points,
-                    edge=edge,
-                    unit_index=emit_idx,
-                    unit_count=count,
-                    spec=spec,
+        if has_frac_offset:
+            unit_slots = [
+                (
+                    emit_idx,
+                    offset + frac_shift + (emit_idx - 1) * step,
+                    offset + frac_shift + emit_idx * step,
+                    (emit_idx - 1) + whole_shift,
+                    False,
                 )
-                mapped = map_patch_to_cell(transformed, unit_rect, rotation_deg=0)
-                clipped = _clip_piece(mapped)
+                for emit_idx in range(count + 1)
+            ]
+        else:
+            unit_slots = [
+                (
+                    i,
+                    offset + i * step,
+                    offset + (i + 1) * step,
+                    i + whole_shift,
+                    True,
+                )
+                for i in range(count)
+            ]
+
+        for emit_idx, u0, u1, phase_idx, is_exact_grid in unit_slots:
+            if is_horizontal:
+                unit_rect = [(rx0 + u0, ry0), (rx0 + u1, ry0), (rx0 + u1, ry1), (rx0 + u0, ry1)]
+            else:
+                unit_rect = [(rx0, ry0 + u0), (rx1, ry0 + u0), (rx1, ry0 + u1), (rx0, ry0 + u1)]
+
+            encoded_uid = encode_border_unit_index(row_idx, emit_idx)
+            edge_pos = _edge_travel_index(edge, emit_idx, count, spec.pieced_quilt_symmetry)
+            if spec.pieced_edge_symmetry != "none":
+                alt_pos = min(edge_pos, (count - 1) - edge_pos)
+                parity_idx = alt_pos + row_idx
+            else:
+                alt_pos = edge_pos + whole_shift
+                parity_idx = phase_idx + row_idx
+            is_center = (
+                is_exact_grid
+                and spec.pieced_edge_symmetry != "none"
+                and count % 2 == 1
+                and edge_pos == count // 2
+            )
+            unit_block = center_block if (is_center and center_block is not None) else pieced_block
+
+            def _clip_piece(poly: list[Point], has_frac: bool = has_frac_offset) -> list[Point]:
+                clipped = poly
+                if has_frac:
+                    clipped = clip_polygon_to_convex(clipped, pieced_region_poly)
+                    if len(clipped) < 3:
+                        return []
+                if spec.corner_style == "mitered" or has_frac:
+                    clipped = clip_polygon_to_convex(clipped, clip_poly)
+                return clipped
+
+            use_builtin_style = (
+                not (is_center and center_block is not None)
+                and spec.pieced_style not in ("block", "piano_keys")
+            )
+            style_patches = (
+                builtin_pieced_border_unit_patches(spec.pieced_style, parity_idx)
+                if use_builtin_style
+                else []
+            )
+
+            if unit_block is not None or style_patches:
+                src_patches = unit_block.patches if unit_block is not None else style_patches
+                for patch in src_patches:
+                    transformed = transform_pieced_unit_points(
+                        patch.points,
+                        edge=edge,
+                        unit_index=emit_idx,
+                        unit_count=count,
+                        spec=spec,
+                        row_index=row_idx,
+                        unit_override_key=encoded_uid,
+                    )
+                    mapped = map_patch_to_cell(transformed, unit_rect, rotation_deg=0)
+                    clipped = _clip_piece(mapped)
+                    if len(clipped) >= 3:
+                        ov_key = border_patch_override_key(
+                            "edge", edge, encoded_uid, patch.patch_index
+                        )
+                        fab = spec.pieced_patch_overrides.get(
+                            ov_key
+                        ) or _resolve_border_slot_fabric(spec, patch.color_slot, fallback_fab)
+                        pieces.append(
+                            BorderPiece(
+                                region_kind="edge",
+                                region_name=edge,
+                                points=clipped,
+                                fabric_id=fab,
+                                color_slot=patch.color_slot,
+                                unit_index=encoded_uid,
+                                fpp_label=patch.fpp_display_label(),
+                                patch_index=patch.patch_index,
+                                row_index=row_idx,
+                            )
+                        )
+            else:
+                clipped = _clip_piece(unit_rect)
                 if len(clipped) >= 3:
-                    ov_key = border_patch_override_key("edge", edge, emit_idx, patch.patch_index)
-                    fab = spec.pieced_patch_overrides.get(ov_key) or _resolve_border_slot_fabric(
-                        spec, patch.color_slot, fallback_fab
+                    slot = 1 if (alt_pos + row_idx) % 2 == 0 else 2
+                    ov_key = border_patch_override_key("edge", edge, encoded_uid, 0)
+                    fab = spec.pieced_patch_overrides.get(ov_key) or (
+                        slot1_fab if slot == 1 else slot2_fab
                     )
                     pieces.append(
                         BorderPiece(
@@ -631,32 +710,12 @@ def build_pieced_edge_pieces(
                             region_name=edge,
                             points=clipped,
                             fabric_id=fab,
-                            color_slot=patch.color_slot,
-                            unit_index=emit_idx,
-                            fpp_label=patch.fpp_display_label(),
-                            patch_index=patch.patch_index,
+                            color_slot=slot,
+                            unit_index=encoded_uid,
+                            patch_index=0,
+                            row_index=row_idx,
                         )
                     )
-        else:
-            # Classic Piano Keys / alternating strip units
-            clipped = _clip_piece(unit_rect)
-            if len(clipped) >= 3:
-                slot = 1 if alt_pos % 2 == 0 else 2
-                ov_key = border_patch_override_key("edge", edge, emit_idx, 0)
-                fab = spec.pieced_patch_overrides.get(ov_key) or (
-                    slot1_fab if slot == 1 else slot2_fab
-                )
-                pieces.append(
-                    BorderPiece(
-                        region_kind="edge",
-                        region_name=edge,
-                        points=clipped,
-                        fabric_id=fab,
-                        color_slot=slot,
-                        unit_index=emit_idx,
-                        patch_index=0,
-                    )
-                )
 
     if offset > 1e-4:
         _emit_spacer(offset + count * step, span)

@@ -23,6 +23,9 @@ from gracie_blue.models import (
     BORDER_EDGE_SHAPES,
     BORDER_STRIP_ORIENTATION_LABELS,
     BORDER_STRIP_ORIENTATIONS,
+    STRIP_STYLE_LABELS,
+    STRIP_STYLES,
+    STRIP_WIDTH_PRESETS_IN,
     Block,
     BorderEdgeShape,
     BorderFillMode,
@@ -32,6 +35,7 @@ from gracie_blue.models import (
     Fabric,
     GridLayer,
     GridSpec,
+    StripStyle,
 )
 from gracie_blue.ui.dialogs.new_quilt import GRID_TYPE_LABELS
 from gracie_blue.ui.fabric_color_picker import FabricColorPickerDialog
@@ -82,6 +86,30 @@ class AddGridLayerDialog(QDialog):
         self.exact_60_check = QCheckBox("Exact 60° Proportion")
         self.exact_60_check.setChecked(True)
         self._syncing_60: bool = False
+        self._syncing_strip: bool = False
+
+        self.strip_style_combo = QComboBox()
+        for style in STRIP_STYLES:
+            self.strip_style_combo.addItem(STRIP_STYLE_LABELS[style], style)
+
+        self.strip_preset_combo = QComboBox()
+        self.strip_preset_combo.addItem("Custom Width", None)
+        for label, _cut_w, fin_w in STRIP_WIDTH_PRESETS_IN:
+            self.strip_preset_combo.addItem(label, fin_w)
+
+        self.strip_width_spin = QDoubleSpinBox()
+        self.strip_width_spin.setRange(0.5, 18.0)
+        self.strip_width_spin.setDecimals(2)
+        self.strip_width_spin.setSingleStep(0.25)
+        self.strip_width_spin.setSuffix(" in")
+        self.strip_width_spin.setValue(2.0)
+
+        self.strip_seg_length_spin = QDoubleSpinBox()
+        self.strip_seg_length_spin.setRange(0.5, 48.0)
+        self.strip_seg_length_spin.setDecimals(2)
+        self.strip_seg_length_spin.setSingleStep(0.5)
+        self.strip_seg_length_spin.setSuffix(" in")
+        self.strip_seg_length_spin.setValue(12.0)
 
         form = QFormLayout()
         self._grid_form = form
@@ -94,6 +122,11 @@ class AddGridLayerDialog(QDialog):
         form.addRow("Cell Width:", self.cell_width_spin)
         form.addRow("Cell Height:", self.cell_height_spin)
         form.addRow("", self.exact_60_check)
+        form.addRow("Strip Style:", self.strip_style_combo)
+        form.addRow("Strip Preset:", self.strip_preset_combo)
+        form.addRow("Strip Fin. Width:", self.strip_width_spin)
+        form.addRow("Segment Length:", self.strip_seg_length_spin)
+        self.strip_preset_combo.setCurrentIndex(1)
 
         buttons = QDialogButtonBox(
             QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
@@ -109,6 +142,8 @@ class AddGridLayerDialog(QDialog):
         self.cell_width_spin.valueChanged.connect(self._on_width_changed)
         self.cell_height_spin.valueChanged.connect(self._on_height_changed)
         self.exact_60_check.toggled.connect(self._on_exact_60_toggled)
+        self.strip_preset_combo.currentIndexChanged.connect(self._on_strip_preset_changed)
+        self.strip_width_spin.valueChanged.connect(self._on_strip_width_changed)
         self._sync_height_enabled()
 
     @staticmethod
@@ -145,11 +180,39 @@ class AddGridLayerDialog(QDialog):
         if checked:
             self._on_width_changed()
 
+    def _on_strip_preset_changed(self) -> None:
+        if self._syncing_strip:
+            return
+        fin_w = self.strip_preset_combo.currentData()
+        if isinstance(fin_w, (int, float)):
+            self._syncing_strip = True
+            try:
+                self.strip_width_spin.setValue(float(fin_w))
+            finally:
+                self._syncing_strip = False
+
+    def _on_strip_width_changed(self) -> None:
+        if self._syncing_strip:
+            return
+        val = self.strip_width_spin.value()
+        match_idx = 0
+        for idx in range(1, self.strip_preset_combo.count()):
+            pdata = self.strip_preset_combo.itemData(idx)
+            if isinstance(pdata, (int, float)) and abs(float(pdata) - val) < 0.02:
+                match_idx = idx
+                break
+        self._syncing_strip = True
+        try:
+            self.strip_preset_combo.setCurrentIndex(match_idx)
+        finally:
+            self._syncing_strip = False
+
     def _sync_height_enabled(self) -> None:
         gtype = str(self.grid_type_combo.currentData())
         is_modular = gtype == "modular"
+        is_strip = gtype == "strip"
         uses_height = gtype in ("square", "diamond", "triangle", "tumbler")
-        has_orient = gtype in ("hex", "triangle")
+        has_orient = gtype in ("hex", "triangle", "strip")
         is_tri_or_dia = gtype in ("triangle", "diamond")
 
         self.orientation_combo.blockSignals(True)
@@ -160,6 +223,9 @@ class AddGridLayerDialog(QDialog):
         elif gtype == "triangle":
             self.orientation_combo.addItem("Horizontal (Up / Down)", "horizontal")
             self.orientation_combo.addItem("Vertical (Left / Right)", "vertical")
+        elif gtype == "strip":
+            self.orientation_combo.addItem("Horizontal Strips", "horizontal")
+            self.orientation_combo.addItem("Vertical Strips", "vertical")
         else:
             self.orientation_combo.addItem("Standard", "default")
         self.orientation_combo.blockSignals(False)
@@ -169,11 +235,15 @@ class AddGridLayerDialog(QDialog):
 
         for field, enabled in (
             (self.orientation_combo, has_orient),
-            (self.cols_spin, not is_modular),
-            (self.rows_spin, not is_modular),
-            (self.cell_width_spin, not is_modular),
-            (self.cell_height_spin, uses_height and not is_modular),
+            (self.cols_spin, not is_modular and not is_strip),
+            (self.rows_spin, not is_modular and not is_strip),
+            (self.cell_width_spin, not is_modular and not is_strip),
+            (self.cell_height_spin, uses_height and not is_modular and not is_strip),
             (self.exact_60_check, is_tri_or_dia),
+            (self.strip_style_combo, is_strip),
+            (self.strip_preset_combo, is_strip),
+            (self.strip_width_spin, is_strip),
+            (self.strip_seg_length_spin, is_strip),
         ):
             field.setEnabled(enabled)
             lbl = self._grid_form.labelForField(field)
@@ -184,8 +254,11 @@ class AddGridLayerDialog(QDialog):
         gtype = str(self.grid_type_combo.currentData())
         orient = (
             str(self.orientation_combo.currentData() or "default")
-            if gtype in ("hex", "triangle")
+            if gtype in ("hex", "triangle", "strip")
             else "default"
+        )
+        strip_style: StripStyle = (
+            str(self.strip_style_combo.currentData() or "jelly_roll")  # type: ignore[assignment]
         )
         return (
             self.name_edit.text().strip() or "Custom Grid",
@@ -196,6 +269,11 @@ class AddGridLayerDialog(QDialog):
                 cell_width_in=self.cell_width_spin.value(),
                 cell_height_in=self.cell_height_spin.value(),
                 orientation=orient,
+                strip_style=strip_style if gtype == "strip" else "jelly_roll",
+                strip_width_in=self.strip_width_spin.value() if gtype == "strip" else 2.0,
+                strip_segment_length_in=(
+                    self.strip_seg_length_spin.value() if gtype == "strip" else 12.0
+                ),
             ),
         )
 

@@ -7,6 +7,7 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QLabel,
     QPushButton,
+    QSpinBox,
     QVBoxLayout,
     QWidget,
 )
@@ -192,6 +193,44 @@ class BorderSectionMixin:
             "continuous turned border unit, or a dedicated rotated corner block"
         )
 
+        self.border_pieced_rows_spin = QSpinBox()
+        self.border_pieced_rows_spin.setRange(1, 6)
+        self.border_pieced_rows_spin.setValue(1)
+        self.border_pieced_rows_spin.setToolTip(
+            "Stack 1 to 6 radial rows of pieced units inside this border thickness"
+        )
+
+        self.border_pieced_row_rot_combo = QComboBox()
+        for label, deg in (
+            ("None (0°)", 0),
+            ("90° CW", 90),
+            ("180°", 180),
+            ("270° (90° CCW)", 270),
+        ):
+            self.border_pieced_row_rot_combo.addItem(label, deg)
+        self.border_pieced_row_rot_combo.setToolTip(
+            "Rotate every alternating radial row (when Pieced Rows ≥ 2)"
+        )
+
+        self.border_pieced_row_mirror_check = QCheckBox("Mirror alternate rows radially")
+        self.border_pieced_row_stagger_check = QCheckBox("Half-unit stagger alternate rows")
+        self.border_pieced_center_half_check = QCheckBox("Center half-unit repeat offset")
+        self.border_pieced_center_half_check.setToolTip(
+            "Shift pieced units by ½ Unit Length along each edge for brick-style alignment"
+        )
+
+        self.scrappy_border_btn = QPushButton("Scrappy Border Fabrics…")
+        self.scrappy_border_btn.setToolTip(
+            "Randomize or cycle fabrics from a saved palette or stash across all border units"
+        )
+        self.scrappy_border_btn.clicked.connect(
+            lambda: (
+                self.scrappy_border_requested.emit(self._current_layer_id)
+                if self._current_layer_id is not None
+                else None
+            )
+        )
+
         self.border_corner_block_combo = QComboBox()
         self.border_corner_block_combo.setToolTip(
             "Block used in the 4 corners for Cornerstone or Dedicated Corner Unit mode"
@@ -268,10 +307,16 @@ class BorderSectionMixin:
         form.addRow("Border Style:", self.border_pieced_style_combo)
         form.addRow("Pieced Unit:", self.border_pieced_block_combo)
         form.addRow("Unit Length:", self.border_pieced_unit_spin)
+        form.addRow("Pieced Rows:", self.border_pieced_rows_spin)
+        form.addRow("Alt Row Rotation:", self.border_pieced_row_rot_combo)
+        form.addRow("", self.border_pieced_row_mirror_check)
+        form.addRow("", self.border_pieced_row_stagger_check)
         form.addRow("Start Offset:", self._border_offset_row)
+        form.addRow("", self.border_pieced_center_half_check)
         form.addRow("", self.border_pieced_lock_check)
         form.addRow("Unit Fit:", self.border_fit_status_label)
         form.addRow("", self.fit_border_units_btn)
+        form.addRow("", self.scrappy_border_btn)
         form.addRow("Base Rotation:", self.border_pieced_base_rot_combo)
         form.addRow("Alternate Rotation:", self.border_pieced_alt_rot_combo)
         form.addRow("Edge Symmetry:", self.border_pieced_edge_sym_combo)
@@ -313,6 +358,13 @@ class BorderSectionMixin:
             self._on_border_spec_widget_changed
         )
         self.border_pieced_unit_spin.valueChanged.connect(self._on_border_spec_widget_changed)
+        self.border_pieced_rows_spin.valueChanged.connect(self._on_border_spec_widget_changed)
+        self.border_pieced_row_rot_combo.currentIndexChanged.connect(
+            self._on_border_spec_widget_changed
+        )
+        self.border_pieced_row_mirror_check.toggled.connect(self._on_border_spec_widget_changed)
+        self.border_pieced_row_stagger_check.toggled.connect(self._on_border_spec_widget_changed)
+        self.border_pieced_center_half_check.toggled.connect(self._on_border_spec_widget_changed)
         self.border_pieced_offset_spin.valueChanged.connect(self._on_border_spec_widget_changed)
         self.border_pieced_lock_check.toggled.connect(self._on_border_spec_widget_changed)
         self.border_pieced_base_rot_combo.currentIndexChanged.connect(
@@ -459,16 +511,31 @@ class BorderSectionMixin:
         for field in (
             self.border_pieced_style_combo,
             self.border_pieced_unit_spin,
+            self.border_pieced_rows_spin,
             self._border_offset_row,
+            self.border_pieced_center_half_check,
             self.border_pieced_lock_check,
             self.border_fit_status_label,
             self.fit_border_units_btn,
+            self.scrappy_border_btn,
             self.border_pieced_base_rot_combo,
             self.border_pieced_alt_rot_combo,
             self.border_pieced_edge_sym_combo,
             self.border_pieced_quilt_sym_combo,
         ):
             sync_form_row_enabled(bf, field, is_pieced, disabled_reason=pieced_reason)
+        is_multi_row = is_pieced and self.border_pieced_rows_spin.value() >= 2
+        row_reason = (
+            "Set Pieced Rows ≥ 2 to configure alternating row alignment"
+            if is_pieced
+            else pieced_reason
+        )
+        for field in (
+            self.border_pieced_row_rot_combo,
+            self.border_pieced_row_mirror_check,
+            self.border_pieced_row_stagger_check,
+        ):
+            sync_form_row_enabled(bf, field, is_multi_row, disabled_reason=row_reason)
         sync_form_row_enabled(
             bf,
             self.border_pieced_block_combo,
@@ -624,6 +691,11 @@ class BorderSectionMixin:
             pieced_style=self.border_pieced_style_combo.currentData() or "block",
             pieced_start_offset_in=self.border_pieced_offset_spin.inches(),
             pieced_patch_overrides=dict(existing.pieced_patch_overrides),
+            pieced_rows=self.border_pieced_rows_spin.value(),
+            pieced_row_alt_rotation_deg=int(self.border_pieced_row_rot_combo.currentData() or 0),
+            pieced_row_mirror=self.border_pieced_row_mirror_check.isChecked(),
+            pieced_row_half_offset=self.border_pieced_row_stagger_check.isChecked(),
+            pieced_center_half_offset=self.border_pieced_center_half_check.isChecked(),
             target_layer_id=self.border_target_combo.currentData(),
         )
         self._refresh_border_fit_status(updated)

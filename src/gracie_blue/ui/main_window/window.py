@@ -46,6 +46,7 @@ from gracie_blue.ui.main_window.layers import MainWindowLayersMixin
 from gracie_blue.ui.main_window.menus_toolbars import MainWindowMenusMixin
 from gracie_blue.ui.main_window.modular_fill import MainWindowModularFillMixin
 from gracie_blue.ui.main_window.palettes import MainWindowPalettesMixin
+from gracie_blue.ui.main_window.pattern_fill import MainWindowPatternFillMixin
 from gracie_blue.ui.main_window.settings_theme import MainWindowSettingsMixin
 from gracie_blue.ui.main_window.workflow_extras import MainWindowWorkflowMixin
 from gracie_blue.ui.palette import AssetPaletteWidget
@@ -71,6 +72,7 @@ class MainWindow(
     MainWindowFussyCutMixin,
     MainWindowLayerGroupsMixin,
     MainWindowPalettesMixin,
+    MainWindowPatternFillMixin,
     MainWindowExportMixin,
     MainWindowFileOpsMixin,
     QMainWindow,
@@ -446,12 +448,16 @@ class MainWindow(
         self.properties_panel.border_corner_block_changed.connect(self.set_border_corner_block)
         self.properties_panel.fit_quilt_bounds_requested.connect(self.fit_quilt_bounds_to_layers)
         self.properties_panel.fit_grid_units_requested.connect(self.fit_grid_units_to_inner_body)
+        self.properties_panel.fill_strip_palette_requested.connect(
+            self.open_fill_strip_palette_dialog
+        )
         self.properties_panel.fit_border_units_requested.connect(
             self.fit_pieced_border_whole_units
         )
         self.properties_panel.reset_border_unit_rotations_requested.connect(
             self.reset_pieced_border_unit_rotations
         )
+        self.properties_panel.scrappy_border_requested.connect(self.open_scrappy_border_dialog)
         self.properties_panel.reset_border_patch_colors_requested.connect(
             self.reset_pieced_border_patch_colors
         )

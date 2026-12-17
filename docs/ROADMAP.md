@@ -16,28 +16,21 @@ For completed Milestones 1–23 & 26, SQLite schema (`library.db`), and `.gracie
 
 ## Planned Work — Re-Prioritized Roadmap (Phases 5–6)
 
-*Milestones 1–23, 26, 28–30, 32, and 34–36 are complete; see [history/MILESTONES_DONE.md](history/MILESTONES_DONE.md) and Completed Reference below.*
+*Milestones 1–23, 26–32, and 34–36 are complete; see [history/MILESTONES_DONE.md](history/MILESTONES_DONE.md) and Completed Reference below.*
 
 ### Tier 1 — Studio Polish, Visual Identity & Flagship Refinements (Phase 5A) *(Done)*
 
 *Land shared theme tokens, semantic button roles, scrollbars, and flagship studio refinements first so every subsequent milestone inherits the upgraded studio shell without rework. Milestones 34, 35, and 36 are complete (see Completed Reference below).*
 
-### Tier 2 — Core Quilting Layout & Palette Power (Phase 5B)
+### Tier 2 — Core Quilting Layout & Palette Power (Phase 5B) *(Done)*
 
-*Layer Relationships (M30) and Reusable Palettes & Expanded Colorways (M32) are complete. Land the shared Sequence, Symmetry & Scrappy Engine (M27) next, followed by Strip Quilt Grids (M31) reusing M27's symmetry engine.*
-
-27. **Milestone 27 — Shared Layout Pattern, Symmetry & Scrappy Engine (Grids, Selections & Pieced Borders) *(Planned — Next)*:**
-    - **Unified Sequence & Symmetry Engine:** Support alternating block sequences (`A-B`, `A-A-B`), Pinwheel 4-patch rotation, Mirror H/V/4-Way, Diagonal/Brick fills, and seeded Scrappy fabric cycling powered by M32 palettes or stash across **Grid Layouts**, **Canvas Selections**, and **Pieced Borders**.
-    - **Multi-Row Pieced Borders & Half-Unit Offset:** Stack 2+ rows of units per border layer with per-row rotation/mirroring, plus half-unit repeat offset so units center on each edge.
-
-31. **Milestone 31 — Strip Quilt Grids & Measurements *(Planned)*:**
-    - **Strip Quilt Geometry (`geometry/grid/`):** Strip-pieced, jelly-roll, brick, and bargello-style grids with configurable strip widths (including `1.5"` / `2.5"` presets), variable strip lengths, M27 symmetry modes, and WOF strip cutting math.
+*Layer Relationships (M30), Strip Quilt Grids & Measurements (M31), Reusable Palettes & Expanded Colorways (M32), and the Shared Sequence, Symmetry & Scrappy Engine (M27) are all complete (see Completed Reference below).*
 
 ### Tier 3 — Workshops, Unified Pipeline & Manufacturing Exports (Phase 6)
 
 *Finish the final asset workshop (M25) so M33's unified piece collector, Pre-Flight Check, and Start Screen archetypes cover every layer and asset type in one pass, feeding directly into M24.*
 
-25. **Milestone 25 — Dedicated Appliqué Motif Designer Workshop & Reusable Motifs Library *(Planned)*:**
+25. **Milestone 25 — Dedicated Appliqué Motif Designer Workshop & Reusable Motifs Library *(Planned — Next)*:**
     - **Reusable `AppliqueMotif` Library & Palette Tab:** Store multi-piece appliqué motifs as first-class assets in SQLite alongside Blocks and FPP Patterns, with a dedicated **Motifs** tab in the Library palette, starter motifs, `.graciemotif` pack import/export, and one-click stamping & recoloring onto Freeform/Background layers.
     - **Appliqué Motif Designer Workshop:** Built on the shared designer shell (M28/M34) with Bezier curve handles, `4×` / `8×` radial wreath symmetry, Grouping/Ungrouping, Boolean Weld & Punch Hole, and optional underlap bulk-trimming.
     - *Candidate optional dependency (pending explicit user approval):* `shapely` (shared with M24 for exact polygon booleans and seam-allowance offsetting).
@@ -66,6 +59,10 @@ For completed Milestones 1–23 & 26, SQLite schema (`library.db`), and `.gracie
     - **Lock Unit Size & Fit Whole Units (Spacer Border Math):** Exact `pieced_unit_length_in`, live mismatch warning, and one-click **Fit Whole Units** spacer-border math.
     - **Unit Rotation, Symmetry, Overlap Order & Corner Modes:** Base/alternate/per-unit rotations, edge & around-quilt symmetry, butt-corner overlap orientations (`top_bottom_full`, `sides_full`, `pinwheel_*`), and `cornerstone` / `continuous` / `dedicated_corner` modes synced across canvas, exports, yardage, cutting checklist, and PDFs.
 
+27. **Milestone 27 — Shared Layout Pattern, Symmetry & Scrappy Engine *(Done)*:**
+    - **Unified Sequence, Symmetry & Scrappy Engine (`operations/pattern_engine.py`, `ui/pattern_layout_dialog.py`, `ui/main_window/pattern_fill.py`):** Added 9 sequence modes (`uniform`, `checkerboard`, `row_ab`, `col_ab`, `aab`, `abb`, `diagonal`, `brick`, `abc`), 7 symmetry modes (`pinwheel`, `mirror_h/v/4way`, `quilt_mirror_4way`, `alt_180`), and 4 deterministic/seeded scrappy cycle modes (`random`, `sequential`, `row_cycle`, `diagonal_cycle`) powered by M32 saved palettes & stash across full **Grid Layouts**, **Canvas Selections**, and **Pieced Borders** (`Edit → Layout Helpers`).
+    - **Multi-Row Pieced Borders & Half-Unit Stagger (`BorderSpec.pieced_rows`, `geometry/border_pieced.py`, `ui/properties_panel/border_section.py`):** Stack 1–6 radial pieced border rows with per-row alternate rotation, radial mirroring, alternate-row half-unit stagger, center half-unit repeat offset, encoded row unit IDs (`encode_border_unit_index`), `.gracie` persistence, and **Scrappy Border Fabrics…** controls.
+
 28. **Milestone 28 — Designer UX Consistency Pass & Shared Studio Shell *(Done)*:**
     - **Shared Designer Chrome (`ui/designer_common/`):** Extracted common tool rail, contextual options bar, resizable `QSplitter` inspector, zoom/pan controls, dynamic `> 6` color slots, Eyedropper (`I` / `Alt+Click`), `Hide Ref (H)`, spinbox-safe shortcut guard, and consistent **Save** / **Save As New** / **Save & Use/Place** footer semantics across Block Designer and FPP Designer.
     - **Code Modularity:** Split right-hand inspectors (`block_designer/inspector.py`, `fpp_designer/inspector.py`) so both designer dialogs stay under ~800 lines and are ready for Milestone 25 (Appliqué Motif Designer).
@@ -78,6 +75,10 @@ For completed Milestones 1–23 & 26, SQLite schema (`library.db`), and `.gracie
     - **Grid-Bound Borders (`BorderSpec.target_layer_id`, `geometry/borders.py`):** Attach single or stacked `BorderLayer`s to a specific `GridLayer` (`sync_grid_bound_borders`) in `AddBorderDialog` and `PropertiesPanelWidget`, automatically following grid moves/resizes and detaching cleanly if the grid is deleted.
     - **Layer Grouping (`LayerGroup`, `operations/layer_relationships.py`, `ui/layers_panel*.py`):** Collapsible group folders in the Layers panel to move (z-order and spatial X/Y without double-shifting bound borders), hide/show, lock/unlock, rename, duplicate (remapping intra-group targets), or ungroup with full undo/redo and `.gracie` persistence.
     - **Non-Blocking Layer Overlap Warnings (`detect_layer_overlaps`):** Decomposes hollow borders into 4 edge strips so valid framing borders, `BackgroundLayer`, `ReferenceLayer`, and `FreeformLayer` never trigger false positives, while surfacing unexpected visible Grid/Border/FPP overlaps in a theme-aware banner and `Details ▾` quick-action menu.
+
+31. **Milestone 31 — Strip Quilt Grids & Measurements *(Done)*:**
+    - **Strip Quilt Geometry (`models/layers.py`, `geometry/grid/strip.py`, `storage/project_io.py`):** First-class `"strip"` grid (`StripGrid`) supporting 5 strip styles (`jelly_roll`, `brick`, `bargello`, `rail_fence`, `variable`), horizontal/vertical direction, precut presets (`1.5"` Honeybun, `2.5"` Jelly Roll, `3.5"`, `4.5"`, `5.0"`), variable widths/lengths, brick stagger, bargello amplitude, rail count, and 5 strip symmetry modes (`none`, `mirror_h`, `mirror_v`, `mirror_4way`, `wave_repeat`).
+    - **WOF Strip Cutting & M32 Palette Fill (`operations/strip_cutting.py`, `operations/pattern_engine.py`, `operations/yardage.py`, `ui/`):** Added FFD Width-of-Fabric bin-packing (`compute_strip_cut_plan`) and Jelly Roll strip equivalents surfaced in `YardageDialog` & text reports, `fill_strip_grid_from_palette` powered by M32 saved `ColorPalette`s, symmetric click-painting, and strip controls in `NewQuiltDialog`, `AddGridLayerDialog`, `PropertiesPanelWidget`, and PNG/SVG export (`tests/ui/test_milestone31_strip_quilt_grids.py`).
 
 32. **Milestone 32 — Reusable Color Palettes & Expanded Colorways *(Done)*:**
     - **Saved Color Palettes (`ColorPalette` / `ColorPaletteEntry`, SQLite schema v5 `storage/library/palettes.py`, `starter_catalog.py`):** First-class reusable palette assets with 5 curated starters, automatic Sketch Color fallback if linked fabrics are deleted, `PaletteBuilderDialog` (library, stash, quilt, photo, and 6 HSV/CIELAB harmony generators), and a sidebar `"Palettes"` tab (`SavedPalettesTabWidget`) supporting 1-click **Apply to Quilt / Selection** (`value_matched`, `slot_order`, `frequency`).

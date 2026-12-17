@@ -6,6 +6,7 @@ from gracie_blue.geometry.grid.hex_triangle import HexGrid, TriangleGrid
 from gracie_blue.geometry.grid.modular import ModularGrid
 from gracie_blue.geometry.grid.onpoint_diamond import DiamondGrid, OnPointGrid
 from gracie_blue.geometry.grid.square import SquareGrid
+from gracie_blue.geometry.grid.strip import StripGrid
 from gracie_blue.geometry.grid.wedding_ring import WeddingRingGrid
 from gracie_blue.models.layers import GridSpec, RectBounds
 
@@ -36,6 +37,8 @@ def create_grid_geometry(
         return AppleCoreGrid.from_spec(spec, canvas_bounds=canvas_bounds)
     if spec.grid_type == "tumbler":
         return TumblerGrid.from_spec(spec, canvas_bounds=canvas_bounds)
+    if spec.grid_type == "strip":
+        return StripGrid.from_spec(spec, canvas_bounds=canvas_bounds)
     raise ValueError(f"Unsupported grid_type: {spec.grid_type!r}.")
 
 

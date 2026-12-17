@@ -71,6 +71,7 @@ from gracie_blue.ui.layers_panel import LayersPanelWidget
 from gracie_blue.ui.main_window import MainWindow
 from gracie_blue.ui.palette import AssetPaletteWidget, FabricListModel
 from gracie_blue.ui.palette_builder_dialog import PaletteBuilderDialog
+from gracie_blue.ui.pattern_layout_dialog import PatternLayoutDialog, PatternPreviewWidget
 from gracie_blue.ui.photo_quilt_dialog import PhotoToQuiltDialog
 from gracie_blue.ui.properties_panel import CollapsibleSection, PropertiesPanelWidget
 from gracie_blue.ui.rulers import CanvasRulerContainer, CanvasRulerWidget
@@ -164,6 +165,8 @@ __all__ = [
     "NewQuiltDialog",
     "PaletteBuilderDialog",
     "PatchGraphicsItem",
+    "PatternLayoutDialog",
+    "PatternPreviewWidget",
     "PhotoToQuiltDialog",
     "ProjectSpecDialog",
     "PropertiesPanelWidget",

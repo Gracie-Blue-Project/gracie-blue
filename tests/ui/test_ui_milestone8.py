@@ -253,7 +253,7 @@ def test_scrappy_randomize_palette_filter_and_consistent_background(
         slot1_names.add(fg_fab.name)
     assert len(slot1_names) >= 2
 
-    # Verify ScrappyRandomizeDialog exposes all 5 pools & background controls cleanly
+    # Verify ScrappyRandomizeDialog exposes the 5 base pools + saved palettes & bg controls
     pools = main_window._scrappy_fabric_pools()
     dlg = ScrappyRandomizeDialog(
         source_pools=pools,
@@ -261,7 +261,9 @@ def test_scrappy_randomize_palette_filter_and_consistent_background(
         target_summary="Target: All 16 filled cell(s)",
         parent=main_window,
     )
-    assert dlg.source_combo.count() == 5
+    combo_keys = {dlg.source_combo.itemData(i) for i in range(dlg.source_combo.count())}
+    assert {"visible_palette", "in_stash", "favorites", "in_quilt", "all_library"} <= combo_keys
+    assert dlg.source_combo.count() >= 5
     assert dlg.keep_background_slot() == 2
     assert {f.name for f in dlg.selected_fabrics()} == visible_names
     dlg.keep_bg_check.setChecked(False)

@@ -19,11 +19,21 @@ GRID_TYPES: tuple[str, ...] = (
     "clamshell",
     "apple_core",
     "tumbler",
+    "strip",
 )
 
 BLOCK_GRID_TYPES: frozenset[str] = frozenset({"square", "on_point", "modular"})
 FABRIC_ONLY_GRID_TYPES: frozenset[str] = frozenset(
-    {"hex", "diamond", "triangle", "wedding_ring", "clamshell", "apple_core", "tumbler"}
+    {
+        "hex",
+        "diamond",
+        "triangle",
+        "wedding_ring",
+        "clamshell",
+        "apple_core",
+        "tumbler",
+        "strip",
+    }
 )
 TEMPLATE_GRID_TYPES: frozenset[str] = frozenset(
     {"clamshell", "apple_core", "tumbler", "wedding_ring", "hex", "triangle", "diamond"}
