@@ -2,10 +2,11 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from PySide6.QtCore import QSettings, Qt, QTimer
+from PySide6.QtCore import QChildEvent, QEvent, QSettings, Qt, QTimer
 from PySide6.QtWidgets import (
     QDockWidget,
     QMainWindow,
+    QTabBar,
     QTabWidget,
     QWidget,
 )
@@ -215,15 +216,15 @@ class MainWindow(
 
         # Left sidebar independent tabbable asset panels (Blocks, FPP, Fabrics, Colors, Palettes)
         self.palette = AssetPaletteWidget(self, detached_panels=True)
-        self.blocks_dock = _make_dock("Blocks", "BlocksDock", self.palette.blocks_panel, min_w=220)
-        self.fpp_dock = _make_dock("FPP", "FppDock", self.palette.fpp_panel, min_w=220)
-        self.motifs_dock = _make_dock("Motifs", "MotifsDock", self.palette.motifs_panel, min_w=220)
+        self.blocks_dock = _make_dock("Blocks", "BlocksDock", self.palette.blocks_panel, min_w=240)
+        self.fpp_dock = _make_dock("FPP", "FppDock", self.palette.fpp_panel, min_w=240)
+        self.motifs_dock = _make_dock("Motifs", "MotifsDock", self.palette.motifs_panel, min_w=240)
         self.fabrics_dock = _make_dock(
-            "Fabrics", "FabricsDock", self.palette.fabrics_panel, min_w=220
+            "Fabrics", "FabricsDock", self.palette.fabrics_panel, min_w=240
         )
-        self.colors_dock = _make_dock("Colors", "ColorsDock", self.palette.colors_panel, min_w=220)
+        self.colors_dock = _make_dock("Colors", "ColorsDock", self.palette.colors_panel, min_w=240)
         self.palettes_dock = _make_dock(
-            "Palettes", "PalettesDock", self.palette.palettes_panel, min_w=220
+            "Palettes", "PalettesDock", self.palette.palettes_panel, min_w=240
         )
         self.palette.bind_panel_docks(
             blocks_dock=self.blocks_dock,
@@ -236,22 +237,22 @@ class MainWindow(
 
         # Right sidebar independent tabbable panels (Layers, History, Inspector, Transform, Quilt)
         self.layers_panel = LayersPanelWidget(self)
-        self.layers_dock = _make_dock("Layers", "LayersDock", self.layers_panel, min_w=260)
+        self.layers_dock = _make_dock("Layers", "LayersDock", self.layers_panel, min_w=265)
 
         self.history_panel = HistoryPanelWidget(self)
-        self.history_dock = _make_dock("History", "HistoryDock", self.history_panel, min_w=240)
+        self.history_dock = _make_dock("History", "HistoryDock", self.history_panel, min_w=265)
 
         self.properties_panel = PropertiesPanelWidget(self, detached_panels=True)
         self.properties_dock = _make_dock(
-            "Inspector", "PropertiesDock", self.properties_panel, min_w=260
+            "Inspector", "PropertiesDock", self.properties_panel, min_w=265
         )
         assert self.properties_panel.transform_panel is not None
         assert self.properties_panel.quilt_panel is not None
         self.transform_dock = _make_dock(
-            "Transform", "TransformDock", self.properties_panel.transform_panel, min_w=250
+            "Transform", "TransformDock", self.properties_panel.transform_panel, min_w=265
         )
         self.quilt_dock = _make_dock(
-            "Quilt", "QuiltDock", self.properties_panel.quilt_panel, min_w=250
+            "Quilt", "QuiltDock", self.properties_panel.quilt_panel, min_w=265
         )
 
         self._apply_default_dock_layout("design")
@@ -782,3 +783,12 @@ class MainWindow(
         self._sync_history_actions()
         self.statusBar().showMessage("Cleared undo history (pinned snapshots kept)", 2500)
         return True
+
+    def childEvent(self, event: QChildEvent) -> None:
+        super().childEvent(event)
+        if event.type() == QEvent.Type.ChildAdded and isinstance(event.child(), QTabBar):
+            tb = event.child()
+            assert isinstance(tb, QTabBar)
+            tb.setElideMode(Qt.TextElideMode.ElideNone)
+            tb.setExpanding(True)
+            tb.setUsesScrollButtons(True)

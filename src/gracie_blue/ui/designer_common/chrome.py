@@ -178,12 +178,19 @@ def configure_compact_combo(
     *,
     min_chars: int = 10,
     max_width: int | None = None,
+    expand: bool | None = None,
 ) -> QComboBox:
-    """Prevent long combo items from inflating horizontal minimum size hints."""
+    """Prevent long combo items from inflating min width while letting form combos expand."""
     combo.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
     combo.setMinimumContentsLength(max(4, int(min_chars)))
     if max_width is not None:
         combo.setMaximumWidth(int(max_width))
+    should_expand = (max_width is None) if expand is None else bool(expand)
+    if should_expand:
+        combo.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+    view = combo.view()
+    if view is not None:
+        view.setTextElideMode(Qt.TextElideMode.ElideNone)
     return combo
 
 

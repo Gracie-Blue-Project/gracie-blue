@@ -32,13 +32,11 @@ def test_default_data_dir_respects_platform_and_xdg(monkeypatch, tmp_path: Path)
 def test_frozen_bundle_root_and_asset_resolution(monkeypatch, tmp_path: Path) -> None:
     (tmp_path / "assets").mkdir()
     (tmp_path / "assets" / "gracie-blue.svg").write_text("<svg/>", encoding="utf-8")
-    (tmp_path / "examples").mkdir()
     monkeypatch.setattr(sys, "frozen", True, raising=False)
     monkeypatch.setattr(sys, "_MEIPASS", str(tmp_path), raising=False)
 
     assert paths.bundle_root() == tmp_path
     assert paths.asset_path("gracie-blue.svg") == tmp_path / "assets" / "gracie-blue.svg"
-    assert paths.examples_dir() == tmp_path / "examples"
 
 
 def test_release_assets_icons_licenses_and_exif_scrubbing() -> None:

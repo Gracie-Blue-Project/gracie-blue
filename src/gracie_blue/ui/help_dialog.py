@@ -37,7 +37,7 @@ USER_GUIDE_SECTIONS: tuple[GuideSection, ...] = (
     GuideSection(
         slug="getting-started",
         title="1. Getting Started & Workspace",
-        summary="Welcome screen, example quilts, themes, navigation, and panels.",
+        summary="Welcome screen, quilt archetypes, themes, navigation, and panels.",
         body_markdown="""
 ## Welcome to Gracie Blue
 
@@ -46,10 +46,8 @@ and Foundation Paper Pieced (FPP) quilts with accurate yardage and 1:1 printable
 
 ### Starting a New Quilt
 - Use **File → Welcome / Start Screen** or **File → New Quilt… (`Ctrl+N`)** to pick a standard
-  preset (*Baby, Crib, Throw, Twin, Queen, King*) or enter custom dimensions, grid type, and
-  seam allowance.
-- Open the bundled starter project via **File → Open Example Quilt…** (in the `examples/`
-  folder) to explore a simple classic block sampler with a solid border right away.
+  preset (*Baby, Crib, Throw, Twin, Queen, King*), launch a pre-built **Quilt Archetype**, or
+  enter custom dimensions, grid type, and seam allowance.
 
 ### Navigating the Quilt Canvas
 - **Zoom:** Scroll the **Mouse Wheel**, press **`Ctrl++` / `Ctrl+-`**, or use the bottom-right

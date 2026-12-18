@@ -40,7 +40,7 @@ For completed Milestones 1–23 & 26, SQLite schema (`library.db`), and `.gracie
 - **R2 — End-to-End Quilter Workflow & Ergonomics Audit *(Next)***: Walk core workflows end-to-end (New Quilt/Archetype → Layout/Blocks/Borders/Strips/Motifs → Recolor/Colorways → Yardage/Pre-Flight → PDF/Cutter Export) to eliminate rough edges, inconsistent shortcuts/focus/tooltips, dialog dead-ends, and undo/redo gaps.
 - **R3 — Performance & Responsiveness Pass (Large Quilts & Libraries)**: Profile and optimize large multi-layer quilts, 200+ fabric swatch libraries, Photo-to-Quilt previews, FPP BSP/validation, and cutter nesting responsiveness.
 - **R4 — Accuracy, Persistence & Export QA Hardening**: Deep audit of `.gracie` save/load round-trips, SQLite migrations & integrity, yardage/strip/border math accuracy, and PNG/SVG/PDF/DXF physical-inch export verification.
-- **R5 — Documentation, Examples & In-App Help Sync**: Refresh `docs/USER_GUIDE.md`, in-app keyboard shortcuts/help, README feature summary, and regenerate `examples/*.gracie` via `scripts/generate_examples.py` to showcase Strips, Motifs, Palettes, Borders, and FPP.
+- **R5 — Documentation & In-App Help Sync**: Refresh `docs/USER_GUIDE.md`, in-app keyboard shortcuts/help, and README feature summary to reflect Strips, Motifs, Palettes, Borders, Start Screen Archetypes, and FPP.
 - **R6 — Code Health, Final Bug Bash & `v1.0.0` Release Candidate**: Split oversized `> 800`-line modules (`icons.py`, `project_io.py`, `main_window/layers.py`, `fabric_manager/dialog.py`, `main_window/freeform.py`, `swatch_importer/single_dialog.py`, `main_window/cells.py`, `canvas/input.py`), clear remaining polish items, verify 3-OS release bundles, and cut `v1.0.0-rc.1` / `v1.0.0`.
 
 ### Tier 4 — Post-1.0 / Exploratory

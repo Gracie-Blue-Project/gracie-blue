@@ -8,7 +8,7 @@ from pathlib import Path
 
 
 def bundle_root() -> Path:
-    """Return the root directory containing bundled assets and example quilts.
+    """Return the root directory containing bundled assets.
 
     When running from a PyInstaller bundle, returns ``sys._MEIPASS``.
     When running from source / editable install, returns the repository root.
@@ -33,14 +33,6 @@ def ui_asset_path(filename: str) -> Path:
     if direct.exists():
         return direct
     return bundle_root() / "gracie_blue" / "ui" / "resources" / filename
-
-
-def examples_dir() -> Path | None:
-    """Return the bundled ``examples/`` directory if present."""
-    candidate = bundle_root() / "examples"
-    if candidate.is_dir():
-        return candidate
-    return None
 
 
 def default_data_dir() -> Path:

@@ -4,7 +4,7 @@ import base64
 import copy
 
 from PySide6.QtCore import QByteArray, Qt
-from PySide6.QtWidgets import QDockWidget, QInputDialog, QMessageBox
+from PySide6.QtWidgets import QDockWidget, QInputDialog, QMessageBox, QTabBar
 
 from gracie_blue.models import (
     DisplayUnits,
@@ -107,6 +107,14 @@ class MainWindowSettingsMixin:
         self.action_zoom_out.setIcon(render_ui_icon("zoom_out", size=22, dark_mode=dark_mode))
         self.action_fit_view.setIcon(render_ui_icon("zoom_fit", size=22, dark_mode=dark_mode))
 
+    def _configure_dock_tab_bars(self) -> None:
+        """Ensure dock tab bars expand cleanly without eliding tab names."""
+        for tb in self.findChildren(QTabBar):
+            if tb.parent() is self:
+                tb.setElideMode(Qt.TextElideMode.ElideNone)
+                tb.setExpanding(True)
+                tb.setUsesScrollButtons(True)
+
     def _all_studio_docks(self) -> dict[str, QDockWidget]:
         return {
             "blocks": self.blocks_dock,
@@ -169,6 +177,7 @@ class MainWindowSettingsMixin:
                 self.tabifyDockWidget(self.layers_dock, dock)
             self.blocks_dock.raise_()
             self.layers_dock.raise_()
+            self._configure_dock_tab_bars()
             return
 
         if preset == "wide":
@@ -192,6 +201,7 @@ class MainWindowSettingsMixin:
             self.fabrics_dock.raise_()
             self.layers_dock.raise_()
             self.properties_dock.raise_()
+            self._configure_dock_tab_bars()
             return
 
         # Default ("design"): 2-stack left + 2-stack right
@@ -214,6 +224,7 @@ class MainWindowSettingsMixin:
         self.fabrics_dock.raise_()
         self.layers_dock.raise_()
         self.properties_dock.raise_()
+        self._configure_dock_tab_bars()
 
     def apply_workspace(self, preset: str) -> None:
         """Switch between built-in workspaces or load a user-saved custom workspace layout."""
@@ -276,6 +287,7 @@ class MainWindowSettingsMixin:
         self._settings.setValue("ui/workspace", self._workspace_preset)
         if hasattr(self, "workspace_menu"):
             self._rebuild_workspace_menu()
+        self._configure_dock_tab_bars()
 
     def _sync_design_wall_bar(self) -> None:
         self.canvas_container.design_wall_bar.sync_state(
@@ -525,6 +537,7 @@ class MainWindowSettingsMixin:
                 tb.setVisible(True)
         if hasattr(self, "workspace_menu"):
             self._rebuild_workspace_menu()
+        self._configure_dock_tab_bars()
 
     def save_studio_settings(self) -> None:
         """Persist current preferences and window/dock layout via QSettings."""

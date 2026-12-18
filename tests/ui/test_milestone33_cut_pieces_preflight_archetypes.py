@@ -9,6 +9,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 import pytest
 from PySide6.QtWidgets import QApplication
 
+from gracie_blue.geometry.grid import create_grid_geometry
 from gracie_blue.models import (
     BackgroundLayer,
     BorderLayer,
@@ -285,6 +286,38 @@ def test_all_five_start_screen_archetypes_build_roundtrip_and_export(tmp_path: P
         assert reloaded == doc
         svg = build_quilt_svg(reloaded)
         assert "<svg" in svg
+
+
+def test_on_point_medallion_archetype_is_exact_centered_and_symmetric() -> None:
+    doc = build_quilt_from_archetype("on_point_medallion")
+    grid_layer = next(layer for layer in doc.layers if isinstance(layer, GridLayer))
+    geom = create_grid_geometry(grid_layer.grid_spec)
+    bounds = geom.bounds_in()
+    assert bounds.x + bounds.width / 2.0 == pytest.approx(doc.width_in / 2.0, abs=1e-4)
+    assert bounds.y + bounds.height / 2.0 == pytest.approx(doc.height_in / 2.0, abs=1e-4)
+
+    focal_placement = grid_layer.cells["1,2"]
+    assert doc.blocks[focal_placement.block_key].name == "LeMoyne Star (CG)"
+    focal_poly = geom.cell_polygon("1,2")
+    xs = [pt[0] for pt in focal_poly]
+    ys = [pt[1] for pt in focal_poly]
+    assert (min(xs) + max(xs)) / 2.0 == pytest.approx(doc.width_in / 2.0, abs=1e-3)
+    assert (min(ys) + max(ys)) / 2.0 == pytest.approx(doc.height_in / 2.0, abs=1e-3)
+
+    corner_sizes = []
+    for ck in ("-1,-1", "2,-1", "-1,5", "2,5"):
+        cpoly = geom.cell_polygon(ck)
+        cxs = [pt[0] for pt in cpoly]
+        cys = [pt[1] for pt in cpoly]
+        corner_sizes.append((round(max(cxs) - min(cxs), 4), round(max(cys) - min(cys), 4)))
+    assert len(set(corner_sizes)) == 1
+
+    outer_border = [layer for layer in doc.layers if isinstance(layer, BorderLayer)][-1]
+    ob = outer_border.border_spec.outer_bounds_in()
+    assert ob.x == pytest.approx(0.0, abs=1e-4)
+    assert ob.y == pytest.approx(0.0, abs=1e-4)
+    assert ob.width == pytest.approx(doc.width_in, abs=1e-4)
+    assert ob.height == pytest.approx(doc.height_in, abs=1e-4)
 
 
 def test_ui_start_screen_archetypes_and_preflight_dialog(qapp: QApplication) -> None:

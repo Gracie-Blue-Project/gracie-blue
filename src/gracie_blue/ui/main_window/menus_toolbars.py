@@ -44,7 +44,6 @@ class MainWindowMenusMixin:
         file_menu.addAction(self.action_start_screen)
         file_menu.addAction(self.action_new)
         file_menu.addAction(self.action_open)
-        file_menu.addAction(self.action_open_example)
         self.recent_files_menu: QMenu = file_menu.addMenu("Open &Recent")
         all_menus.append(self.recent_files_menu)
         file_menu.addSeparator()

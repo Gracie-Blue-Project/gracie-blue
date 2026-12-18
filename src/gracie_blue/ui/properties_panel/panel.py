@@ -335,6 +335,8 @@ class PropertiesPanelWidget(
 
         for container in (self, self.quilt_panel, self.transform_panel):
             if container is not None:
+                for form in container.findChildren(QFormLayout):
+                    configure_compact_form(form)
                 for combo in container.findChildren(QComboBox):
                     configure_compact_combo(combo, min_chars=8)
 

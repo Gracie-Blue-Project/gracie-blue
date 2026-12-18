@@ -268,8 +268,9 @@ QDockWidget::title {{
 QMainWindow > QTabBar::tab {{
     background-color: {p.window_bg};
     color: {p.text_secondary};
-    padding: 4px 9px;
-    font-size: 11px;
+    padding: 6px 12px;
+    font-size: 12px;
+    min-height: 20px;
     border: 1px solid {p.border};
     border-bottom: none;
     border-top-left-radius: 4px;
@@ -295,7 +296,9 @@ QTabWidget::pane {{
 QTabBar::tab {{
     background-color: {p.window_bg};
     color: {p.text_secondary};
-    padding: 5px 12px;
+    padding: 6px 14px;
+    font-size: 12px;
+    min-height: 20px;
     border: 1px solid {p.border};
     border-bottom: none;
     border-top-left-radius: 4px;

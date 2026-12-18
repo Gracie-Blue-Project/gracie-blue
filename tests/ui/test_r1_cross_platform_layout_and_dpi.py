@@ -5,14 +5,17 @@ from __future__ import annotations
 from collections.abc import Callable
 from pathlib import Path
 
+from PySide6.QtCore import Qt
 from PySide6.QtGui import QFont
 from PySide6.QtWidgets import (
     QApplication,
     QDialog,
     QDockWidget,
     QScrollArea,
+    QSizePolicy,
     QStyle,
     QStyleFactory,
+    QTabBar,
     QWidget,
 )
 
@@ -271,3 +274,43 @@ def test_main_window_docks_fit_1280x720_without_cropping(
             win.close()
             win.deleteLater()
             qapp.processEvents()
+
+
+def test_main_window_cleanups_no_example_expanding_combos_and_full_tabs(
+    qapp: QApplication,
+    tmp_path: Path,
+) -> None:
+    db = LibraryRepository(tmp_path / "lib.db")
+    win = MainWindow(library_repo=db)
+    win.setStyleSheet(build_studio_stylesheet("light"))
+    win.resize(1280, 800)
+    win.show()
+    qapp.processEvents()
+    try:
+        # 1. Bundled Example Quilt menu item removed (Start Screen archetypes replace it)
+        assert not hasattr(win, "action_open_example")
+
+        # 2. Properties panel combos expand cleanly as the dock widens
+        combo = win.properties_panel.grid_type_combo
+        assert combo.sizePolicy().horizontalPolicy() == QSizePolicy.Policy.Expanding
+        win.resizeDocks([win.properties_dock], [420], Qt.Orientation.Horizontal)
+        qapp.processEvents()
+        assert combo.width() > 260, f"Expected expanded combo width > 260, got {combo.width()}"
+
+        # 3. MainWindow dock tab bars never elide and expand across dock headers
+        tab_bars = [tb for tb in win.findChildren(QTabBar) if tb.parent() is win]
+        assert tab_bars
+        for tb in tab_bars:
+            assert tb.elideMode() == Qt.TextElideMode.ElideNone
+            assert tb.expanding() is True
+            fm = tb.fontMetrics()
+            for idx in range(tb.count()):
+                txt = tb.tabText(idx)
+                assert tb.tabRect(idx).width() >= fm.horizontalAdvance(txt) + 8, (
+                    f"Tab {txt!r} width {tb.tabRect(idx).width()} too tight"
+                )
+    finally:
+        win._is_modified = False
+        win.close()
+        win.deleteLater()
+        qapp.processEvents()

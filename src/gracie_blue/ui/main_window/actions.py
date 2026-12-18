@@ -52,13 +52,6 @@ class MainWindowActionsMixin:
         )
         self.action_open.triggered.connect(self._on_file_open)
 
-        self.action_open_example = QAction("Open E&xample Quilt...", self)
-        self._set_action_help(
-            self.action_open_example,
-            "Open Example Quilt — browse the bundled showcase .gracie quilts",
-        )
-        self.action_open_example.triggered.connect(self._on_file_open_example)
-
         self.action_save = QAction("&Save", self)
         self.action_save.setShortcut(QKeySequence.StandardKey.Save)
         self._set_action_help(

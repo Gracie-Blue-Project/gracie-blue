@@ -23,7 +23,7 @@ def configure_compact_form(form: QFormLayout) -> None:
     form.setContentsMargins(6, 5, 6, 5)
     form.setHorizontalSpacing(8)
     form.setVerticalSpacing(5)
-    form.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.ExpandingFieldsGrow)
+    form.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.AllNonFixedFieldsGrow)
     form.setLabelAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
 
 PAGE_EMPTY = 0

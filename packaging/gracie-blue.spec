@@ -39,9 +39,6 @@ datas: list[tuple[str, str]] = [
 for svg_file in sorted((SRC_DIR / "gracie_blue" / "ui" / "resources").glob("*.svg")):
     datas.append((str(svg_file), "gracie_blue/ui/resources"))
 
-for example_file in sorted((REPO_ROOT / "examples").glob("*.gracie")):
-    datas.append((str(example_file), "examples"))
-
 excludes = [
     "PySide6.Qt3DAnimation",
     "PySide6.Qt3DCore",

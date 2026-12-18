@@ -205,28 +205,6 @@ class MainWindowFileOpsMixin:
         if selected:
             self.open_file(selected)
 
-    def _on_file_open_example(self) -> None:
-        from gracie_blue.paths import examples_dir
-
-        ex_dir = examples_dir()
-        if ex_dir is None:
-            QMessageBox.information(
-                self,
-                "Example Quilts Not Found",
-                "Bundled example quilts were not found alongside this installation.",
-            )
-            return
-        if not self._confirm_discard_changes():
-            return
-        selected, _ = QFileDialog.getOpenFileName(
-            self,
-            "Open Example Quilt",
-            str(ex_dir),
-            GRACIE_FILE_FILTER,
-        )
-        if selected:
-            self.open_file(selected)
-
     def _on_file_save(self) -> bool:
         return self.save_file()
 

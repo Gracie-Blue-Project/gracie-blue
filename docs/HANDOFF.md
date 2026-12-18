@@ -2,13 +2,14 @@
 
 ## 1. Goal & Current Status
 **Gracie Blue** is a cross-platform desktop quilt design studio built with Python 3.13, PySide6, Pillow, NumPy, Shapely, and SQLite (`https://github.com/Gracie-Blue-Project/gracie-blue`). **Feature freeze until `v1.0.0`** — active work is the **Road to 1.0 Refinement Track (R1–R6)** in `docs/ROADMAP.md`.
-- **Latest GitHub release:** **`v0.1.0-beta.15`** on `main` (commit `60a3207`; all 3 OS release builds — macOS Apple Silicon DMG, Linux x86_64 AppImage/tar.gz, Windows x64 ZIP — succeeded).
-- **Verified baseline (uncommitted R1 changes in working tree):** **392 passed, 0 ruff errors**.
-- **Completed R1 — Cross-Platform Layout, DPI & CI Reliability Pass:**
-  - **Shared Layout Helpers (`ui/designer_common/chrome.py`):** Added `fit_dialog_to_screen()`, `configure_compact_combo()`, `configure_wrapping_label()`, and `apply_visibility_map()` (hides outgoing widgets before showing incoming ones to stop toolbar width jumps), plus wrapping footer hint labels.
-  - **Windows CI Fix & FPP Inspector (`ui/fpp_designer/`):** Split crowded rows in `FPPInspectorMixin` and `FPPSectionsPanelWidget`, compacted combos/buttons, and eliminated `FPPDesignerDialog` tool-switching window stretch (`Windows` 15px style inspector `minW` cleanly fits viewport).
-  - **Studio Dialog & Dock Fit (`1280×720` + `16px` DPI):** Tightened layouts in `PhotoToQuiltDialog`, `FabricManagerDialog`/`FabricCleanupWidget`, `BlockDesignerDialog`, `AppliqueMotifDesignerDialog`, `YardageDialog`, `StartScreenDialog`, and `PropertiesPanelWidget` (`Inspector`/`Quilt` docks + spanning rows in `grid_section.py`).
-  - **Regression Suite:** Added `tests/ui/test_r1_cross_platform_layout_and_dpi.py` and updated `tests/ui/test_milestone35_fabric_studio_refinement.py` for screen-fitted `FabricManagerDialog` height.
+- **Latest GitHub release:** **`v0.1.0-beta.16`** on `main` (**393 tests passing, 0 ruff errors**, clean working tree). Older beta releases/builds pruned.
+- **Included in `v0.1.0-beta.16` (R1 + Follow-up Cleanups):**
+  - **Shared Layout Helpers (`ui/designer_common/chrome.py`):** Added `fit_dialog_to_screen()`, `configure_compact_combo()` (sets `Expanding` horizontal policy for unconstrained form combos & disables popup eliding), `configure_wrapping_label()`, and `apply_visibility_map()`, plus wrapping footer hint labels.
+  - **Windows CI & Studio Fit (`1280×720` + `16px` DPI):** Fixed `FPPDesignerDialog` inspector overflow (`hostMinW <= 287`), tool-switching window stretch, and `1280×720`/`16px` layouts across all 12 studio dialogs and `MainWindow` docks.
+  - **On-Point Archetype Centering (`operations/archetypes.py`):** Rebuilt `"on_point_medallion"` (`52.4" × 52.4"`) with exact `3 * cell * √2` body geometry, dead-center `"LeMoyne Star (CG)"` focal diamond (`"1,2"`), symmetric `"Economy Block"`/`"Sawtooth Star"` surround, and properly stacked `target_layer_id="medallion_on_point"` double borders.
+  - **Removed Bundled Example Quilt & Menu Item:** Removed `examples/simple_sampler.gracie`, `scripts/generate_examples.py`, `examples_dir()`, **File → Open Example Quilt…**, and PyInstaller/CI `examples/` checks in favor of Start Screen Quilt Archetypes.
+  - **Expanding Form Dropdowns & Larger Non-Eliding Dock Tabs (`ui/properties_panel/`, `ui/theme.py`, `ui/main_window/`):** Enabled `AllNonFixedFieldsGrow` on Inspector `QFormLayout`s so grid/border dropdowns expand with dock width; enlarged dock `QTabBar::tab` styling (`12px`, `6px 12px`) and set `ElideNone` + `expanding=True` across all dock tab bars.
+  - **Regression Tests:** Added `tests/ui/test_r1_cross_platform_layout_and_dpi.py`, updated `tests/ui/test_milestone33_cut_pieces_preflight_archetypes.py`, `tests/ui/test_milestone35_fabric_studio_refinement.py`, and `tests/storage/test_paths_and_packaging.py`.
 
 ## 2. Architecture & Key Files
 - `AGENTS.md`: directory map, quiet test/lint commands, ignore rules.
@@ -29,7 +30,7 @@
 - **Before every commit:** `uv run --no-sync ruff check -q .` clean and `QT_QPA_PLATFORM=offscreen uv run --no-sync pytest -q -x --no-header` green.
 
 ## 4. Road to 1.0 Refinement Track (`docs/ROADMAP.md`)
-- **R1 — Cross-Platform Layout, DPI & CI Reliability Pass:** *(Done — uncommitted)*
+- **R1 — Cross-Platform Layout, DPI & CI Reliability Pass:** *(Done)*
 - **R2 — End-to-End Quilter Workflow & Ergonomics Audit:** *(Next)*
 - **R3 — Performance & Responsiveness Pass (Large Quilts & Libraries)**
 - **R4 — Accuracy, Persistence & Export QA Hardening**
@@ -38,4 +39,4 @@
 - **Tier 4 (Post-1.0 / Exploratory):** Plugin / module system; Pantograph designer + I/O; remaining `docs/WISHLIST.md`.
 
 ## 5. Immediate Next Step
-Commit/push R1 (once requested by user) to confirm Windows CI green, then begin **R2 — End-to-End Quilter Workflow & Ergonomics Audit**.
+Verify `v0.1.0-beta.16` CI and 3-OS release builds on GitHub Actions, then begin **R2 — End-to-End Quilter Workflow & Ergonomics Audit**.

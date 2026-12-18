@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import copy
+import math
 from dataclasses import dataclass
 
 from gracie_blue.geometry.applique_motif import stamp_motif_to_freeform_polygons
@@ -67,8 +68,8 @@ QUILT_ARCHETYPES: tuple[QuiltArchetypeSpec, ...] = (
     QuiltArchetypeSpec(
         key="on_point_medallion",
         name="On-Point Medallion",
-        dimensions_label='54" × 54"',
-        summary="Diamond On-Point field with LeMoyne Star (CG) focal & double borders.",
+        dimensions_label='52.4" × 52.4"',
+        summary="Centered diamond On-Point field with LeMoyne Star (CG) focal & double borders.",
         tags=("on-point", "medallion", "creative-grids"),
     ),
     QuiltArchetypeSpec(
@@ -316,34 +317,49 @@ def _build_on_point_medallion(sa: float, units: DisplayUnits) -> QuiltDocument:
             "terra": "Kona Crimson",
         }
     )
-    blocks = _starter_blocks_by_name(["LeMoyne Star (CG)", "Sawtooth Star", "Economy Block"])
+    blocks = _starter_blocks_by_name(["LeMoyne Star (CG)", "Economy Block", "Sawtooth Star"])
     keys = list(blocks.keys())
     center_key = keys[0]
-    alt_key = keys[1] if len(keys) > 1 else center_key
+    ring_key = keys[1] if len(keys) > 1 else center_key
+    outer_key = keys[2] if len(keys) > 2 else ring_key
 
-    # On-point 3x3 at 11" clipped to [5, 5]..[49, 49] (44"x44" body) + 5" borders = 54"x54"
+    # Exact whole-diamond 3x3 on-point body (3 * cell * sqrt(2)) so all 4 sides & corners match
+    # identically and the focal "1,2" diamond sits dead-center inside the 1.5"+3.5" stacked borders.
+    cell_size = 10.0
+    body = 3.0 * cell_size * math.sqrt(2.0)
+    border_total = 5.0
+    quilt_size = body + 2.0 * border_total
     gspec = GridSpec(
         grid_type="on_point",
         cols=3,
         rows=3,
-        cell_width_in=11.0,
-        cell_height_in=11.0,
-        origin_x_in=5.0,
-        origin_y_in=5.0,
-        clip_width_in=44.0,
-        clip_height_in=44.0,
+        cell_width_in=cell_size,
+        cell_height_in=cell_size,
+        origin_x_in=border_total,
+        origin_y_in=border_total,
+        clip_width_in=body,
+        clip_height_in=body,
         fit_to_canvas=False,
     )
     geom = create_grid_geometry(gspec)
     cells: dict[str, CellPlacement] = {}
-    all_keys = geom.all_cell_keys()
-    mid = len(all_keys) // 2
-    for idx, ckey in enumerate(all_keys):
-        bkey = center_key if idx == mid else alt_key
-        cells[ckey] = CellPlacement(
-            block_key=bkey,
-            slot_fabrics={1: "indigo" if idx != mid else "terra", 2: "snow", 3: "ochre", 4: "sage"},
-        )
+    ring_keys = {"0,1", "1,1", "0,3", "1,3"}
+    for ckey in geom.all_cell_keys():
+        if ckey == "1,2":
+            cells[ckey] = CellPlacement(
+                block_key=center_key,
+                slot_fabrics={1: "terra", 2: "snow", 3: "ochre", 4: "sage"},
+            )
+        elif ckey in ring_keys:
+            cells[ckey] = CellPlacement(
+                block_key=ring_key,
+                slot_fabrics={1: "ochre", 2: "snow", 3: "indigo", 4: "sage"},
+            )
+        else:
+            cells[ckey] = CellPlacement(
+                block_key=outer_key,
+                slot_fabrics={1: "indigo", 2: "snow", 3: "ochre", 4: "sage"},
+            )
 
     grid_layer = GridLayer(
         id="medallion_on_point",
@@ -353,8 +369,8 @@ def _build_on_point_medallion(sa: float, units: DisplayUnits) -> QuiltDocument:
     )
     doc = QuiltDocument(
         name="On-Point Medallion",
-        width_in=54.0,
-        height_in=54.0,
+        width_in=quilt_size,
+        height_in=quilt_size,
         seam_allowance_in=sa,
         display_units=units,
         fabrics=fabrics,
@@ -379,7 +395,7 @@ def _build_on_point_medallion(sa: float, units: DisplayUnits) -> QuiltDocument:
         edge_fabrics={e: "indigo" for e in ("top", "right", "bottom", "left")},
         fit_to_canvas=False,
         auto_expand_canvas=False,
-        target_layer_id="med_inner_border",
+        target_layer_id="medallion_on_point",
     )
     return doc
 
