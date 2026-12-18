@@ -288,6 +288,8 @@ def _serialize_layer(layer: Layer) -> dict[str, Any]:
                 grid_dict["strip_rail_count"] = spec.strip_rail_count
             if spec.strip_symmetry_mode != "none":
                 grid_dict["strip_symmetry_mode"] = spec.strip_symmetry_mode
+            if spec.strip_cut_mode != "pieced_wof":
+                grid_dict["strip_cut_mode"] = spec.strip_cut_mode
         base["grid_spec"] = grid_dict
         base["cells"] = {
             cell_key: _serialize_cell(cell) for cell_key, cell in layer.cells.items()
@@ -361,6 +363,8 @@ def _serialize_layer(layer: Layer) -> dict[str, Any]:
             border_dict["edge_depth_in"] = bspec.edge_depth_in
         if bspec.strip_orientation != "top_bottom_full":
             border_dict["strip_orientation"] = bspec.strip_orientation
+        if bspec.strip_cut_mode != "pieced_wof":
+            border_dict["strip_cut_mode"] = bspec.strip_cut_mode
         if bspec.pieced_lock_unit_size:
             border_dict["pieced_lock_unit_size"] = True
         if bspec.pieced_base_rotation_deg != 0:
@@ -412,6 +416,16 @@ def _serialize_layer(layer: Layer) -> dict[str, Any]:
                 "scale": poly.scale,
                 "rotation_deg": poly.rotation_deg,
                 "fabric_id": poly.fabric_id,
+                **(
+                    {"holes": [[[pt[0], pt[1]] for pt in ring] for ring in poly.holes]}
+                    if poly.holes
+                    else {}
+                ),
+                **(
+                    {"motif_group_id": poly.motif_group_id}
+                    if poly.motif_group_id is not None
+                    else {}
+                ),
                 **(
                     {"fussy_cut": _serialize_fussy_cut(poly.fussy_cut)}
                     if poly.fussy_cut is not None
@@ -555,6 +569,7 @@ def _deserialize_layer(data: dict[str, Any]) -> Layer:
             strip_bargello_amplitude=int(raw_spec.get("strip_bargello_amplitude", 3)),
             strip_rail_count=int(raw_spec.get("strip_rail_count", 3)),
             strip_symmetry_mode=str(raw_spec.get("strip_symmetry_mode", "none")),
+            strip_cut_mode=raw_spec.get("strip_cut_mode", "pieced_wof"),
         )
         cells = {
             str(cell_key): _deserialize_cell(raw_cell)
@@ -643,6 +658,7 @@ def _deserialize_layer(data: dict[str, Any]) -> Layer:
             pieced_row_half_offset=bool(raw_spec.get("pieced_row_half_offset", False)),
             pieced_center_half_offset=bool(raw_spec.get("pieced_center_half_offset", False)),
             target_layer_id=raw_spec.get("target_layer_id"),
+            strip_cut_mode=raw_spec.get("strip_cut_mode", "pieced_wof"),
         )
         return BorderLayer(**common, border_spec=border_spec)
 
@@ -657,6 +673,11 @@ def _deserialize_layer(data: dict[str, Any]) -> Layer:
                 scale=float(raw.get("scale", 1.0)),
                 rotation_deg=float(raw.get("rotation_deg", 0.0)),
                 fabric_id=raw.get("fabric_id"),
+                holes=[
+                    [(float(pt[0]), float(pt[1])) for pt in ring]
+                    for ring in raw.get("holes", [])
+                ],
+                motif_group_id=raw.get("motif_group_id"),
                 fussy_cut=_deserialize_fussy_cut(raw.get("fussy_cut")),
             )
             for raw in data.get("polygons", [])

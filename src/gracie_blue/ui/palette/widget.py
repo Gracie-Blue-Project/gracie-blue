@@ -28,6 +28,7 @@ from PySide6.QtWidgets import (
 )
 
 from gracie_blue.models import (
+    AppliqueMotif,
     Block,
     ColorPalette,
     Fabric,
@@ -44,6 +45,7 @@ from gracie_blue.ui.palette.fabric_model import (
     _VirtualizedFabricView,
 )
 from gracie_blue.ui.palette.filters import PaletteFilterMixin
+from gracie_blue.ui.palette.motifs_tab import MotifsTabWidget
 from gracie_blue.ui.palette.palettes_tab import SavedPalettesTabWidget
 from gracie_blue.ui.theme import ThemeName
 
@@ -239,6 +241,7 @@ class AssetPaletteWidget(PaletteFilterMixin, PaletteActionsMixin, QWidget):
         self.block_filter_combo.addItem("Polygon (Hex / 60°)", "polygon")
         self.block_filter_combo.addItem("Curved Blocks", "curved")
         self.block_filter_combo.addItem("Stars", "stars")
+        self.block_filter_combo.addItem("Creative Grids (CG)", "cg")
         self.block_filter_combo.addItem("Simple (≤ 6 Patches)", "simple")
         self.block_filter_combo.currentIndexChanged.connect(self._apply_block_filter)
 
@@ -604,6 +607,9 @@ class AssetPaletteWidget(PaletteFilterMixin, PaletteActionsMixin, QWidget):
         )
         self.palettes_tab.delete_palette_requested.connect(self.palette_delete_requested.emit)
 
+        self.motifs_tab = MotifsTabWidget(self)
+        self.motifs_panel = self.motifs_tab
+
         self.blocks_panel = blocks_container
         self.fpp_panel = fpp_container
         self.fabrics_panel = fabrics_container
@@ -694,6 +700,14 @@ class AssetPaletteWidget(PaletteFilterMixin, PaletteActionsMixin, QWidget):
         self._doc_fabric_lib_ids = set(document_fabric_ids)
         if self.fabric_filter_combo.currentData() == "in_quilt":
             self._apply_fabric_filters()
+
+    def set_applique_motifs(self, motifs: list[AppliqueMotif]) -> None:
+        """Populate the Motifs dock list with library motifs."""
+        self.motifs_tab.set_motifs(motifs)
+
+    def selected_applique_motif(self) -> AppliqueMotif | None:
+        """Return the currently selected AppliqueMotif in the Motifs dock."""
+        return self.motifs_tab.selected_motif()
 
     def set_stash_summary(self, stash_yards: dict[int, float]) -> None:
         """Update inline stash badges and refresh if Design-From-Stash filter is active."""

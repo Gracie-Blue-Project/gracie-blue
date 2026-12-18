@@ -13,10 +13,12 @@ from PySide6.QtGui import (
     QPageLayout,
     QPageSize,
     QPainter,
+    QPainterPath,
     QPdfWriter,
     QPen,
     QPolygonF,
 )
+from shapely.geometry import Polygon as ShapelyPolygon
 
 from gracie_blue.geometry.block_builder import polygon_interior_point
 from gracie_blue.geometry.fpp import (
@@ -53,6 +55,9 @@ class _AppliqueExportPiece:
     height_in: float
     box_w_in: float
     box_h_in: float
+    world_holes_in: tuple[tuple[Point, ...], ...] = ()
+    finished_holes_local_in: tuple[tuple[Point, ...], ...] = ()
+    cut_holes_local_in: tuple[tuple[Point, ...], ...] = ()
 
 
 def _collect_applique_export_pieces(
@@ -80,11 +85,23 @@ def _collect_applique_export_pieces(
             h_in = max(0.05, max_y - min_y)
 
             local = [(x - min_x, y - min_y) for x, y in world]
+            raw_holes_local = [
+                [(x - min_x, y - min_y) for x, y in hole]
+                for hole in poly.world_holes()
+                if len(hole) >= 3
+            ]
+            fin_holes: list[tuple[Point, ...]] = []
+            cut_holes: list[tuple[Point, ...]] = []
             if mode == "fusible":
                 # Mirror horizontally so tracing onto fusible web irons right-side-up
                 local = [(w_in - x, y) for x, y in local]
                 local.reverse()
                 cut_local = list(local)
+                for h_ring in raw_holes_local:
+                    mirrored_h = [(w_in - x, y) for x, y in h_ring]
+                    mirrored_h.reverse()
+                    fin_holes.append(tuple(mirrored_h))
+                    cut_holes.append(tuple(mirrored_h))
                 box_w, box_h = w_in, h_in
             else:
                 sa = max(0.0, float(turn_under_in))
@@ -94,6 +111,22 @@ def _collect_applique_export_pieces(
                 c_min_x, c_min_y = min(cxs), min(cys)
                 local = [(x - c_min_x, y - c_min_y) for x, y in local]
                 cut_local = [(x - c_min_x, y - c_min_y) for x, y in cut_raw]
+                for h_ring in raw_holes_local:
+                    shifted_h = [(x - c_min_x, y - c_min_y) for x, y in h_ring]
+                    fin_holes.append(tuple(shifted_h))
+                    if sa > 1e-6:
+                        sp_h = ShapelyPolygon(shifted_h)
+                        if not sp_h.is_valid:
+                            sp_h = sp_h.buffer(0)
+                        shrunk = sp_h.buffer(-sa)
+                        if shrunk.geom_type == "Polygon" and not shrunk.is_empty:
+                            coords = list(shrunk.exterior.coords)[:-1]
+                            if len(coords) >= 3:
+                                cut_holes.append(
+                                    tuple((float(px), float(py)) for px, py in coords)
+                                )
+                    else:
+                        cut_holes.append(tuple(shifted_h))
                 box_w = max(0.05, max(cxs) - c_min_x)
                 box_h = max(0.05, max(cys) - c_min_y)
 
@@ -112,6 +145,11 @@ def _collect_applique_export_pieces(
                     height_in=h_in,
                     box_w_in=box_w,
                     box_h_in=box_h,
+                    world_holes_in=tuple(
+                        tuple(h) for h in poly.world_holes() if len(h) >= 3
+                    ),
+                    finished_holes_local_in=tuple(fin_holes),
+                    cut_holes_local_in=tuple(cut_holes),
                 )
             )
     return pieces
@@ -134,7 +172,15 @@ def _paint_applique_piece(
         painter.save()
         painter.setPen(cut_pen)
         painter.setBrush(QBrush(QColor("#FFFFFF")))
-        painter.drawPolygon(_poly_to_qpolygon(piece.cut_local_in, dpi))
+        if piece.cut_holes_local_in:
+            cut_path = QPainterPath()
+            cut_path.setFillRule(Qt.FillRule.OddEvenFill)
+            cut_path.addPolygon(_poly_to_qpolygon(piece.cut_local_in, dpi))
+            for h_ring in piece.cut_holes_local_in:
+                cut_path.addPolygon(_poly_to_qpolygon(list(h_ring), dpi))
+            painter.drawPath(cut_path)
+        else:
+            painter.drawPolygon(_poly_to_qpolygon(piece.cut_local_in, dpi))
         painter.restore()
 
     fin_pen = QPen(QColor("#111827"), max(1.8, dpi * 0.014))
@@ -148,7 +194,15 @@ def _paint_applique_piece(
     painter.save()
     painter.setPen(fin_pen)
     painter.setBrush(fill)
-    painter.drawPolygon(_poly_to_qpolygon(piece.finished_local_in, dpi))
+    if piece.finished_holes_local_in:
+        fin_path = QPainterPath()
+        fin_path.setFillRule(Qt.FillRule.OddEvenFill)
+        fin_path.addPolygon(_poly_to_qpolygon(piece.finished_local_in, dpi))
+        for h_ring in piece.finished_holes_local_in:
+            fin_path.addPolygon(_poly_to_qpolygon(list(h_ring), dpi))
+        painter.drawPath(fin_path)
+    else:
+        painter.drawPolygon(_poly_to_qpolygon(piece.finished_local_in, dpi))
 
     if has_gui:
         lx_in, ly_in = polygon_interior_point(piece.finished_local_in)
@@ -324,7 +378,19 @@ def export_applique_templates_pdf(
                     QBrush(col if col.isValid() else QColor(FALLBACK_FABRIC_HEX))
                 )
                 painter.setPen(outline_pen)
-                painter.drawPolygon(qpoly)
+                if piece.world_holes_in:
+                    diag_path = QPainterPath()
+                    diag_path.setFillRule(Qt.FillRule.OddEvenFill)
+                    diag_path.addPolygon(qpoly)
+                    for h_ring in piece.world_holes_in:
+                        diag_path.addPolygon(
+                            QPolygonF(
+                                [QPointF(ox + x * scale, oy + y * scale) for x, y in h_ring]
+                            )
+                        )
+                    painter.drawPath(diag_path)
+                else:
+                    painter.drawPolygon(qpoly)
 
                 if has_gui:
                     ix, iy = polygon_interior_point(piece.world_points_in)

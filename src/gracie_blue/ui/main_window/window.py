@@ -46,6 +46,7 @@ from gracie_blue.ui.main_window.layer_groups import MainWindowLayerGroupsMixin
 from gracie_blue.ui.main_window.layers import MainWindowLayersMixin
 from gracie_blue.ui.main_window.menus_toolbars import MainWindowMenusMixin
 from gracie_blue.ui.main_window.modular_fill import MainWindowModularFillMixin
+from gracie_blue.ui.main_window.motifs import MainWindowMotifsMixin
 from gracie_blue.ui.main_window.palettes import MainWindowPalettesMixin
 from gracie_blue.ui.main_window.pattern_fill import MainWindowPatternFillMixin
 from gracie_blue.ui.main_window.settings_theme import MainWindowSettingsMixin
@@ -73,6 +74,7 @@ class MainWindow(
     MainWindowFPPMixin,
     MainWindowFussyCutMixin,
     MainWindowLayerGroupsMixin,
+    MainWindowMotifsMixin,
     MainWindowPalettesMixin,
     MainWindowPatternFillMixin,
     MainWindowExportMixin,
@@ -215,6 +217,7 @@ class MainWindow(
         self.palette = AssetPaletteWidget(self, detached_panels=True)
         self.blocks_dock = _make_dock("Blocks", "BlocksDock", self.palette.blocks_panel, min_w=220)
         self.fpp_dock = _make_dock("FPP", "FppDock", self.palette.fpp_panel, min_w=220)
+        self.motifs_dock = _make_dock("Motifs", "MotifsDock", self.palette.motifs_panel, min_w=220)
         self.fabrics_dock = _make_dock(
             "Fabrics", "FabricsDock", self.palette.fabrics_panel, min_w=220
         )
@@ -360,6 +363,16 @@ class MainWindow(
         self.palette.palette_edit_requested.connect(self.open_palette_builder)
         self.palette.palette_duplicate_requested.connect(self.duplicate_saved_palette)
         self.palette.palette_delete_requested.connect(self.delete_saved_palette)
+        self.palette.motifs_tab.new_motif_requested.connect(lambda: self.open_motif_designer())
+        self.palette.motifs_tab.edit_motif_requested.connect(
+            lambda mid: self.open_motif_designer(mid)
+        )
+        self.palette.motifs_tab.stamp_motif_requested.connect(
+            lambda mid: self.stamp_motif_to_active_canvas(mid)
+        )
+        self.palette.motifs_tab.delete_motif_requested.connect(self.delete_applique_motif)
+        self.palette.motifs_tab.import_pack_requested.connect(self.import_motifs_pack_dialog)
+        self.palette.motifs_tab.export_pack_requested.connect(self.export_motifs_pack_dialog)
 
         # Connect History palette signals
         self.history_panel.jump_requested.connect(self.jump_to_history)

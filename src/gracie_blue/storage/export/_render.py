@@ -67,6 +67,7 @@ class _RenderPolygon:
     label_pos: Point | None = None
     fussy_cut: FussyCutTransform | None = None
     anchor_in: Point | None = None
+    holes: tuple[tuple[Point, ...], ...] = ()
 
 
 def _bounds_center(points: list[Point]) -> Point:
@@ -218,12 +219,16 @@ def _collect_render_groups(
                     continue
                 fab = doc.fabrics.get(poly.fabric_id) if poly.fabric_id is not None else None
                 fc = poly.fussy_cut
+                world_holes = tuple(
+                    tuple(h) for h in poly.world_holes() if len(h) >= 3
+                )
                 polys.append(
                     _RenderPolygon(
                         points=pts,
                         fabric=fab,
                         fussy_cut=fc,
                         anchor_in=_bounds_center(pts) if fc is not None else None,
+                        holes=world_holes,
                     )
                 )
             for fb in layer.blocks:
@@ -384,7 +389,16 @@ def _paint_quilt_groups(
                     anchor_in=rpoly.anchor_in,
                 )
             )
-            painter.drawPolygon(qpoly)
+            if rpoly.holes:
+                path = QPainterPath()
+                path.setFillRule(Qt.FillRule.OddEvenFill)
+                path.addPolygon(qpoly)
+                for h_ring in rpoly.holes:
+                    if len(h_ring) >= 3:
+                        path.addPolygon(_poly_to_qpolygon(h_ring, scale_px_per_in))
+                painter.drawPath(path)
+            else:
+                painter.drawPolygon(qpoly)
 
             if rpoly.label and rpoly.label_pos is not None and has_gui:
                 lx, ly = rpoly.label_pos

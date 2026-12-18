@@ -51,10 +51,11 @@ def window(qapp: QApplication) -> Generator[MainWindow]:
 
 def test_ten_independent_tabbable_docks_and_north_tabs(window: MainWindow) -> None:
     docks = window._all_studio_docks()
-    assert len(docks) == 10
+    assert len(docks) == 11
     expected_keys = {
         "blocks",
         "fpp",
+        "motifs",
         "fabrics",
         "colors",
         "palettes",

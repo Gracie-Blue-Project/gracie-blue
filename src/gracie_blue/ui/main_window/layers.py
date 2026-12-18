@@ -167,6 +167,7 @@ class MainWindowLayersMixin:
         edge_depth_in: float = 1.5,
         strip_orientation: BorderStripOrientation = "top_bottom_full",
         target_layer_id: str | None = None,
+        strip_cut_mode: str = "pieced_wof",
     ) -> BorderLayer:
         """Stack a new solid or pieced BorderLayer (fits canvas or wraps target GridLayer)."""
         layer_id, _ = self._next_layer_id_and_name()
@@ -211,6 +212,7 @@ class MainWindowLayersMixin:
             edge_depth_in=edge_depth_in,
             strip_orientation=strip_orientation,
             target_layer_id=target_layer_id,
+            strip_cut_mode=strip_cut_mode,  # type: ignore[arg-type]
         )
         self.canvas.set_active_layer(border_layer.id)
         self._mark_modified_and_redraw()
@@ -256,6 +258,7 @@ class MainWindowLayersMixin:
                 edge_depth_in=float(cfg.get("edge_depth_in", 1.5)),  # type: ignore[arg-type]
                 strip_orientation=cfg.get("strip_orientation", "top_bottom_full"),  # type: ignore[arg-type]
                 target_layer_id=cfg.get("target_layer_id"),  # type: ignore[arg-type]
+                strip_cut_mode=str(cfg.get("strip_cut_mode", "pieced_wof")),
             )
 
     def add_freeform_layer(self, name: str | None = None) -> FreeformLayer:

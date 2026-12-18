@@ -45,7 +45,7 @@ def qapp() -> QApplication:
 
 def test_all_curated_starter_blocks_have_exact_unit_area() -> None:
     blocks = builtin_starter_blocks()
-    assert len(blocks) == 22
+    assert len(blocks) == 52
     by_name = {b.name: b for b in blocks}
 
     expected_blocks = {
@@ -72,7 +72,7 @@ def test_all_curated_starter_blocks_have_exact_unit_area() -> None:
         "Kaleidoscope Wedge (60° Tri)",
         "Tumbling Star (60° Dia)",
     }
-    assert set(by_name.keys()) == expected_blocks
+    assert expected_blocks.issubset(set(by_name.keys()))
 
     for blk in blocks:
         assert len(blk.patches) >= 1
@@ -175,13 +175,13 @@ def test_ui_wedding_ring_grid_smart_fill_and_block_search(qapp: QApplication) ->
     win = MainWindow(library_repo=repo)
     try:
         # Blocks search bar filters curated starter blocks cleanly
-        assert win.palette.block_list.count() == 22
+        assert win.palette.block_list.count() == 52
         win.palette.block_search_edit.setText("drunkard")
         assert win.palette.block_list.count() == 1
         assert win.palette.selected_block() is not None
         assert win.palette.selected_block().name == "Drunkard's Path"
         win.palette.block_search_edit.clear()
-        assert win.palette.block_list.count() == 22
+        assert win.palette.block_list.count() == 52
 
         # Switch grid to Double Wedding Ring in Properties & click Fill Empty Cells
         wr_idx = win.properties_panel.grid_type_combo.findData("wedding_ring")

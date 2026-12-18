@@ -169,6 +169,13 @@ class MainWindowMenusMixin:
         fpp_sub.addAction(self.action_import_fpp_pack)
         fpp_sub.addAction(self.action_export_fpp_pack)
 
+        motifs_sub = library_menu.addMenu("Appliqué &Motifs")
+        all_menus.append(motifs_sub)
+        motifs_sub.addAction(self.action_motif_designer)
+        motifs_sub.addSeparator()
+        motifs_sub.addAction(self.action_import_motif_pack)
+        motifs_sub.addAction(self.action_export_motif_pack)
+
         fabrics_sub = library_menu.addMenu("Fabrics && &Swatches")
         all_menus.append(fabrics_sub)
         fabrics_sub.addAction(self.action_fabric_manager)
@@ -250,6 +257,7 @@ class MainWindowMenusMixin:
         left_panels_header.setEnabled(False)
         panels_menu.addAction(self.blocks_dock.toggleViewAction())
         panels_menu.addAction(self.fpp_dock.toggleViewAction())
+        panels_menu.addAction(self.motifs_dock.toggleViewAction())
         panels_menu.addAction(self.fabrics_dock.toggleViewAction())
         panels_menu.addAction(self.colors_dock.toggleViewAction())
         panels_menu.addAction(self.palettes_dock.toggleViewAction())

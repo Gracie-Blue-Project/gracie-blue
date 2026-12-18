@@ -23,6 +23,8 @@ from gracie_blue.models import (
     BORDER_EDGE_SHAPES,
     BORDER_STRIP_ORIENTATION_LABELS,
     BORDER_STRIP_ORIENTATIONS,
+    STRIP_CUT_MODE_LABELS,
+    STRIP_CUT_MODES,
     STRIP_STYLE_LABELS,
     STRIP_STYLES,
     STRIP_WIDTH_PRESETS_IN,
@@ -35,6 +37,7 @@ from gracie_blue.models import (
     Fabric,
     GridLayer,
     GridSpec,
+    StripCutMode,
     StripStyle,
 )
 from gracie_blue.ui.dialogs.new_quilt import GRID_TYPE_LABELS
@@ -371,6 +374,14 @@ class AddBorderDialog(QDialog):
         self.fill_mode_combo.addItem("Solid Strips", "solid")
         self.fill_mode_combo.addItem("Pieced Border", "pieced")
 
+        self.strip_cut_mode_combo = QComboBox()
+        for cm in STRIP_CUT_MODES:
+            self.strip_cut_mode_combo.addItem(STRIP_CUT_MODE_LABELS[cm], cm)
+        self.strip_cut_mode_combo.setToolTip(
+            "Default pieces long border strips end-to-end from WOF strips; "
+            "switch to Continuous Lengthwise for seam-free borders"
+        )
+
         self.pieced_block_combo = QComboBox()
         self.pieced_block_combo.addItem("Piano Keys (Alternating Strips)", None)
         for blk in blocks:
@@ -438,6 +449,7 @@ class AddBorderDialog(QDialog):
         form.addRow("Edge Repeat:", self.edge_repeat_spin)
         form.addRow("Edge Depth / Radius:", self.edge_depth_spin)
         form.addRow("Fill Mode:", self.fill_mode_combo)
+        form.addRow("Strip Cutting:", self.strip_cut_mode_combo)
         form.addRow("Pieced Unit:", self.pieced_block_combo)
         form.addRow("Unit Length:", self.pieced_unit_spin)
         form.addRow("Edge Fabric / Color:", self._primary_fabric_row)
@@ -545,6 +557,7 @@ class AddBorderDialog(QDialog):
         uses_repeat = edge_shape in ("scalloped", "wavy", "sawtooth")
         for field, enabled in (
             (self.strip_orientation_combo, is_butt),
+            (self.strip_cut_mode_combo, not is_pieced),
             (self.edge_repeat_spin, uses_repeat),
             (self.edge_depth_spin, is_shaped),
             (self.pieced_block_combo, is_pieced),
@@ -561,6 +574,9 @@ class AddBorderDialog(QDialog):
         strip_orientation: BorderStripOrientation = self.strip_orientation_combo.currentData()
         fill_mode: BorderFillMode = self.fill_mode_combo.currentData()
         edge_shape: BorderEdgeShape = self.edge_shape_combo.currentData()
+        strip_cut_mode: StripCutMode = (
+            self.strip_cut_mode_combo.currentData() or "pieced_wof"
+        )
         return {
             "name": self.name_edit.text().strip() or "Border",
             "widths_in": BorderWidths(
@@ -581,6 +597,7 @@ class AddBorderDialog(QDialog):
             "pieced_unit_length_in": self.pieced_unit_spin.value(),
             "auto_expand_canvas": not self.keep_quilt_size_check.isChecked(),
             "target_layer_id": self.target_layer_combo.currentData(),
+            "strip_cut_mode": strip_cut_mode,
         }
 
 

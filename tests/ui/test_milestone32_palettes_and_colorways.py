@@ -71,7 +71,7 @@ def test_schema_v5_migration_starter_palettes_crud_and_fallback(tmp_path: Path) 
     repo = LibraryRepository(db_file)
 
     ver = int(repo._conn.execute("PRAGMA user_version;").fetchone()[0])
-    assert ver == CURRENT_LIBRARY_SCHEMA_VERSION == 5
+    assert ver == CURRENT_LIBRARY_SCHEMA_VERSION >= 5
 
     starters = repo.list_color_palettes()
     assert len(starters) >= 5
@@ -135,7 +135,7 @@ def test_schema_v5_migration_starter_palettes_crud_and_fallback(tmp_path: Path) 
 
     migrated = LibraryRepository(db_file)
     ver2 = int(migrated._conn.execute("PRAGMA user_version;").fetchone()[0])
-    assert ver2 == 5
+    assert ver2 == CURRENT_LIBRARY_SCHEMA_VERSION >= 5
     assert len(migrated.list_color_palettes()) >= 5
     migrated.close()
 

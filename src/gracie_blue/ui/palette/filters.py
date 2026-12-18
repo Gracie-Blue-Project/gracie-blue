@@ -65,6 +65,8 @@ class PaletteFilterMixin:
                 continue
             if filt == "stars" and "star" not in low and "compass" not in low:
                 continue
+            if filt == "cg" and "(cg)" not in low:
+                continue
             if filt == "simple" and len(b.patches) > 6:
                 continue
             visible.append(b)

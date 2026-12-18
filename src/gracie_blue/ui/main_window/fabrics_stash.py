@@ -173,6 +173,8 @@ class MainWindowFabricsStashMixin:
         self.refresh_stash_indicators()
         if hasattr(self, "refresh_saved_palettes"):
             self.refresh_saved_palettes()
+        if hasattr(self, "refresh_applique_motifs"):
+            self.refresh_applique_motifs()
         sel_block = self.palette.selected_block()
         sel_fpp = (
             self.palette.selected_fpp_pattern()

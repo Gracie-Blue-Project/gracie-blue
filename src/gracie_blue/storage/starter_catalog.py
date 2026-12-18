@@ -10,6 +10,7 @@ from gracie_blue.geometry.block_builder import (
 )
 from gracie_blue.models.assets import Block, Fabric, Patch
 from gracie_blue.models.layers import FPPPattern, FPPPiece, FPPSection
+from gracie_blue.storage.starter_blocks_extra import build_extra_starter_blocks
 
 
 def _fabric(
@@ -701,6 +702,7 @@ def _build_all_starter_blocks_cached() -> tuple[Block, ...]:
         if blk.name in starter_sizes:
             blk.min_size_in, blk.suggested_size_in = starter_sizes[blk.name]
 
+    blocks.extend(build_extra_starter_blocks())
     return tuple(blocks)
 
 

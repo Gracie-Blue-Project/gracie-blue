@@ -459,3 +459,102 @@ class ColorPalette:
     def hex_colors(self) -> list[str]:
         """Return ordered normalized hex colors for preview rendering."""
         return [e.color_hex for e in self.entries]
+
+
+MOTIF_SYMMETRY_MODES: tuple[str, ...] = (
+    "none",
+    "radial_4",
+    "radial_8",
+    "mirror_h",
+    "mirror_v",
+)
+
+
+@dataclass
+class BezierAnchor:
+    """One closed-contour Bezier node in normalized [0, 1] motif coordinates."""
+
+    x: float
+    y: float
+    in_dx: float = 0.0
+    in_dy: float = 0.0
+    out_dx: float = 0.0
+    out_dy: float = 0.0
+    smooth: bool = True
+
+    def __post_init__(self) -> None:
+        self.x = float(self.x)
+        self.y = float(self.y)
+        self.in_dx = float(self.in_dx)
+        self.in_dy = float(self.in_dy)
+        self.out_dx = float(self.out_dx)
+        self.out_dy = float(self.out_dy)
+        self.smooth = bool(self.smooth)
+
+
+@dataclass
+class MotifPiece:
+    """One layered appliqué shape piece inside an AppliqueMotif (normalized [0, 1] coords)."""
+
+    id: str
+    name: str = "Piece"
+    anchors: list[BezierAnchor] = field(default_factory=list)
+    points: list[Point] = field(default_factory=list)
+    holes: list[list[Point]] = field(default_factory=list)
+    color_slot: int = 1
+    group_id: str | None = None
+    z_order: int = 0
+
+    def __post_init__(self) -> None:
+        if not self.id or not self.id.strip():
+            raise ValueError("MotifPiece id must not be empty.")
+        self.name = self.name.strip() or "Piece"
+        self.points = [(float(px), float(py)) for px, py in self.points]
+        self.holes = [
+            [(float(px), float(py)) for px, py in ring]
+            for ring in self.holes
+            if len(ring) >= 3
+        ]
+        if len(self.anchors) < 3 and len(self.points) < 3:
+            raise ValueError("MotifPiece must have at least 3 anchors or 3 points.")
+        if self.color_slot < 1:
+            raise ValueError("MotifPiece color_slot must be >= 1.")
+        self.z_order = int(self.z_order)
+
+
+@dataclass
+class AppliqueMotif:
+    """Reusable multi-piece appliqué motif template stored in the SQLite library."""
+
+    name: str
+    pieces: list[MotifPiece] = field(default_factory=list)
+    default_width_in: float = 8.0
+    default_height_in: float = 8.0
+    symmetry_mode: str = "none"
+    tags: list[str] = field(default_factory=list)
+    is_builtin: bool = False
+    source_library_id: int | None = None
+    created_at: str | None = None
+
+    def __post_init__(self) -> None:
+        self.name = self.name.strip()
+        if not self.name:
+            raise ValueError("AppliqueMotif name must not be empty.")
+        self.default_width_in = float(self.default_width_in)
+        self.default_height_in = float(self.default_height_in)
+        if self.default_width_in <= 0 or self.default_height_in <= 0:
+            raise ValueError("AppliqueMotif dimensions must be positive.")
+        if self.symmetry_mode not in MOTIF_SYMMETRY_MODES:
+            self.symmetry_mode = "none"
+        cleaned_tags: list[str] = []
+        seen_tags: set[str] = set()
+        for t in self.tags:
+            ct = str(t).strip()
+            if ct and ct.lower() not in seen_tags:
+                seen_tags.add(ct.lower())
+                cleaned_tags.append(ct)
+        self.tags = cleaned_tags
+
+    def color_slots(self) -> list[int]:
+        """Return sorted distinct color slot indices referenced by this motif."""
+        return sorted({p.color_slot for p in self.pieces})

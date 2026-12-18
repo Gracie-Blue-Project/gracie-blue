@@ -27,6 +27,8 @@ from gracie_blue.models import (
     PIECED_EDGE_SYMMETRY_LABELS,
     PIECED_QUILT_SYMMETRIES,
     PIECED_QUILT_SYMMETRY_LABELS,
+    STRIP_CUT_MODE_LABELS,
+    STRIP_CUT_MODES,
     Block,
     BorderLayer,
     BorderSpec,
@@ -92,6 +94,14 @@ class BorderSectionMixin:
         self.border_fill_combo = QComboBox()
         self.border_fill_combo.addItem("Solid Strips", "solid")
         self.border_fill_combo.addItem("Pieced Border", "pieced")
+
+        self.border_strip_cut_mode_combo = QComboBox()
+        for cm in STRIP_CUT_MODES:
+            self.border_strip_cut_mode_combo.addItem(STRIP_CUT_MODE_LABELS[cm], cm)
+        self.border_strip_cut_mode_combo.setToolTip(
+            "Default pieces long border strips end-to-end from WOF strips; "
+            "switch to Continuous Lengthwise for seam-free lengthwise cuts"
+        )
 
         self.border_edge_shape_combo = QComboBox()
         for es in BORDER_EDGE_SHAPES:
@@ -319,6 +329,7 @@ class BorderSectionMixin:
         form.addRow("Strip Orientation:", self.border_strip_orient_combo)
         form.addRow("Corner Block:", self.border_corner_block_combo)
         form.addRow("Fill Mode:", self.border_fill_combo)
+        form.addRow("Strip Cutting:", self.border_strip_cut_mode_combo)
         form.addRow("Edge Fabric / Color:", self._border_edge_row)
         form.addRow("Corner / Alt:", self._border_secondary_row)
         form.addRow("", self.reset_border_patch_colors_btn)
@@ -397,6 +408,9 @@ class BorderSectionMixin:
         self.border_edge_repeat_spin.valueChanged.connect(self._on_border_spec_widget_changed)
         self.border_edge_depth_spin.valueChanged.connect(self._on_border_spec_widget_changed)
         self.border_fill_combo.currentIndexChanged.connect(self._on_border_spec_widget_changed)
+        self.border_strip_cut_mode_combo.currentIndexChanged.connect(
+            self._on_border_spec_widget_changed
+        )
         self.border_pieced_style_combo.currentIndexChanged.connect(
             self._on_border_spec_widget_changed
         )
@@ -553,6 +567,13 @@ class BorderSectionMixin:
             self.border_strip_orient_combo,
             is_butt,
             disabled_reason="Strip Orientation applies to Butt corners",
+            hide_when_disabled=True,
+        )
+        sync_form_row_enabled(
+            bf,
+            self.border_strip_cut_mode_combo,
+            not is_pieced,
+            disabled_reason="Strip cutting mode applies to solid border strips",
             hide_when_disabled=True,
         )
         sync_form_row_enabled(
@@ -777,6 +798,7 @@ class BorderSectionMixin:
             pieced_row_half_offset=self.border_pieced_row_stagger_check.isChecked(),
             pieced_center_half_offset=self.border_pieced_center_half_check.isChecked(),
             target_layer_id=self.border_target_combo.currentData(),
+            strip_cut_mode=self.border_strip_cut_mode_combo.currentData() or "pieced_wof",
         )
         self._refresh_border_fit_status(updated)
         self.border_spec_changed.emit(self._current_layer_id, updated)

@@ -8,6 +8,7 @@ from gracie_blue.models.assets import Block, ColorPalette, ColorPaletteEntry, Fa
 from gracie_blue.storage.library.blocks import LibraryBlocksMixin
 from gracie_blue.storage.library.fabrics import LibraryFabricsMixin
 from gracie_blue.storage.library.fpp import LibraryFPPMixin
+from gracie_blue.storage.library.motifs import LibraryMotifsMixin
 from gracie_blue.storage.library.palettes import LibraryPalettesMixin
 from gracie_blue.storage.library.schema import (
     CURRENT_LIBRARY_SCHEMA_VERSION,
@@ -21,6 +22,7 @@ from gracie_blue.storage.starter_catalog import (
     builtin_starter_fpp_patterns,
     builtin_starter_palettes,
 )
+from gracie_blue.storage.starter_motifs import builtin_starter_motifs
 
 
 class LibraryRepository(
@@ -29,6 +31,7 @@ class LibraryRepository(
     LibraryStashMixin,
     LibraryFPPMixin,
     LibraryPalettesMixin,
+    LibraryMotifsMixin,
 ):
     """SQLite repository managing central shared fabrics and block templates."""
 
@@ -84,6 +87,8 @@ class LibraryRepository(
             self._migrate_to_v4()
         if version < 5:
             self._migrate_to_v5()
+        if version < 6:
+            self._migrate_to_v6()
         self._ensure_block_size_columns()
         with self._conn:
             self._conn.execute(
@@ -277,6 +282,27 @@ class LibraryRepository(
                 );
                 CREATE INDEX IF NOT EXISTS idx_palette_entries_palette
                     ON color_palette_entries (palette_id, position);
+                """
+            )
+            self._conn.execute("PRAGMA foreign_keys = ON;")
+            self._conn.execute("PRAGMA user_version = 5;")
+
+    def _migrate_to_v6(self) -> None:
+        """Upgrade library.db to schema v6 (reusable AppliqueMotif table)."""
+        with self._conn:
+            self._conn.executescript(
+                """
+                CREATE TABLE IF NOT EXISTS applique_motifs (
+                    id                INTEGER PRIMARY KEY,
+                    name              TEXT NOT NULL UNIQUE,
+                    default_width_in  REAL NOT NULL DEFAULT 8.0,
+                    default_height_in REAL NOT NULL DEFAULT 8.0,
+                    symmetry_mode     TEXT NOT NULL DEFAULT 'none',
+                    tags_json         TEXT NOT NULL DEFAULT '[]',
+                    pieces_json       TEXT NOT NULL DEFAULT '[]',
+                    is_builtin        INTEGER NOT NULL DEFAULT 0,
+                    created_at        TEXT NOT NULL DEFAULT (datetime('now'))
+                );
                 """
             )
             self._conn.execute("PRAGMA foreign_keys = ON;")
@@ -494,6 +520,19 @@ class LibraryRepository(
                 self._conn.execute(
                     "INSERT OR REPLACE INTO library_meta (key, value) "
                     "VALUES ('starter_palettes_seeded', '1')"
+                )
+
+        motif_meta = self._conn.execute(
+            "SELECT value FROM library_meta WHERE key = 'starter_motifs_seeded'"
+        ).fetchone()
+        if motif_meta is None or str(motif_meta["value"]) != "1":
+            for motif in builtin_starter_motifs():
+                if self.get_motif_by_name(motif.name) is None:
+                    self.add_motif(motif)
+            with self._conn:
+                self._conn.execute(
+                    "INSERT OR REPLACE INTO library_meta (key, value) "
+                    "VALUES ('starter_motifs_seeded', '1')"
                 )
 
     def restore_starter_fabrics(self) -> int:

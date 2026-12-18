@@ -13,3 +13,6 @@ from gracie_blue.storage.starter_catalog import builtin_starter_fabrics as built
 from gracie_blue.storage.starter_catalog import (
     builtin_starter_fpp_patterns as builtin_starter_fpp_patterns,
 )
+from gracie_blue.storage.starter_motifs import (
+    builtin_starter_motifs as builtin_starter_motifs,
+)

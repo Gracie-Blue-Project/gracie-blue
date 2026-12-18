@@ -29,7 +29,7 @@ def test_library_seeds_starter_fabrics_and_blocks_idempotently(tmp_path: Path) -
         }.issubset(fabric_names)
 
         block_by_name = {b.name: b for b in blocks}
-        assert len(blocks) == 22
+        assert len(blocks) == 52
         assert {
             "Solid Square",
             "Half-Square Triangle",
@@ -53,7 +53,11 @@ def test_library_seeds_starter_fabrics_and_blocks_idempotently(tmp_path: Path) -
             "Hexagon Star (Hex)",
             "Kaleidoscope Wedge (60° Tri)",
             "Tumbling Star (60° Dia)",
-        } == set(block_by_name)
+            "LeMoyne Star (CG)",
+            "Pineapple (CG)",
+            "Bear Paw",
+            "Storm at Sea",
+        }.issubset(set(block_by_name))
         assert len(block_by_name["Solid Square"].patches) == 1
         assert len(block_by_name["Half-Square Triangle"].patches) == 2
         assert len(block_by_name["Quarter-Square Triangle"].patches) == 4
@@ -229,4 +233,4 @@ def test_seed_defaults_prunes_retired_and_refreshes_builtins_without_touching_cu
         assert kept_custom is not None
         assert kept_custom.source_library_id == custom.source_library_id
         assert kept_custom.is_builtin is False
-        assert len(repo.list_blocks()) == 23  # 22 curated built-ins + 1 custom block
+        assert len(repo.list_blocks()) == 53  # 52 curated built-ins + 1 custom block

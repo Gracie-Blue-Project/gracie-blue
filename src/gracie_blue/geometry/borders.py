@@ -36,6 +36,7 @@ from gracie_blue.models import (
     Point,
     QuiltDocument,
     RectBounds,
+    StripCutMode,
 )
 
 _solid_edge_polygons = solid_edge_polygons
@@ -250,6 +251,7 @@ def add_stacked_border_layer(
     edge_depth_in: float = 1.5,
     strip_orientation: BorderStripOrientation = "top_bottom_full",
     target_layer_id: str | None = None,
+    strip_cut_mode: StripCutMode = "pieced_wof",
 ) -> BorderLayer:
     """Create and stack a BorderLayer wrapping the quilt body or a specific target GridLayer."""
     if target_layer_id is not None:
@@ -270,6 +272,7 @@ def add_stacked_border_layer(
             edge_depth_in=edge_depth_in,
             strip_orientation=strip_orientation,
             target_layer_id=target_layer_id,
+            strip_cut_mode=strip_cut_mode,
         )
         border_layer = BorderLayer(id=layer_id, name=name, border_spec=spec)
         insert_idx = len(doc.layers)
@@ -323,6 +326,7 @@ def add_stacked_border_layer(
             edge_repeat_in=edge_repeat_in,
             edge_depth_in=edge_depth_in,
             strip_orientation=strip_orientation,
+            strip_cut_mode=strip_cut_mode,
         )
         border_layer = BorderLayer(id=layer_id, name=name, border_spec=spec)
         doc.add_layer(border_layer)
@@ -369,6 +373,7 @@ def add_stacked_border_layer(
         edge_repeat_in=edge_repeat_in,
         edge_depth_in=edge_depth_in,
         strip_orientation=strip_orientation,
+        strip_cut_mode=strip_cut_mode,
     )
     border_layer = BorderLayer(id=layer_id, name=name, border_spec=spec)
     doc.add_layer(border_layer)

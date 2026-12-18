@@ -75,12 +75,27 @@ def build_quilt_svg(
             f'opacity="{group.opacity:.3f}">'
         )
         for rpoly in group.polygons:
-            pts_str = " ".join(f"{x:.4f},{y:.4f}" for x, y in rpoly.points)
             fill_hex = _fabric_hex(rpoly.fabric)
-            lines.append(
-                f'    <polygon points="{pts_str}" fill="{fill_hex}" '
-                f'stroke="#24272B" stroke-width="0.035" stroke-linejoin="miter" />'
-            )
+            if rpoly.holes:
+                subpaths = [
+                    "M " + " L ".join(f"{x:.4f},{y:.4f}" for x, y in rpoly.points) + " Z"
+                ]
+                for hole in rpoly.holes:
+                    if len(hole) >= 3:
+                        subpaths.append(
+                            "M " + " L ".join(f"{x:.4f},{y:.4f}" for x, y in hole) + " Z"
+                        )
+                d_attr = " ".join(subpaths)
+                lines.append(
+                    f'    <path d="{d_attr}" fill-rule="evenodd" fill="{fill_hex}" '
+                    f'stroke="#24272B" stroke-width="0.035" stroke-linejoin="miter" />'
+                )
+            else:
+                pts_str = " ".join(f"{x:.4f},{y:.4f}" for x, y in rpoly.points)
+                lines.append(
+                    f'    <polygon points="{pts_str}" fill="{fill_hex}" '
+                    f'stroke="#24272B" stroke-width="0.035" stroke-linejoin="miter" />'
+                )
             if rpoly.label and rpoly.label_pos is not None:
                 lx, ly = rpoly.label_pos
                 lines.append(

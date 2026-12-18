@@ -36,7 +36,13 @@ from gracie_blue.storage.library import (
     builtin_starter_blocks,
     builtin_starter_fabrics,
     builtin_starter_fpp_patterns,
+    builtin_starter_motifs,
     default_library_path,
+)
+from gracie_blue.storage.motif_io import (
+    MOTIF_PACK_SCHEMA_VERSION,
+    export_motif_pack,
+    import_motif_pack,
 )
 from gracie_blue.storage.project_io import (
     deserialize_document,
@@ -89,6 +95,7 @@ __all__ = [
     "FPP_PACK_SCHEMA_VERSION",
     "IngestedSwatch",
     "LibraryRepository",
+    "MOTIF_PACK_SCHEMA_VERSION",
     "PAGE_DIMENSIONS_IN",
     "PdfPageSizeName",
     "RecentFilesStore",
@@ -104,6 +111,7 @@ __all__ = [
     "builtin_starter_blocks",
     "builtin_starter_fabrics",
     "builtin_starter_fpp_patterns",
+    "builtin_starter_motifs",
     "compute_tile_grid",
     "crop_norm_excluding_ruler_segment",
     "default_data_dir",
@@ -119,6 +127,7 @@ __all__ = [
     "export_fabrics_json",
     "export_fpp_pack",
     "export_fpp_pattern_pdf",
+    "export_motif_pack",
     "export_pattern_summary_pdf",
     "export_quilt_png",
     "export_quilt_svg",
@@ -133,6 +142,7 @@ __all__ = [
     "import_blocks_pack",
     "import_fabric_folder",
     "import_fpp_pack",
+    "import_motif_pack",
     "import_solids_file",
     "is_portable_project",
     "load_project",

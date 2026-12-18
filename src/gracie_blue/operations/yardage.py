@@ -27,6 +27,7 @@ from gracie_blue.models import (
     Point,
     QuiltDocument,
     RectBounds,
+    StripCutMode,
 )
 from gracie_blue.operations.recolor import (
     resolve_floating_patch_fabric,
@@ -114,10 +115,12 @@ class CuttingGroup:
     cut_height_in: float
     count: int
     sources: tuple[str, ...] = ()
+    cut_mode: StripCutMode = "pieced_wof"
 
     @property
     def label(self) -> str:
-        return f'{self.count} × ({self.cut_width_in:.2f}" × {self.cut_height_in:.2f}")'
+        suffix = " [cont.]" if self.cut_mode == "continuous" else ""
+        return f'{self.count} × ({self.cut_width_in:.2f}" × {self.cut_height_in:.2f}"){suffix}'
 
 
 @dataclass(frozen=True)
@@ -382,13 +385,43 @@ def build_wof_cutting_diagram(entry: FabricYardageEntry) -> FabricCuttingDiagram
     y_cursor = 0.0
     strip_idx = 0
 
+    # Track pooled pieced long strips so consecutive WOF diagrams match pooled math
+    pieced_long_pools: dict[float, float] = defaultdict(float)
+
     for grp in entry.cutting_groups:
         short_in = min(grp.cut_width_in, grp.cut_height_in)
         long_in = max(grp.cut_width_in, grp.cut_height_in)
         if grp.count <= 0 or short_in <= 0 or long_in <= 0:
             continue
 
-        if long_in <= usable_wof:
+        if grp.cut_mode == "continuous" and long_in > usable_wof:
+            per_w = max(1, int(usable_wof // short_in))
+            batches = math.ceil(grp.count / per_w)
+            for _ in range(batches):
+                strip_idx += 1
+                strips.append(
+                    WofStripLayout(
+                        strip_index=strip_idx,
+                        y_offset_in=round(y_cursor, 3),
+                        strip_height_in=round(long_in, 3),
+                        pieces=[
+                            CutPieceRect(
+                                x_in=round(k * short_in, 3),
+                                y_in=round(y_cursor, 3),
+                                width_in=round(short_in, 3),
+                                height_in=round(min(long_in, usable_wof), 3),
+                                label=f'{short_in:.2g}"×{long_in:.2g}" (cont.)',
+                            )
+                            for k in range(min(per_w, grp.count))
+                        ],
+                        strip_label=(
+                            f"Lengthwise Cut {strip_idx}: {min(per_w, grp.count)} × "
+                            f'({short_in:.2f}" × {long_in:.2f}" continuous)'
+                        ),
+                    )
+                )
+                y_cursor += long_in
+        elif long_in <= usable_wof and not ({"Border", "Strip"} & set(grp.sources)):
             per_a = max(1, int(usable_wof // long_in))
             lin_a = math.ceil(grp.count / per_a) * short_in
             per_b = max(1, int(usable_wof // short_in))
@@ -427,29 +460,35 @@ def build_wof_cutting_diagram(entry: FabricYardageEntry) -> FabricCuttingDiagram
                 y_cursor += strip_h
                 remaining -= take
         else:
-            # Long border/sashing strips pieced across multiple WOF cuts
-            strips_needed = math.ceil(long_in / usable_wof) * grp.count
-            for _ in range(strips_needed):
-                strip_idx += 1
-                pieces = [
-                    CutPieceRect(
-                        x_in=0.0,
-                        y_in=round(y_cursor, 3),
-                        width_in=round(usable_wof, 3),
-                        height_in=round(short_in, 3),
-                        label=f'WOF × {short_in:.2g}" (join)',
-                    )
-                ]
-                strips.append(
-                    WofStripLayout(
-                        strip_index=strip_idx,
-                        y_offset_in=round(y_cursor, 3),
-                        strip_height_in=round(short_in, 3),
-                        pieces=pieces,
-                        strip_label=f'Strip {strip_idx}: cut {short_in:.2f}" × WOF (join strip)',
-                    )
+            pieced_long_pools[short_in] += long_in * grp.count
+
+    for short_in, total_len in sorted(pieced_long_pools.items()):
+        eff_join = max(12.0, usable_wof - 0.5)
+        strips_needed = (
+            1
+            if total_len <= usable_wof
+            else 1 + math.ceil((total_len - usable_wof) / eff_join)
+        )
+        for _ in range(strips_needed):
+            strip_idx += 1
+            strips.append(
+                WofStripLayout(
+                    strip_index=strip_idx,
+                    y_offset_in=round(y_cursor, 3),
+                    strip_height_in=round(short_in, 3),
+                    pieces=[
+                        CutPieceRect(
+                            x_in=0.0,
+                            y_in=round(y_cursor, 3),
+                            width_in=round(usable_wof, 3),
+                            height_in=round(short_in, 3),
+                            label=f'WOF × {short_in:.2g}" (join)',
+                        )
+                    ],
+                    strip_label=f'Strip {strip_idx}: cut {short_in:.2f}" × WOF (join strip)',
                 )
-                y_cursor += short_in
+            )
+            y_cursor += short_in
 
     return FabricCuttingDiagram(
         fabric_id=entry.fabric_id,
@@ -543,10 +582,10 @@ def estimate_yardage(
     sa = max(0.0, doc.seam_allowance_in)
     canvas_bounds = RectBounds(0.0, 0.0, doc.width_in, doc.height_in)
 
-    # Collect (fabric_id | None, polygon_points_in, source_label) for general geometry
-    collected: list[tuple[str | None, list[Point], str]] = []
-    # Pre-measured (fabric_id | None, area, short_fin, long_fin, source_label) for cached blocks
-    premeasured: list[tuple[str | None, float, float, float, str]] = []
+    # Collect (fabric_id | None, polygon_points_in, source_label, strip_cut_mode) for geometry
+    collected: list[tuple[str | None, list[Point], str, StripCutMode]] = []
+    # Pre-measured (fabric_id | None, area, short_fin, long_fin, source_label, cut_mode)
+    premeasured: list[tuple[str | None, float, float, float, str, StripCutMode]] = []
     setting_triangle_specs: list[OnPointSettingTriangleSpec] = []
     size_warnings: list[str] = []
     seen_size_warnings: set[tuple[str, float, float]] = set()
@@ -610,7 +649,7 @@ def estimate_yardage(
                 )
             for sp in build_sashing_pieces(layer.grid_spec):
                 if len(sp.points) >= 3:
-                    collected.append((sp.fabric_id, sp.points, "Sashing"))
+                    collected.append((sp.fabric_id, sp.points, "Sashing", "pieced_wof"))
             geom = create_grid_geometry(layer.grid_spec, canvas_bounds=canvas_bounds)
             clip_poly = geom.clip_polygon() if hasattr(geom, "clip_polygon") else None
             is_fast_square = layer.grid_spec.grid_type == "square" and clip_poly is None
@@ -656,7 +695,7 @@ def estimate_yardage(
                         square_patch_metrics[m_key] = metrics
                     for pidx, area, s_fin, l_fin in metrics:
                         fab_id = resolve_patch_fabric(doc, layer, cell_key, pidx)
-                        premeasured.append((fab_id, area, s_fin, l_fin, "Grid"))
+                        premeasured.append((fab_id, area, s_fin, l_fin, "Grid", "pieced_wof"))
                     continue
                 unclipped = (
                     geom.unclipped_cell_polygon(cell_key)
@@ -680,7 +719,13 @@ def estimate_yardage(
                     if len(pts) < 3:
                         continue
                     fab_id = resolve_patch_fabric(doc, layer, cell_key, patch.patch_index)
-                    collected.append((fab_id, pts, "Grid"))
+                    strip_mode: StripCutMode = (
+                        layer.grid_spec.strip_cut_mode
+                        if layer.grid_spec.grid_type == "strip"
+                        else "pieced_wof"
+                    )
+                    src_lbl = "Strip" if layer.grid_spec.grid_type == "strip" else "Grid"
+                    collected.append((fab_id, pts, src_lbl, strip_mode))
             for fb in layer.modular_blocks:
                 block = doc.blocks.get(fb.block_key)
                 if block is None:
@@ -700,18 +745,24 @@ def estimate_yardage(
                     if len(pts) < 3:
                         continue
                     fab_id = resolve_floating_patch_fabric(doc, layer, fb.id, patch.patch_index)
-                    collected.append((fab_id, pts, "Modular"))
+                    collected.append((fab_id, pts, "Modular", "pieced_wof"))
 
         elif isinstance(layer, BorderLayer):
+            b_cut_mode: StripCutMode = (
+                layer.border_spec.strip_cut_mode
+                if layer.border_spec.fill_mode == "solid"
+                else "pieced_wof"
+            )
+            b_src = "Border" if layer.border_spec.fill_mode == "solid" else "Border Pieced"
             for piece in build_border_pieces(layer.border_spec, doc):
                 if len(piece.points) >= 3:
-                    collected.append((piece.fabric_id, piece.points, "Border"))
+                    collected.append((piece.fabric_id, piece.points, b_src, b_cut_mode))
 
         elif isinstance(layer, FreeformLayer):
             for poly in layer.polygons:
                 pts = poly.world_points()
                 if len(pts) >= 3:
-                    collected.append((poly.fabric_id, pts, "Freeform"))
+                    collected.append((poly.fabric_id, pts, "Freeform", "pieced_wof"))
             for fb in layer.blocks:
                 block = doc.blocks.get(fb.block_key)
                 if block is None:
@@ -731,12 +782,12 @@ def estimate_yardage(
                     if len(pts) < 3:
                         continue
                     fab_id = resolve_floating_patch_fabric(doc, layer, fb.id, patch.patch_index)
-                    collected.append((fab_id, pts, "Freeform"))
+                    collected.append((fab_id, pts, "Freeform", "pieced_wof"))
 
         elif isinstance(layer, FPPLayer):
             for section in layer.sections:
                 for piece, pts in world_fpp_piece_polygons(section):
-                    collected.append((piece.fabric_id, pts, "FPP"))
+                    collected.append((piece.fabric_id, pts, "FPP", "pieced_wof"))
 
         elif isinstance(layer, BackgroundLayer):
             if layer.yardage_mode == "whole_piece":
@@ -748,6 +799,7 @@ def estimate_yardage(
                         min(b.width, b.height),
                         max(b.width, b.height),
                         "Background",
+                        "pieced_wof",
                     )
                 )
 
@@ -756,11 +808,18 @@ def estimate_yardage(
     per_fabric_finished: dict[str, float] = defaultdict(float)
     per_fabric_cut_area: dict[str, float] = defaultdict(float)
     per_fabric_count: dict[str, int] = defaultdict(int)
-    # Keyed by (rounded_short, rounded_long) -> (count, set of sources)
-    per_fabric_groups: dict[str, dict[tuple[float, float], list[object]]] = defaultdict(dict)
+    # Keyed by (rounded_short, rounded_long, cut_mode) -> (count, set of sources)
+    per_fabric_groups: dict[
+        str, dict[tuple[float, float, StripCutMode], list[object]]
+    ] = defaultdict(dict)
 
     def _record_piece(
-        fab_id: str | None, area: float, short_fin: float, long_fin: float, source: str
+        fab_id: str | None,
+        area: float,
+        short_fin: float,
+        long_fin: float,
+        source: str,
+        cut_mode: StripCutMode,
     ) -> None:
         nonlocal unassigned_count
         if area <= 1e-6:
@@ -777,7 +836,7 @@ def estimate_yardage(
         per_fabric_cut_area[fab_id] += cut_short * cut_long
 
         # Group cut dimensions to nearest 1/8 inch (0.125") for clean cutting lists
-        key = (round(cut_short * 8.0) / 8.0, round(cut_long * 8.0) / 8.0)
+        key = (round(cut_short * 8.0) / 8.0, round(cut_long * 8.0) / 8.0, cut_mode)
         bucket = per_fabric_groups[fab_id].get(key)
         if bucket is None:
             per_fabric_groups[fab_id][key] = [1, {source}]
@@ -785,10 +844,10 @@ def estimate_yardage(
             bucket[0] = int(bucket[0]) + 1  # type: ignore[arg-type]
             bucket[1].add(source)  # type: ignore[union-attr]
 
-    for fab_id, area, short_fin, long_fin, source in premeasured:
-        _record_piece(fab_id, area, short_fin, long_fin, source)
+    for fab_id, area, short_fin, long_fin, source, cut_mode in premeasured:
+        _record_piece(fab_id, area, short_fin, long_fin, source, cut_mode)
 
-    for fab_id, pts, source in collected:
+    for fab_id, pts, source, cut_mode in collected:
         area = abs(polygon_signed_area(pts))
         if area <= 1e-6:
             continue
@@ -796,7 +855,7 @@ def estimate_yardage(
             unassigned_count += 1
             continue
         short_fin, long_fin = min_bounding_box_dimensions(pts)
-        _record_piece(fab_id, area, short_fin, long_fin, source)
+        _record_piece(fab_id, area, short_fin, long_fin, source, cut_mode)
 
     entries: list[FabricYardageEntry] = []
     for fab_id in sorted(per_fabric_count.keys(), key=lambda fid: doc.fabrics[fid].name.lower()):
@@ -805,16 +864,45 @@ def estimate_yardage(
 
         groups: list[CuttingGroup] = []
         strip_linear_in = 0.0
-        for (cw, ch), bucket in sorted(
+        pieced_strip_pools: dict[float, list[float]] = defaultdict(list)
+        continuous_strip_pools: dict[float, list[float]] = defaultdict(list)
+
+        for (cw, ch, cmode), bucket in sorted(
             per_fabric_groups[fab_id].items(),
             key=lambda kv: (-int(kv[1][0]), -kv[0][1], -kv[0][0]),  # type: ignore[arg-type]
         ):
             cnt = int(bucket[0])  # type: ignore[arg-type]
             srcs = tuple(sorted(bucket[1]))  # type: ignore[arg-type]
             groups.append(
-                CuttingGroup(cut_width_in=cw, cut_height_in=ch, count=cnt, sources=srcs)
+                CuttingGroup(
+                    cut_width_in=cw,
+                    cut_height_in=ch,
+                    count=cnt,
+                    sources=srcs,
+                    cut_mode=cmode,
+                )
             )
-            strip_linear_in += _strip_linear_inches_for_group(cw, ch, cnt, usable_wof)
+            if cmode == "continuous":
+                continuous_strip_pools[cw].extend([ch] * cnt)
+            elif ch > usable_wof or bool({"Border", "Strip"} & set(srcs)):
+                pieced_strip_pools[cw].extend([ch] * cnt)
+            else:
+                strip_linear_in += _strip_linear_inches_for_group(cw, ch, cnt, usable_wof)
+
+        eff_join_wof = max(12.0, usable_wof - 2.0 * sa)
+        for cw, lengths in pieced_strip_pools.items():
+            total_len = sum(lengths)
+            if total_len <= usable_wof:
+                strip_linear_in += cw
+            else:
+                wof_count = 1 + math.ceil((total_len - usable_wof) / eff_join_wof)
+                strip_linear_in += wof_count * cw
+
+        for cw, lengths in continuous_strip_pools.items():
+            per_bolt_width = max(1, int(usable_wof // cw))
+            lengths_sorted = sorted(lengths, reverse=True)
+            for idx in range(0, len(lengths_sorted), per_bolt_width):
+                strip_linear_in += max(lengths_sorted[idx : idx + per_bolt_width])
 
         area_linear_in = per_fabric_cut_area[fab_id] / usable_wof
         linear_in = max(strip_linear_in, area_linear_in) * waste_factor

@@ -21,6 +21,8 @@ from PySide6.QtWidgets import (
 
 from gracie_blue.models import (
     DEFAULT_SINGLE_GRID_LINE_COLOR,
+    STRIP_CUT_MODE_LABELS,
+    STRIP_CUT_MODES,
     STRIP_STYLE_LABELS,
     STRIP_STYLES,
     STRIP_SYMMETRY_LABELS,
@@ -30,6 +32,7 @@ from gracie_blue.models import (
     GridLayer,
     GridSpec,
     QuiltDocument,
+    StripCutMode,
     StripStyle,
     resolve_grid_line_color,
 )
@@ -212,6 +215,14 @@ class GridSectionMixin:
         for sym_mode in STRIP_SYMMETRY_MODES:
             self.grid_strip_symmetry_combo.addItem(STRIP_SYMMETRY_LABELS[sym_mode], sym_mode)
 
+        self.grid_strip_cut_mode_combo = QComboBox()
+        for cm in STRIP_CUT_MODES:
+            self.grid_strip_cut_mode_combo.addItem(STRIP_CUT_MODE_LABELS[cm], cm)
+        self.grid_strip_cut_mode_combo.setToolTip(
+            "Default pieces same-fabric strips across WOF widths; "
+            "switch to Continuous Lengthwise for seam-free lengthwise strips"
+        )
+
         self.fill_strip_palette_btn = QPushButton("Fill Strip Quilt from Palette...")
         self.fill_strip_palette_btn.clicked.connect(self._on_fill_strip_palette_clicked)
 
@@ -225,6 +236,7 @@ class GridSectionMixin:
         strip_form.addRow("Var. Widths (in):", self.grid_strip_var_widths_edit)
         strip_form.addRow("Var. Lengths (in):", self.grid_strip_var_lengths_edit)
         strip_form.addRow("Paint Symmetry:", self.grid_strip_symmetry_combo)
+        strip_form.addRow("Strip Cutting:", self.grid_strip_cut_mode_combo)
         strip_form.addRow("", self.fill_strip_palette_btn)
 
         grid_page = QWidget()
@@ -274,6 +286,7 @@ class GridSectionMixin:
         self.grid_strip_var_widths_edit.editingFinished.connect(self._on_grid_changed)
         self.grid_strip_var_lengths_edit.editingFinished.connect(self._on_grid_changed)
         self.grid_strip_symmetry_combo.currentIndexChanged.connect(self._on_grid_changed)
+        self.grid_strip_cut_mode_combo.currentIndexChanged.connect(self._on_grid_changed)
 
         self.type_stack.addWidget(grid_page)
 
@@ -351,6 +364,8 @@ class GridSectionMixin:
         )
         sym_idx = self.grid_strip_symmetry_combo.findData(spec.strip_symmetry_mode)
         self.grid_strip_symmetry_combo.setCurrentIndex(sym_idx if sym_idx >= 0 else 0)
+        cm_idx = self.grid_strip_cut_mode_combo.findData(spec.strip_cut_mode)
+        self.grid_strip_cut_mode_combo.setCurrentIndex(cm_idx if cm_idx >= 0 else 0)
 
     def _on_grid_strip_preset_changed(self) -> None:
         if self._syncing or self._current_layer_id is None:
@@ -781,6 +796,11 @@ class GridSectionMixin:
             if gtype == "strip"
             else "jelly_roll"
         )
+        strip_cut_mode_val: StripCutMode = (
+            self.grid_strip_cut_mode_combo.currentData() or "pieced_wof"
+            if gtype == "strip"
+            else "pieced_wof"
+        )
         spec = GridSpec(
             grid_type=gtype,
             cols=self.grid_cols_spin.value(),
@@ -816,6 +836,7 @@ class GridSectionMixin:
             strip_symmetry_mode=str(
                 self.grid_strip_symmetry_combo.currentData() or "none"
             ),
+            strip_cut_mode=strip_cut_mode_val,
         )
         self.grid_spec_changed.emit(self._current_layer_id, spec)
 

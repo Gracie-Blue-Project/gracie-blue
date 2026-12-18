@@ -646,6 +646,27 @@ class MainWindowActionsMixin:
         )
         self.action_export_block_pack.triggered.connect(self._on_export_block_pack)
 
+        self.action_motif_designer = QAction("Appliqué &Motif Designer...", self)
+        self._set_action_help(
+            self.action_motif_designer,
+            "Open the dedicated Appliqué Motif Designer Workshop to craft layered Bezier motifs",
+        )
+        self.action_motif_designer.triggered.connect(lambda: self.open_motif_designer())
+
+        self.action_import_motif_pack = QAction("Import Appliqué Motifs (.graciemotif)...", self)
+        self._set_action_help(
+            self.action_import_motif_pack,
+            "Import reusable appliqué motifs from a .graciemotif pack into your library",
+        )
+        self.action_import_motif_pack.triggered.connect(self.import_motifs_pack_dialog)
+
+        self.action_export_motif_pack = QAction("Export Appliqué Motifs (.graciemotif)...", self)
+        self._set_action_help(
+            self.action_export_motif_pack,
+            "Export your appliqué motif library to a shareable .graciemotif pack",
+        )
+        self.action_export_motif_pack.triggered.connect(self.export_motifs_pack_dialog)
+
         self.action_manage_stash = QAction("Personal Fabric &Stash...", self)
         self._set_action_help(
             self.action_manage_stash,

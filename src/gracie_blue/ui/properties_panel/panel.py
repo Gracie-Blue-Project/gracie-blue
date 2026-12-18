@@ -556,6 +556,8 @@ class PropertiesPanelWidget(
                 self.border_edge_depth_spin.set_inches(bspec.edge_depth_in)
                 f_idx = self.border_fill_combo.findData(bspec.fill_mode)
                 self.border_fill_combo.setCurrentIndex(f_idx if f_idx >= 0 else 0)
+                scm_idx = self.border_strip_cut_mode_combo.findData(bspec.strip_cut_mode)
+                self.border_strip_cut_mode_combo.setCurrentIndex(scm_idx if scm_idx >= 0 else 0)
                 ps_idx = self.border_pieced_style_combo.findData(bspec.pieced_style)
                 self.border_pieced_style_combo.setCurrentIndex(ps_idx if ps_idx >= 0 else 0)
                 self.border_pieced_unit_spin.set_inches(bspec.pieced_unit_length_in)

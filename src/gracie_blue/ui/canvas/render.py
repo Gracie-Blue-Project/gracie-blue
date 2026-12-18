@@ -694,10 +694,16 @@ class CanvasRenderMixin:
                 fussy_cut=fc,
                 anchor_in=polygon_bounds_center(world_pts) if fc is not None else None,
             )
+            holes = [
+                self._polygon_from_inches(h)
+                for h in poly.world_holes()
+                if len(h) >= 3
+            ]
             item = FreeformPolygonGraphicsItem(
                 self._polygon_from_inches(world_pts),
                 layer_id=layer.id,
                 item_id=poly.id,
+                holes=holes,
             )
             item.setBrush(brush)
             item.setPen(seam_pen)

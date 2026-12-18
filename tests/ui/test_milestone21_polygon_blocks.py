@@ -376,7 +376,7 @@ def test_ui_block_designer_palette_icons_and_polygon_grid_placement(qapp: QAppli
         assert pal.block_list.count() == 3
 
         pal.block_filter_combo.setCurrentIndex(pal.block_filter_combo.findData("all"))
-        assert pal.block_list.count() == 22
+        assert pal.block_list.count() == 52
 
         # 2. True-shape polygon block thumbnails render cleanly
         for blk_name in (

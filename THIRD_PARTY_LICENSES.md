@@ -26,6 +26,11 @@ terms remain satisfied.
 - **Website:** https://numpy.org/
 - **Source Code:** https://github.com/numpy/numpy
 
+## Shapely & GEOS
+- **License:** BSD 3-Clause License (Shapely) and GNU Lesser General Public License v2.1 (GEOS)
+- **Website:** https://shapely.readthedocs.io/
+- **Source Code:** https://github.com/shapely/shapely
+
 ## Python Standard Library & CPython Runtime
 - **License:** Python Software Foundation License v2 (PSF-2.0)
 - **Website:** https://www.python.org/

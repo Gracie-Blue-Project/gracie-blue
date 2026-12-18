@@ -3,11 +3,16 @@ from __future__ import annotations
 from dataclasses import dataclass
 from enum import StrEnum
 
+from PySide6.QtCore import Qt
 from PySide6.QtGui import (
+    QPainter,
+    QPainterPath,
     QPolygonF,
 )
 from PySide6.QtWidgets import (
     QGraphicsPolygonItem,
+    QStyleOptionGraphicsItem,
+    QWidget,
 )
 
 from gracie_blue.models import (
@@ -86,10 +91,47 @@ class BorderGraphicsItem(QGraphicsPolygonItem):
 class FreeformPolygonGraphicsItem(QGraphicsPolygonItem):
     """Graphics item representing a freely placed appliqué/improv polygon."""
 
-    def __init__(self, polygon: QPolygonF, *, layer_id: str, item_id: str) -> None:
+    def __init__(
+        self,
+        polygon: QPolygonF,
+        *,
+        layer_id: str,
+        item_id: str,
+        holes: list[QPolygonF] | None = None,
+    ) -> None:
         super().__init__(polygon)
         self.layer_id = layer_id
         self.item_id = item_id
+        self._holes: list[QPolygonF] = list(holes) if holes else []
+        self._hole_path: QPainterPath | None = None
+        if self._holes:
+            path = QPainterPath()
+            path.setFillRule(Qt.FillRule.OddEvenFill)
+            path.addPolygon(polygon)
+            for hole in self._holes:
+                if hole.size() >= 3:
+                    path.addPolygon(hole)
+            self._hole_path = path
+
+    def shape(self) -> QPainterPath:  # noqa: D102
+        if self._hole_path is not None:
+            return self._hole_path
+        return super().shape()
+
+    def paint(
+        self,
+        painter: QPainter,
+        option: QStyleOptionGraphicsItem,
+        widget: QWidget | None = None,
+    ) -> None:
+        if self._hole_path is not None:
+            painter.save()
+            painter.setBrush(self.brush())
+            painter.setPen(self.pen())
+            painter.drawPath(self._hole_path)
+            painter.restore()
+            return
+        super().paint(painter, option, widget)
 
 
 class FloatingBlockPatchGraphicsItem(QGraphicsPolygonItem):

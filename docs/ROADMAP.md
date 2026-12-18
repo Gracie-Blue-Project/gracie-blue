@@ -16,7 +16,7 @@ For completed Milestones 1–23 & 26, SQLite schema (`library.db`), and `.gracie
 
 ## Planned Work — Re-Prioritized Roadmap (Phases 5–6)
 
-*Milestones 1–23, 26–32, and 34–36 are complete; see [history/MILESTONES_DONE.md](history/MILESTONES_DONE.md) and Completed Reference below.*
+*Milestones 1–23, 25–32, and 34–36 are complete; see [history/MILESTONES_DONE.md](history/MILESTONES_DONE.md) and Completed Reference below.*
 
 ### Tier 1 — Studio Polish, Visual Identity & Flagship Refinements (Phase 5A) *(Done)*
 
@@ -30,12 +30,7 @@ For completed Milestones 1–23 & 26, SQLite schema (`library.db`), and `.gracie
 
 *Finish the final asset workshop (M25) so M33's unified piece collector, Pre-Flight Check, and Start Screen archetypes cover every layer and asset type in one pass, feeding directly into M24.*
 
-25. **Milestone 25 — Dedicated Appliqué Motif Designer Workshop & Reusable Motifs Library *(Planned — Next)*:**
-    - **Reusable `AppliqueMotif` Library & Palette Tab:** Store multi-piece appliqué motifs as first-class assets in SQLite alongside Blocks and FPP Patterns, with a dedicated **Motifs** tab in the Library palette, starter motifs, `.graciemotif` pack import/export, and one-click stamping & recoloring onto Freeform/Background layers.
-    - **Appliqué Motif Designer Workshop:** Built on the shared designer shell (M28/M34) with Bezier curve handles, `4×` / `8×` radial wreath symmetry, Grouping/Ungrouping, Boolean Weld & Punch Hole, and optional underlap bulk-trimming.
-    - *Candidate optional dependency (pending explicit user approval):* `shapely` (shared with M24 for exact polygon booleans and seam-allowance offsetting).
-
-33. **Milestone 33 — Unified Cut-Piece Pipeline, Quilt Pre-Flight Check & Start Screen Templates *(Planned)*:**
+33. **Milestone 33 — Unified Cut-Piece Pipeline, Quilt Pre-Flight Check & Start Screen Templates *(Planned — Next)*:**
     - **Unified Piece Collector (`operations/cut_pieces.py`):** Centralize polygon/piece collection across all layer, grid, border, motif, and FPP types so Yardage, Cutting Mat Checklist, Pattern PDF, and M24 Laser/Cutter exports stay guaranteed in sync.
     - **Quilt Pre-Flight Readiness Check:** Non-blocking diagnostic surfacing unassigned fabrics, layer overlaps, border whole-unit mismatches, tiny FPP pieces (`< 0.50"` / `< 18°`), and stash shortfalls before export.
     - **Start Screen Quilt Archetypes:** Interactive starter templates (Classic Sampler, Modern Negative-Space + Appliqué, Jelly-Roll Strip Quilt, On-Point Medallion, FPP Wall Hanging).
@@ -44,7 +39,7 @@ For completed Milestones 1–23 & 26, SQLite schema (`library.db`), and `.gracie
     - **2D Nested Cut-Sheet Engine:** Built on `operations/cut_pieces.py` to collect all quilt pieces grouped by fabric with configurable seam allowance and kerf spacing, tightly 2D-nesting polygons onto user-specified bed/fabric sheet dimensions (auto-paginating across sheets).
     - **Grain Direction & Dog-Ear Controls:** Straight-of-grain locking (`0°/180°`), `90°` rotation, or free rotation for non-directional fabrics, plus optional dog-ear / sharp-tip blunting.
     - **Color-Coded Laser / Plotter SVG & DXF Output:** Hairline **Cut** outlines (`#FF0000`), optional **Score / Etch** seam-line guides (`#0000FF`), piece ID labels, and a `1"` calibration square in **SVG** and **DXF** (`File → Export → Export Laser / Digital Cutter Cut-Sheets…`).
-    - *Candidate optional dependency (pending explicit user approval):* `shapely` (shared with M25 for exact polygon offsetting and nesting).
+    - Powered by `shapely` (installed in M25).
 
 ### Tier 4 — Post-1.0 / Exploratory
 
@@ -54,6 +49,10 @@ For completed Milestones 1–23 & 26, SQLite schema (`library.db`), and `.gracie
 ---
 
 ### Completed Reference
+
+25. **Milestone 25 — Dedicated Appliqué Motif Designer Workshop & Reusable Motifs Library *(Done)*:**
+    - **Reusable `AppliqueMotif` Library & `MotifsDock`:** Added `BezierAnchor`, `MotifPiece`, and `AppliqueMotif` (`models/assets.py`), SQLite schema v6 (`storage/library/motifs.py`, 6 starter motifs in `starter_motifs.py`), `.graciemotif` pack I/O (`motif_io.py`), hole-aware `FreeformPolygon` serialization & rendering across Canvas/PNG/SVG/PDF (`OddEvenFill` / `fill-rule="evenodd"`), independent `MotifsDock` (`WINDOW_STATE_VERSION = 4`), and one-click canvas stamping (`ui/main_window/motifs.py`).
+    - **Shapely-Powered Motif Designer Workshop (`ui/motif_designer/`, `geometry/applique_motif.py`):** Installed `shapely==2.2.0` (documented in `THIRD_PARTY_LICENSES.md`) and built interactive Bezier node/handle editing, preset shapes, color-slot painting, `4×`/`8×` radial symmetry stamping, Boolean Weld, Punch Hole, and Layered Underlap Bulk Trimming (`tests/ui/test_milestone25_applique_motif_studio.py`).
 
 26. **Milestone 26 — Pieced Border Rotation, Symmetry & Whole-Unit Fitting *(Done)*:**
     - **Lock Unit Size & Fit Whole Units (Spacer Border Math):** Exact `pieced_unit_length_in`, live mismatch warning, and one-click **Fit Whole Units** spacer-border math.

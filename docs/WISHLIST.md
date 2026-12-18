@@ -11,6 +11,7 @@ Referenced by [ROADMAP.md](ROADMAP.md).
 - [ ] *(Add new items here as you test!)*
 - [x] **Selection Tool / Clear Cell:** Right-clicking and selecting 'Clear Cell' does not clear FPP blocks. *(Fixed in Tier 1.1)*
 - [x] **Layers Panel Lock Checkbox Missing Until Locked:** In the Layers panel, the lock checkbox only appears after a layer is locked in Properties; make the lock checkbox always visible for every layer row. *(Fixed in studio dock redesign)*
+- [x] **Yardage Overestimates Borders (Assumes Unpieced Strips):** Border yardage assumes each long border strip is cut as one continuous length (e.g. ~8 yd for a single fabric). Default to piecing long border strips (and same-fabric strips in Strip grid layers) from WOF strips joined end-to-end, with an option to choose continuous-length (unpieced) cuts per border/layer. *(Implemented: pieced WOF default + continuous option on Border & Strip layers)*
 
 ---
 
@@ -39,7 +40,7 @@ Referenced by [ROADMAP.md](ROADMAP.md).
 - [ ] **Pantograph Designer *(Low priority)*:** A designer for creating pantograph (edge-to-edge) quilting stitch patterns. This goes beyond the preset Quilting / Stitching Preview Overlay from Milestone 12.
 - [ ] **Import / Export Pantograph Files *(Low priority)*:** Load and save pantograph stitch pattern files.
 - [x] **Common History Features:** Add standard history/undo/redo and revision features for design steps.
-- [ ] **Built-in Quilt Blocks Library:** Add comprehensive standard traditional and modern quilt blocks, including designs that correlate to Creative Grids templates
+- [x] **Built-in Quilt Blocks Library:** Add comprehensive standard traditional and modern quilt blocks, including designs that correlate to Creative Grids templates *(Implemented: 52 built-in blocks including 12 Creative Grids (CG) correlated blocks + CG filter)*
 
 ---
 

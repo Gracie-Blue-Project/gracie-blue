@@ -56,6 +56,12 @@ STRIP_SYMMETRY_LABELS: dict[str, str] = {
     "mirror_4way": "4-Way Book-Fold Mirror",
     "wave_repeat": "Continuous Wave Repeat",
 }
+StripCutMode = Literal["pieced_wof", "continuous"]
+STRIP_CUT_MODES: tuple[StripCutMode, ...] = ("pieced_wof", "continuous")
+STRIP_CUT_MODE_LABELS: dict[StripCutMode, str] = {
+    "pieced_wof": "Pieced WOF Strips (Default)",
+    "continuous": "Continuous Lengthwise (No Seams)",
+}
 STRIP_WIDTH_PRESETS_IN: tuple[tuple[str, float, float], ...] = (
     ('2.5" Cut → 2.0" Fin. (Jelly Roll)', 2.5, 2.0),
     ('1.5" Cut → 1.0" Fin. (Honeybun)', 1.5, 1.0),
@@ -265,6 +271,7 @@ class GridSpec:
     strip_bargello_amplitude: int = 3
     strip_rail_count: int = 3
     strip_symmetry_mode: str = "none"
+    strip_cut_mode: StripCutMode = "pieced_wof"
 
     def __post_init__(self) -> None:
         if self.cols < 1 or self.rows < 1:
@@ -300,6 +307,8 @@ class GridSpec:
         self.strip_rail_count = max(2, min(6, int(self.strip_rail_count)))
         if self.strip_symmetry_mode not in STRIP_SYMMETRY_MODES:
             raise ValueError(f"Unsupported strip_symmetry_mode: {self.strip_symmetry_mode!r}.")
+        if self.strip_cut_mode not in STRIP_CUT_MODES:
+            raise ValueError(f"Unsupported strip_cut_mode: {self.strip_cut_mode!r}.")
         if self.grid_line_color is not None:
             cleaned = str(self.grid_line_color).strip()
             if not cleaned:
@@ -493,6 +502,7 @@ class BorderSpec:
     pieced_row_half_offset: bool = False
     pieced_center_half_offset: bool = False
     target_layer_id: str | None = None
+    strip_cut_mode: StripCutMode = "pieced_wof"
 
     def __post_init__(self) -> None:
         if self.corner_style not in CORNER_STYLES:
@@ -565,6 +575,8 @@ class BorderSpec:
         if self.target_layer_id is not None:
             cleaned_tid = str(self.target_layer_id).strip()
             self.target_layer_id = cleaned_tid if cleaned_tid else None
+        if self.strip_cut_mode not in STRIP_CUT_MODES:
+            raise ValueError(f"Unsupported strip_cut_mode: {self.strip_cut_mode!r}.")
 
     def outer_bounds_in(self) -> RectBounds:
         return RectBounds(
@@ -599,6 +611,8 @@ class FreeformPolygon:
     fabric_id: str | None = None
     name: str = "Shape"
     fussy_cut: FussyCutTransform | None = None
+    holes: list[list[Point]] = field(default_factory=list)
+    motif_group_id: str | None = None
 
     def __post_init__(self) -> None:
         if not self.id or not self.id.strip():
@@ -609,20 +623,32 @@ class FreeformPolygon:
         if len(normalized) < 3:
             raise ValueError("FreeformPolygon must have at least 3 points.")
         self.points = normalized
+        self.holes = [
+            [(float(pt[0]), float(pt[1])) for pt in ring]
+            for ring in self.holes
+            if len(ring) >= 3
+        ]
         self.rotation_deg = float(self.rotation_deg) % 360.0
 
-    def world_points(self) -> list[Point]:
-        """Return polygon vertices transformed into quilt-inch coordinates."""
+    def _local_to_world(self, pts: list[Point]) -> list[Point]:
         rad = math.radians(self.rotation_deg)
         cos_a = math.cos(rad)
         sin_a = math.sin(rad)
         result: list[Point] = []
-        for lx, ly in self.points:
+        for lx, ly in pts:
             sx, sy = lx * self.scale, ly * self.scale
             rx = sx * cos_a - sy * sin_a
             ry = sx * sin_a + sy * cos_a
             result.append((self.x_in + rx, self.y_in + ry))
         return result
+
+    def world_points(self) -> list[Point]:
+        """Return polygon vertices transformed into quilt-inch coordinates."""
+        return self._local_to_world(self.points)
+
+    def world_holes(self) -> list[list[Point]]:
+        """Return interior hole contours transformed into quilt-inch coordinates."""
+        return [self._local_to_world(ring) for ring in self.holes if len(ring) >= 3]
 
 
 @dataclass

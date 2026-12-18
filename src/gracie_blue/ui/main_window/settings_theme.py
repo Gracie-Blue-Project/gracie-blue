@@ -25,7 +25,7 @@ from gracie_blue.ui.workspace_layouts import (
     WorkspaceManagerDialog,
 )
 
-WINDOW_STATE_VERSION = 3
+WINDOW_STATE_VERSION = 4
 CANVAS_WORKSPACE_STATE_VERSION = 2
 
 
@@ -111,6 +111,7 @@ class MainWindowSettingsMixin:
         return {
             "blocks": self.blocks_dock,
             "fpp": self.fpp_dock,
+            "motifs": self.motifs_dock,
             "fabrics": self.fabrics_dock,
             "colors": self.colors_dock,
             "palettes": self.palettes_dock,
@@ -130,6 +131,7 @@ class MainWindowSettingsMixin:
         left_docks = [
             self.blocks_dock,
             self.fpp_dock,
+            self.motifs_dock,
             self.fabrics_dock,
             self.colors_dock,
             self.palettes_dock,
@@ -150,7 +152,13 @@ class MainWindowSettingsMixin:
             dock.setVisible(True)
 
         if preset == "compact":
-            for dock in (self.fpp_dock, self.fabrics_dock, self.colors_dock, self.palettes_dock):
+            for dock in (
+                self.fpp_dock,
+                self.motifs_dock,
+                self.fabrics_dock,
+                self.colors_dock,
+                self.palettes_dock,
+            ):
                 self.tabifyDockWidget(self.blocks_dock, dock)
             for dock in (
                 self.properties_dock,
@@ -166,6 +174,7 @@ class MainWindowSettingsMixin:
         if preset == "wide":
             self.splitDockWidget(self.blocks_dock, self.fabrics_dock, Qt.Orientation.Vertical)
             self.tabifyDockWidget(self.blocks_dock, self.fpp_dock)
+            self.tabifyDockWidget(self.blocks_dock, self.motifs_dock)
             self.tabifyDockWidget(self.fabrics_dock, self.colors_dock)
             self.tabifyDockWidget(self.fabrics_dock, self.palettes_dock)
 
@@ -188,6 +197,7 @@ class MainWindowSettingsMixin:
         # Default ("design"): 2-stack left + 2-stack right
         self.splitDockWidget(self.blocks_dock, self.fabrics_dock, Qt.Orientation.Vertical)
         self.tabifyDockWidget(self.blocks_dock, self.fpp_dock)
+        self.tabifyDockWidget(self.blocks_dock, self.motifs_dock)
         self.tabifyDockWidget(self.fabrics_dock, self.colors_dock)
         self.tabifyDockWidget(self.fabrics_dock, self.palettes_dock)
 

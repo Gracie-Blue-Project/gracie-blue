@@ -14,7 +14,8 @@ from PySide6.QtGui import (
     QPolygonF,
 )
 
-from gracie_blue.models import Block, Fabric, FPPPattern, block_boundary_polygon
+from gracie_blue.geometry.applique_motif import piece_polygon_points
+from gracie_blue.models import AppliqueMotif, Block, Fabric, FPPPattern, block_boundary_polygon
 from gracie_blue.ui.textures import build_fabric_brush, load_swatch_pixmap
 
 DEFAULT_SLOT_COLORS: tuple[str, ...] = (
@@ -1157,3 +1158,47 @@ def render_ui_icon(
     icon.addPixmap(normal_pm, QIcon.Mode.Selected, QIcon.State.Off)
     icon.addPixmap(disabled_pm, QIcon.Mode.Disabled, QIcon.State.Off)
     return icon
+
+
+def render_motif_icon(motif: AppliqueMotif, size: int = 44) -> QIcon:
+    """Render a crisp hole-aware vector thumbnail for an AppliqueMotif."""
+    pixmap = QPixmap(size, size)
+    pixmap.fill(Qt.GlobalColor.transparent)
+    painter = QPainter(pixmap)
+    painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+
+    pad = 3.0
+    draw_w = max(8.0, float(size) - 2.0 * pad)
+    bg_rect = QRectF(pad, pad, draw_w, draw_w)
+    painter.setBrush(QBrush(QColor("#F8FAFC")))
+    painter.setPen(QPen(QColor("#CBD5E1"), 1.0))
+    painter.drawRoundedRect(bg_rect, 4.0, 4.0)
+
+    stroke = QPen(QColor("#1F2937"), 1.0)
+    stroke.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
+    painter.setPen(stroke)
+
+    for piece in sorted(motif.pieces, key=lambda p: p.z_order):
+        pts = piece_polygon_points(piece, samples_per_segment=8)
+        if len(pts) < 3:
+            continue
+        hex_col = ALL_SLOT_COLORS[(max(1, piece.color_slot) - 1) % len(ALL_SLOT_COLORS)]
+        painter.setBrush(QBrush(QColor(hex_col)))
+        if piece.holes:
+            path = QPainterPath()
+            path.setFillRule(Qt.FillRule.OddEvenFill)
+            path.addPolygon(
+                QPolygonF([QPointF(pad + px * draw_w, pad + py * draw_w) for px, py in pts])
+            )
+            for ring in piece.holes:
+                if len(ring) >= 3:
+                    hole_pts = [QPointF(pad + hx * draw_w, pad + hy * draw_w) for hx, hy in ring]
+                    path.addPolygon(QPolygonF(hole_pts))
+            painter.drawPath(path)
+        else:
+            painter.drawPolygon(
+                QPolygonF([QPointF(pad + px * draw_w, pad + py * draw_w) for px, py in pts])
+            )
+
+    painter.end()
+    return QIcon(pixmap)
