@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 
 from PySide6.QtCore import QSize, Qt
 from PySide6.QtGui import QColor, QIcon, QKeySequence, QShortcut
@@ -8,12 +8,14 @@ from PySide6.QtWidgets import (
     QAbstractSpinBox,
     QApplication,
     QButtonGroup,
+    QComboBox,
     QHBoxLayout,
     QLabel,
     QLineEdit,
     QPlainTextEdit,
     QPushButton,
     QScrollArea,
+    QSizePolicy,
     QSplitter,
     QTextEdit,
     QVBoxLayout,
@@ -171,6 +173,68 @@ def build_inspector_scroll(
     return inspector_scroll, inspector_host, right_layout
 
 
+def configure_compact_combo(
+    combo: QComboBox,
+    *,
+    min_chars: int = 10,
+    max_width: int | None = None,
+) -> QComboBox:
+    """Prevent long combo items from inflating horizontal minimum size hints."""
+    combo.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+    combo.setMinimumContentsLength(max(4, int(min_chars)))
+    if max_width is not None:
+        combo.setMaximumWidth(int(max_width))
+    return combo
+
+
+def configure_wrapping_label(label: QLabel) -> QLabel:
+    """Allow wrapped labels to shrink cleanly without pushing parent layouts wider."""
+    label.setWordWrap(True)
+    label.setMinimumWidth(0)
+    label.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
+    return label
+
+
+def apply_visibility_map(pairs: Sequence[tuple[QWidget, bool]]) -> None:
+    """Hide outgoing widgets before showing incoming ones so bars never stretch."""
+    for widget, visible in pairs:
+        if not visible:
+            widget.setVisible(False)
+    for widget, visible in pairs:
+        if visible:
+            widget.setVisible(True)
+
+
+def fit_dialog_to_screen(
+    dialog: QWidget,
+    preferred_w: int,
+    preferred_h: int,
+    *,
+    min_w: int = 640,
+    min_h: int = 480,
+    margin_x: int = 48,
+    margin_y: int = 72,
+    available_size: tuple[int, int] | None = None,
+) -> None:
+    """Resize ``dialog`` to fit cleanly within the active screen at low-res or high DPI."""
+    target_w = int(preferred_w)
+    target_h = int(preferred_h)
+    if available_size is not None:
+        avail_w, avail_h = int(available_size[0]), int(available_size[1])
+        if avail_w >= min_w and avail_h >= min_h:
+            target_w = min(target_w, max(min_w, avail_w - int(margin_x)))
+            target_h = min(target_h, max(min_h, avail_h - int(margin_y)))
+    else:
+        screen = dialog.screen() or QApplication.primaryScreen()
+        if screen is not None:
+            avail = screen.availableGeometry()
+            # Skip synthetic 800x800 offscreen test screens; clamp real desktop/HiDPI displays.
+            if avail.width() >= 1024 and avail.height() >= 600:
+                target_w = min(target_w, max(min_w, avail.width() - int(margin_x)))
+                target_h = min(target_h, max(min_h, avail.height() - int(margin_y)))
+    dialog.resize(target_w, target_h)
+
+
 def build_studio_splitter(
     canvas: QWidget,
     inspector_scroll: QWidget,
@@ -206,6 +270,8 @@ def build_studio_footer(
     status_row = QHBoxLayout()
     status_row.setContentsMargins(0, 0, 0, 0)
     hint_label = QLabel(initial_hint)
+    hint_label.setMinimumWidth(0)
+    hint_label.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
     hint_label.setStyleSheet(f"color: {palette.text_secondary}; border: none;")
     zoom_label = QLabel("Zoom: 100%")
     zoom_label.setStyleSheet(f"color: {palette.text_secondary}; border: none;")

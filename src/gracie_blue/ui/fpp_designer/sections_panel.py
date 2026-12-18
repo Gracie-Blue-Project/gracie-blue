@@ -12,6 +12,7 @@ from PySide6.QtWidgets import (
     QLabel,
     QMenu,
     QPushButton,
+    QSizePolicy,
     QToolButton,
     QTreeWidget,
     QTreeWidgetItem,
@@ -125,6 +126,9 @@ class FPPSectionsPanelWidget(QWidget):
         top_row.setSpacing(4)
         self.active_badge = QLabel("Active: Section A")
         self.active_badge.setMinimumWidth(0)
+        self.active_badge.setSizePolicy(
+            QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred
+        )
         self.active_badge.setStyleSheet(
             "font-weight: 600; padding: 2px 6px; border-radius: 3px;"
         )
@@ -137,6 +141,7 @@ class FPPSectionsPanelWidget(QWidget):
         self.solo_btn.clicked.connect(self._on_solo_clicked)
 
         self.auto_num_panel_btn = QPushButton("Auto #")
+        self.auto_num_panel_btn.setProperty("compact", True)
         self.auto_num_panel_btn.setToolTip(
             "Auto-number pieces 1..N in valid straight-line order across unlocked sections"
         )
@@ -164,10 +169,10 @@ class FPPSectionsPanelWidget(QWidget):
         header.setSectionResizeMode(COL_NAME, QHeaderView.ResizeMode.Stretch)
         header.setSectionResizeMode(COL_STATUS, QHeaderView.ResizeMode.ResizeToContents)
 
-        # Bottom compact action row
-        btn_row = QHBoxLayout()
-        btn_row.setContentsMargins(2, 2, 2, 2)
-        btn_row.setSpacing(2)
+        # Bottom compact action rows (split into 2 rows so narrow Windows inspectors never clip)
+        order_row = QHBoxLayout()
+        order_row.setContentsMargins(2, 2, 2, 0)
+        order_row.setSpacing(2)
 
         self.add_sec_btn = self._make_icon_button("Add new empty section label (+ Section)")
         self.move_up_btn = self._make_icon_button(
@@ -204,22 +209,28 @@ class FPPSectionsPanelWidget(QWidget):
             "Reassign / remove selected section by merging into neighbor"
         )
 
-        btn_row.addWidget(self.add_sec_btn)
-        btn_row.addWidget(self.move_up_btn)
-        btn_row.addWidget(self.move_down_btn)
-        btn_row.addWidget(self.anchor_btn)
-        btn_row.addWidget(self.split_islands_btn)
-        btn_row.addWidget(self.merge_btn)
-        btn_row.addStretch(1)
-        btn_row.addWidget(self.rename_btn)
-        btn_row.addWidget(self.delete_btn)
+        order_row.addWidget(self.add_sec_btn)
+        order_row.addWidget(self.move_up_btn)
+        order_row.addWidget(self.move_down_btn)
+        order_row.addStretch(1)
+        order_row.addWidget(self.rename_btn)
+        order_row.addWidget(self.delete_btn)
+
+        ops_row = QHBoxLayout()
+        ops_row.setContentsMargins(2, 0, 2, 2)
+        ops_row.setSpacing(4)
+        ops_row.addWidget(self.anchor_btn)
+        ops_row.addWidget(self.split_islands_btn)
+        ops_row.addWidget(self.merge_btn)
+        ops_row.addStretch(1)
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(4)
         layout.addLayout(top_row)
         layout.addWidget(self.tree, 1)
-        layout.addLayout(btn_row)
+        layout.addLayout(order_row)
+        layout.addLayout(ops_row)
 
         # Connections
         self.tree.currentItemChanged.connect(self._on_current_item_changed)

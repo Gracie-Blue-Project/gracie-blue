@@ -10,6 +10,7 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QLabel,
     QPushButton,
+    QSizePolicy,
     QVBoxLayout,
     QWidget,
 )
@@ -35,11 +36,14 @@ from gracie_blue.ui.block_designer.tools import (
 )
 from gracie_blue.ui.designer_common import (
     MAX_QUICK_SLOT_CHIPS,
+    apply_visibility_map,
     bind_standard_studio_shortcuts,
     build_options_bar,
     build_studio_footer,
     build_studio_splitter,
     build_tool_rail,
+    configure_compact_combo,
+    fit_dialog_to_screen,
     is_text_input_focused,
     make_default_slot_fabrics,
     make_icon_action_button,
@@ -66,7 +70,7 @@ class BlockDesignerDialog(BlockInspectorMixin, BlockDialogActionsMixin, QDialog)
     ) -> None:
         super().__init__(parent)
         self.setWindowTitle("Block Designer Studio")
-        self.resize(1140, 740)
+        fit_dialog_to_screen(self, 1120, 680)
 
         self._edit_source_id: int | None = (
             initial_block.source_library_id
@@ -171,6 +175,7 @@ class BlockDesignerDialog(BlockInspectorMixin, BlockDialogActionsMixin, QDialog)
         self._lbl_grid = QLabel("Grid:")
         self._lbl_grid.setStyleSheet("border: none;")
         self.grid_combo = QComboBox()
+        configure_compact_combo(self.grid_combo, min_chars=7)
         self.grid_combo.setToolTip(
             "Choose a square or rectangular snap grid preset "
             "(e.g. 4×4 square, 4×2 for 2:1 Flying Geese)"
@@ -211,6 +216,7 @@ class BlockDesignerDialog(BlockInspectorMixin, BlockDialogActionsMixin, QDialog)
         self._lbl_unit = QLabel("Unit:")
         self._lbl_unit.setStyleSheet("border: none;")
         self.subunit_combo = QComboBox()
+        configure_compact_combo(self.subunit_combo, min_chars=7)
         for label, kind in (
             ("Square", SubUnitKind.SQUARE),
             ("Half-Square Triangle (HST)", SubUnitKind.HST),
@@ -248,6 +254,7 @@ class BlockDesignerDialog(BlockInspectorMixin, BlockDialogActionsMixin, QDialog)
         self._slot_chips_layout.setSpacing(4)
 
         self.quick_slot_combo = QComboBox()
+        configure_compact_combo(self.quick_slot_combo, min_chars=7)
         self.quick_slot_combo.setToolTip(
             "Select any color slot (useful when a block uses more than 10 slots)"
         )
@@ -270,6 +277,7 @@ class BlockDesignerDialog(BlockInspectorMixin, BlockDialogActionsMixin, QDialog)
         self._lbl_sym = QLabel("Symmetry:")
         self._lbl_sym.setStyleSheet("border: none;")
         self.symmetry_combo = QComboBox()
+        configure_compact_combo(self.symmetry_combo, min_chars=7)
         self.symmetry_combo.setToolTip(
             "Mirror or rotate drawn seams automatically across the block"
         )
@@ -291,11 +299,19 @@ class BlockDesignerDialog(BlockInspectorMixin, BlockDialogActionsMixin, QDialog)
         self._erase_inline_label = QLabel(
             "Click any highlighted straight seam or curved arc to remove"
         )
+        self._erase_inline_label.setMinimumWidth(0)
+        self._erase_inline_label.setSizePolicy(
+            QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred
+        )
         self._erase_inline_label.setStyleSheet(
             f"color: {palette.text_secondary}; border: none;"
         )
         self._eyedropper_inline_label = QLabel(
             "Click any patch to sample its Color Slot and switch to Paint"
+        )
+        self._eyedropper_inline_label.setMinimumWidth(0)
+        self._eyedropper_inline_label.setSizePolicy(
+            QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred
         )
         self._eyedropper_inline_label.setStyleSheet(
             f"color: {palette.text_secondary}; border: none;"
@@ -521,26 +537,27 @@ class BlockDesignerDialog(BlockInspectorMixin, BlockDialogActionsMixin, QDialog)
         show_erase_hint = tool == BlockEditorTool.ERASE_SEAM
         show_eye_hint = tool == BlockEditorTool.EYEDROPPER
 
-        self._lbl_grid.setVisible(show_grid)
-        self.grid_combo.setVisible(show_grid)
-        self.half_step_check.setVisible(show_snap_opts)
-        self.freehand_check.setVisible(show_snap_opts)
-
-        self._lbl_unit.setVisible(show_stamp)
-        self.subunit_combo.setVisible(show_stamp)
-        self.stamp_rot_combo.setVisible(show_stamp)
-        self.btn_rot_stamp.setVisible(show_stamp)
-
-        self._lbl_slot.setVisible(show_slots)
-        self._slot_chips_host.setVisible(show_slots)
-        self.quick_slot_combo.setVisible(show_slots and self._slot_count > MAX_QUICK_SLOT_CHIPS)
-        self.btn_add_slot.setVisible(show_slots)
-        self.btn_pick_slot_fabric.setVisible(show_slots)
-
-        self._lbl_sym.setVisible(show_sym)
-        self.symmetry_combo.setVisible(show_sym)
-        self._erase_inline_label.setVisible(show_erase_hint)
-        self._eyedropper_inline_label.setVisible(show_eye_hint)
+        apply_visibility_map(
+            (
+                (self._lbl_grid, show_grid),
+                (self.grid_combo, show_grid),
+                (self.half_step_check, show_snap_opts),
+                (self.freehand_check, show_snap_opts),
+                (self._lbl_unit, show_stamp),
+                (self.subunit_combo, show_stamp),
+                (self.stamp_rot_combo, show_stamp),
+                (self.btn_rot_stamp, show_stamp),
+                (self._lbl_slot, show_slots),
+                (self._slot_chips_host, show_slots),
+                (self.quick_slot_combo, show_slots and self._slot_count > MAX_QUICK_SLOT_CHIPS),
+                (self.btn_add_slot, show_slots),
+                (self.btn_pick_slot_fabric, show_slots),
+                (self._lbl_sym, show_sym),
+                (self.symmetry_combo, show_sym),
+                (self._erase_inline_label, show_erase_hint),
+                (self._eyedropper_inline_label, show_eye_hint),
+            )
+        )
 
     def set_tool(self, tool: BlockEditorTool) -> None:
         self.canvas.cancel_active_interaction()

@@ -47,6 +47,10 @@ from gracie_blue.storage.export import (
     export_pattern_summary_pdf,
 )
 from gracie_blue.storage.library import LibraryRepository
+from gracie_blue.ui.designer_common import (
+    configure_wrapping_label,
+    fit_dialog_to_screen,
+)
 from gracie_blue.ui.dialogs.project_spec import ProjectSpecDialog
 from gracie_blue.ui.preflight_dialog import PreflightCheckDialog
 from gracie_blue.ui.theme import resolve_parent_palette
@@ -78,7 +82,7 @@ class YardageDialog(QDialog):
         )
         self._last_deduction_batch_id: str | None = None
         self.setWindowTitle(f"Yardage & Cutting Estimator — {document.name}")
-        self.resize(980 if library_repo is not None else 780, 520)
+        fit_dialog_to_screen(self, 1000 if library_repo is not None else 780, 600)
 
         controls = QHBoxLayout()
         controls.addWidget(QLabel("Waste Buffer:"))
@@ -126,30 +130,35 @@ class YardageDialog(QDialog):
             header.setSectionResizeMode(8, QHeaderView.ResizeMode.ResizeToContents)
 
         self.summary_label = QLabel()
-        self.summary_label.setWordWrap(True)
+        configure_wrapping_label(self.summary_label)
         self.summary_label.setStyleSheet(
             f"background: {pal.surface_bg}; color: {pal.text_primary}; "
             f"border: 1px solid {pal.border}; padding: 8px; border-radius: 4px;"
         )
 
-        btn_row = QHBoxLayout()
+        btn_footer = QVBoxLayout()
+        btn_footer.setContentsMargins(0, 0, 0, 0)
+        btn_footer.setSpacing(6)
+
+        btn_row_top = QHBoxLayout()
         self.copy_button = QPushButton("Copy Text Report")
         self.copy_button.clicked.connect(self._on_copy_report)
-        btn_row.addWidget(self.copy_button)
+        btn_row_top.addWidget(self.copy_button)
 
         self.export_pattern_pdf_button = QPushButton("Pattern Guide PDF…")
         self.export_pattern_pdf_button.setToolTip(
             "Export printable Pattern Summary & Visual WOF Cutting Guide PDF"
         )
         self.export_pattern_pdf_button.clicked.connect(self._on_export_pattern_pdf)
-        btn_row.addWidget(self.export_pattern_pdf_button)
+        btn_row_top.addWidget(self.export_pattern_pdf_button)
 
         self.project_spec_button = QPushButton("Project Spec Card…")
         self.project_spec_button.setToolTip(
             "Edit quilt recipient, batting, thread, dates, and assembly notes for the Pattern PDF"
         )
         self.project_spec_button.clicked.connect(self._on_edit_project_spec)
-        btn_row.addWidget(self.project_spec_button)
+        btn_row_top.addWidget(self.project_spec_button)
+        btn_row_top.addStretch(1)
 
         self.copy_shopping_button = QPushButton("Copy Shopping List")
         self.copy_shopping_button.clicked.connect(self._on_copy_shopping_list)
@@ -161,17 +170,22 @@ class YardageDialog(QDialog):
         self.revert_deduction_button.setEnabled(False)
         self.revert_deduction_button.clicked.connect(self.revert_last_deduction)
 
-        if has_stash:
-            btn_row.addWidget(self.copy_shopping_button)
-            btn_row.addWidget(self.export_shopping_button)
-            btn_row.addWidget(self.deduct_stash_button)
-            btn_row.addWidget(self.revert_deduction_button)
-
-        btn_row.addStretch(1)
         close_btns = QDialogButtonBox(QDialogButtonBox.StandardButton.Close)
         close_btns.rejected.connect(self.reject)
         close_btns.accepted.connect(self.accept)
-        btn_row.addWidget(close_btns)
+
+        btn_footer.addLayout(btn_row_top)
+        if has_stash:
+            btn_row_stash = QHBoxLayout()
+            btn_row_stash.addWidget(self.copy_shopping_button)
+            btn_row_stash.addWidget(self.export_shopping_button)
+            btn_row_stash.addWidget(self.deduct_stash_button)
+            btn_row_stash.addWidget(self.revert_deduction_button)
+            btn_row_stash.addStretch(1)
+            btn_row_stash.addWidget(close_btns)
+            btn_footer.addLayout(btn_row_stash)
+        else:
+            btn_row_top.addWidget(close_btns)
 
         # Tabs: 1) Yardage & Stash Table, 2) Visual WOF Strip-Cutting Diagrams
         self.tabs = QTabWidget(self)
@@ -181,7 +195,7 @@ class YardageDialog(QDialog):
         self.strip_cut_box = QGroupBox("Strip Quilt WOF Cutting Plan")
         strip_cut_lay = QVBoxLayout(self.strip_cut_box)
         self.strip_cut_label = QLabel()
-        self.strip_cut_label.setWordWrap(True)
+        configure_wrapping_label(self.strip_cut_label)
         self.strip_cut_label.setTextInteractionFlags(
             Qt.TextInteractionFlag.TextSelectableByMouse
         )
@@ -236,7 +250,7 @@ class YardageDialog(QDialog):
         layout = QVBoxLayout(self)
         layout.addLayout(controls)
         layout.addWidget(self.tabs, 1)
-        layout.addLayout(btn_row)
+        layout.addLayout(btn_footer)
 
         self._populate()
 

@@ -24,6 +24,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from gracie_blue.ui.designer_common import configure_compact_combo, configure_wrapping_label
 from gracie_blue.ui.theme import StudioPalette
 
 if TYPE_CHECKING:
@@ -66,7 +67,7 @@ def build_controls_scroll_area(dialog: PhotoToQuiltDialog, pal: StudioPalette) -
     """Build the scrollable left controls column and bind widgets onto ``dialog``."""
     left_scroll = QScrollArea()
     left_scroll.setWidgetResizable(True)
-    left_scroll.setMinimumWidth(335)
+    left_scroll.setMinimumWidth(340)
     left_panel = QWidget()
     left_layout = QVBoxLayout(left_panel)
     left_layout.setContentsMargins(2, 2, 6, 2)
@@ -77,6 +78,7 @@ def build_controls_scroll_area(dialog: PhotoToQuiltDialog, pal: StudioPalette) -
     shared_form = QFormLayout(shared_group)
     dialog.name_edit = QLineEdit("Photo Quilt")
     dialog.pool_combo = QComboBox()
+    configure_compact_combo(dialog.pool_combo, min_chars=8)
     dialog.pool_combo.addItem("Solids & Blenders (Library)", "solids")
     dialog.pool_combo.addItem("My Personal Stash Only", "stash")
     dialog.pool_combo.addItem("Full Fabric Library", "all")
@@ -84,10 +86,11 @@ def build_controls_scroll_area(dialog: PhotoToQuiltDialog, pal: StudioPalette) -
     dialog.max_fabrics_spin.setRange(2, 28)
     dialog.max_fabrics_spin.setValue(12)
     dialog.fit_mode_combo = QComboBox()
+    configure_compact_combo(dialog.fit_mode_combo, min_chars=8)
     dialog.fit_mode_combo.addItem("Center Crop (Preserve Aspect)", "crop")
     dialog.fit_mode_combo.addItem("Fit Entire Image", "fit")
     dialog.fit_mode_combo.currentIndexChanged.connect(dialog._sync_framing_overlay)
-    dialog.match_value_check = QCheckBox("Match by Value (Monochrome / Portrait)")
+    dialog.match_value_check = QCheckBox("Match by Value (Monochrome)")
     dialog.match_value_check.setToolTip(
         "Match tonal light/dark values instead of hue — great for dramatic portrait quilts"
     )
@@ -95,7 +98,7 @@ def build_controls_scroll_area(dialog: PhotoToQuiltDialog, pal: StudioPalette) -
     shared_form.addRow("Fabric Pool:", dialog.pool_combo)
     shared_form.addRow("Max Fabrics:", dialog.max_fabrics_spin)
     shared_form.addRow("Framing:", dialog.fit_mode_combo)
-    shared_form.addRow("", dialog.match_value_check)
+    shared_form.addRow(dialog.match_value_check)
     left_layout.addWidget(shared_group)
 
     # Photo Adjustments & Detail Weighting
@@ -150,6 +153,7 @@ def build_controls_scroll_area(dialog: PhotoToQuiltDialog, pal: StudioPalette) -
     dialog.mosaic_cell_spin.setValue(2.0)
 
     dialog.mosaic_style_combo = QComboBox()
+    configure_compact_combo(dialog.mosaic_style_combo, min_chars=10)
     dialog.mosaic_style_combo.addItem("Solid Squares (Postage Stamp)", "square")
     dialog.mosaic_style_combo.addItem("Squares + Half-Square Triangles", "hst")
     dialog.mosaic_style_combo.addItem("Quarter-Square Triangles (QST)", "qst")
@@ -157,7 +161,7 @@ def build_controls_scroll_area(dialog: PhotoToQuiltDialog, pal: StudioPalette) -
     dialog.mosaic_style_combo.addItem("Hexagon Mosaic", "hex")
     dialog.mosaic_style_combo.currentIndexChanged.connect(dialog._sync_mosaic_style_ui)
 
-    dialog.mosaic_dither_check = QCheckBox("Error-Diffusion Dithering (Squares)")
+    dialog.mosaic_dither_check = QCheckBox("Error-Diffusion Dithering")
     dialog.mosaic_dither_check.setToolTip(
         "Blend transitions across limited fabric palettes using Floyd-Steinberg dithering"
     )
@@ -165,7 +169,7 @@ def build_controls_scroll_area(dialog: PhotoToQuiltDialog, pal: StudioPalette) -
     mosaic_form.addRow("Grid Rows:", dialog.mosaic_rows_spin)
     mosaic_form.addRow("Unit Size:", dialog.mosaic_cell_spin)
     mosaic_form.addRow("Piece Style:", dialog.mosaic_style_combo)
-    mosaic_form.addRow("", dialog.mosaic_dither_check)
+    mosaic_form.addRow(dialog.mosaic_dither_check)
     dialog.mode_tabs.addTab(mosaic_tab, "Mosaic Quilt")
 
     # Tab 1: Zero-Y-Seam BSP Photo-to-FPP
@@ -185,6 +189,7 @@ def build_controls_scroll_area(dialog: PhotoToQuiltDialog, pal: StudioPalette) -
     dialog.fpp_height_spin.valueChanged.connect(dialog._sync_framing_overlay)
 
     dialog.fpp_section_mode_combo = QComboBox()
+    configure_compact_combo(dialog.fpp_section_mode_combo, min_chars=10)
     dialog.fpp_section_mode_combo.addItem("Organic Shapes (No Grid — Auto-Angles)", "organic")
     dialog.fpp_section_mode_combo.addItem("Regular Grid (Cols × Rows)", "grid")
     dialog.fpp_section_mode_combo.setToolTip(
@@ -198,6 +203,7 @@ def build_controls_scroll_area(dialog: PhotoToQuiltDialog, pal: StudioPalette) -
     dialog.fpp_target_sections_spin.setValue(12)
 
     dialog.fpp_layout_combo = QComboBox()
+    configure_compact_combo(dialog.fpp_layout_combo, min_chars=10)
     for lbl, dims in (
         ("1 Section (1×1)", (1, 1)),
         ("2 Sections: Left & Right (2×1)", (2, 1)),
@@ -235,7 +241,7 @@ def build_controls_scroll_area(dialog: PhotoToQuiltDialog, pal: StudioPalette) -
     dialog.fpp_min_piece_spin.setSuffix('"')
     dialog.fpp_min_piece_spin.setValue(0.75)
 
-    dialog.fpp_auto_pieces_check = QCheckBox("Auto-Split All Sewable Pieces")
+    dialog.fpp_auto_pieces_check = QCheckBox("Auto-Split Sewable Pieces")
     dialog.fpp_auto_pieces_check.setChecked(True)
     dialog.fpp_auto_pieces_check.toggled.connect(dialog._on_fpp_auto_toggled)
 
@@ -248,7 +254,7 @@ def build_controls_scroll_area(dialog: PhotoToQuiltDialog, pal: StudioPalette) -
         "Organic mode follows the photo's real angles with zero Y-seams, true angled 1/4\" "
         "seam allowances, and tree-ordered joining instructions."
     )
-    fpp_note.setWordWrap(True)
+    configure_wrapping_label(fpp_note)
     fpp_note.setProperty("role", "muted")
     fpp_note.setStyleSheet(f"color: {pal.text_secondary};")
     dialog._fpp_form = fpp_form
@@ -259,7 +265,7 @@ def build_controls_scroll_area(dialog: PhotoToQuiltDialog, pal: StudioPalette) -
     fpp_form.addRow("Grid Preset:", dialog.fpp_layout_combo)
     fpp_form.addRow("Grid Cols × Rows:", dialog._fpp_grid_widget)
     fpp_form.addRow("Min Piece Size:", dialog.fpp_min_piece_spin)
-    fpp_form.addRow("", dialog.fpp_auto_pieces_check)
+    fpp_form.addRow(dialog.fpp_auto_pieces_check)
     fpp_form.addRow("Max Pcs / Sec:", dialog.fpp_pieces_spin)
     fpp_form.addRow(fpp_note)
     dialog.mode_tabs.addTab(fpp_tab, "Geometric FPP")
@@ -271,10 +277,14 @@ def build_controls_scroll_area(dialog: PhotoToQuiltDialog, pal: StudioPalette) -
     return left_scroll
 
 
-def build_preview_toolbar(dialog: PhotoToQuiltDialog) -> QHBoxLayout:
+def build_preview_toolbar(dialog: PhotoToQuiltDialog) -> QVBoxLayout:
     """Build the Crop / Focus / Inspection preview toolbar and bind onto ``dialog``."""
-    bar_row = QHBoxLayout()
-    bar_row.setSpacing(4)
+    toolbar_box = QVBoxLayout()
+    toolbar_box.setContentsMargins(0, 0, 0, 0)
+    toolbar_box.setSpacing(4)
+
+    tools_row = QHBoxLayout()
+    tools_row.setSpacing(4)
     dialog.mode_crop_btn = QPushButton("Crop")
     dialog.mode_crop_btn.setProperty("compact", True)
     dialog.mode_crop_btn.setCheckable(True)
@@ -313,14 +323,16 @@ def build_preview_toolbar(dialog: PhotoToQuiltDialog) -> QHBoxLayout:
     dialog.clear_focus_btn.setProperty("compact", True)
     dialog.clear_focus_btn.clicked.connect(dialog._on_clear_focus)
 
-    bar_row.addWidget(dialog.mode_crop_btn)
-    bar_row.addWidget(dialog.mode_focus_box_btn)
-    bar_row.addWidget(dialog.mode_focus_brush_btn)
-    bar_row.addWidget(dialog.brush_size_slider)
-    bar_row.addWidget(dialog.reset_crop_btn)
-    bar_row.addWidget(dialog.clear_focus_btn)
-    bar_row.addStretch(1)
+    tools_row.addWidget(dialog.mode_crop_btn)
+    tools_row.addWidget(dialog.mode_focus_box_btn)
+    tools_row.addWidget(dialog.mode_focus_brush_btn)
+    tools_row.addWidget(dialog.brush_size_slider)
+    tools_row.addWidget(dialog.reset_crop_btn)
+    tools_row.addWidget(dialog.clear_focus_btn)
+    tools_row.addStretch(1)
 
+    inspect_row = QHBoxLayout()
+    inspect_row.setSpacing(6)
     dialog.seams_check = QCheckBox("Seam Lines")
     dialog.seams_check.setChecked(True)
     dialog.seams_check.toggled.connect(lambda chk: dialog.result_canvas.set_show_seams(chk))
@@ -342,12 +354,16 @@ def build_preview_toolbar(dialog: PhotoToQuiltDialog) -> QHBoxLayout:
         lambda v: dialog.result_canvas.set_photo_overlay_opacity(v / 100.0)
     )
 
-    bar_row.addWidget(dialog.seams_check)
-    bar_row.addWidget(dialog.grayscale_check)
-    bar_row.addWidget(dialog.split_wipe_check)
-    bar_row.addWidget(QLabel("Photo:"))
-    bar_row.addWidget(dialog.overlay_slider)
-    return bar_row
+    inspect_row.addWidget(dialog.seams_check)
+    inspect_row.addWidget(dialog.grayscale_check)
+    inspect_row.addWidget(dialog.split_wipe_check)
+    inspect_row.addWidget(QLabel("Photo:"))
+    inspect_row.addWidget(dialog.overlay_slider)
+    inspect_row.addStretch(1)
+
+    toolbar_box.addLayout(tools_row)
+    toolbar_box.addLayout(inspect_row)
+    return toolbar_box
 
 
 def build_action_buttons(dialog: PhotoToQuiltDialog) -> QHBoxLayout:

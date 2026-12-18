@@ -7,6 +7,9 @@ from gracie_blue.ui.designer_common.chrome import (
     MAX_QUICK_SLOT_CHIPS as MAX_QUICK_SLOT_CHIPS,
 )
 from gracie_blue.ui.designer_common.chrome import (
+    apply_visibility_map as apply_visibility_map,
+)
+from gracie_blue.ui.designer_common.chrome import (
     bind_standard_studio_shortcuts as bind_standard_studio_shortcuts,
 )
 from gracie_blue.ui.designer_common.chrome import (
@@ -23,6 +26,15 @@ from gracie_blue.ui.designer_common.chrome import (
 )
 from gracie_blue.ui.designer_common.chrome import (
     build_tool_rail as build_tool_rail,
+)
+from gracie_blue.ui.designer_common.chrome import (
+    configure_compact_combo as configure_compact_combo,
+)
+from gracie_blue.ui.designer_common.chrome import (
+    configure_wrapping_label as configure_wrapping_label,
+)
+from gracie_blue.ui.designer_common.chrome import (
+    fit_dialog_to_screen as fit_dialog_to_screen,
 )
 from gracie_blue.ui.designer_common.chrome import (
     is_text_input_focused as is_text_input_focused,

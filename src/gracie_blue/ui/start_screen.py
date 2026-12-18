@@ -33,6 +33,11 @@ from gracie_blue.operations.archetypes import (
     build_quilt_from_archetype,
 )
 from gracie_blue.paths import asset_path, bundle_root
+from gracie_blue.ui.designer_common import (
+    configure_compact_combo,
+    configure_wrapping_label,
+    fit_dialog_to_screen,
+)
 from gracie_blue.ui.dialogs import GRID_TYPE_LABELS, create_new_quilt_document
 from gracie_blue.ui.textures import load_swatch_pixmap
 
@@ -169,7 +174,7 @@ class StartScreenDialog(QDialog):
     ) -> None:
         super().__init__(parent)
         self.setWindowTitle("Welcome to Gracie Blue")
-        self.setMinimumSize(940, 510)
+        fit_dialog_to_screen(self, 980, 560)
 
         self.selected_document: QuiltDocument | None = None
         self.selected_open_path: Path | None = None
@@ -215,6 +220,7 @@ class StartScreenDialog(QDialog):
         grid_row = QHBoxLayout()
         grid_row.addWidget(QLabel("Layout Mode:"))
         self.grid_type_combo = QComboBox()
+        configure_compact_combo(self.grid_type_combo, min_chars=14)
         self.grid_type_combo.addItem("Modular / Multi-Size Blocks (Recommended)", "modular")
         for label, gtype in GRID_TYPE_LABELS:
             if gtype == "modular":
@@ -282,7 +288,7 @@ class StartScreenDialog(QDialog):
             "No recent projects yet.\nPick a quilt preset on the left or open a .gracie file."
         )
         self.empty_recent_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.empty_recent_label.setWordWrap(True)
+        configure_wrapping_label(self.empty_recent_label)
         self.empty_recent_label.setStyleSheet("color: #6B7280; padding: 16px;")
         self.empty_recent_label.setVisible(len(self._recent_files) == 0)
         self.recent_list.setVisible(len(self._recent_files) > 0)

@@ -11,6 +11,7 @@ from PySide6.QtWidgets import (
     QLineEdit,
     QPushButton,
     QScrollArea,
+    QSizePolicy,
     QSlider,
     QSpinBox,
     QVBoxLayout,
@@ -34,6 +35,10 @@ from gracie_blue.models import (
     ReferenceLayer,
     is_sketch_fabric,
     resolve_grid_line_color,
+)
+from gracie_blue.ui.designer_common import (
+    configure_compact_combo,
+    configure_wrapping_label,
 )
 from gracie_blue.ui.icons import render_fabric_icon, render_fpp_pattern_icon, render_ui_icon
 from gracie_blue.ui.properties_panel.background_section import BackgroundSectionMixin
@@ -155,16 +160,25 @@ class PropertiesPanelWidget(
 
         # Quilt Canvas Size Section (hosted in independent Quilt dock when detached)
         self.quilt_section = CollapsibleSection("Quilt Canvas", expanded=True)
+        self.quilt_section.toggle_button.setMinimumWidth(0)
+        self.quilt_section.toggle_button.setSizePolicy(
+            QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed
+        )
         self.quilt_group = self.quilt_section.body
         quilt_form = QFormLayout(self.quilt_group)
         configure_compact_form(quilt_form)
         self.display_units_combo = QComboBox()
+        configure_compact_combo(self.display_units_combo, min_chars=6)
         self.display_units_combo.addItem("Inches (in)", "in")
         self.display_units_combo.addItem("Millimeters (mm)", "mm")
         self.display_units_combo.addItem("Centimeters (cm)", "cm")
         self.display_units_combo.currentIndexChanged.connect(self._on_display_units_changed)
         self.quilt_width_spin = self._make_inch_spin(4.0, 300.0, 48.0)
         self.quilt_height_spin = self._make_inch_spin(4.0, 300.0, 48.0)
+        self.quilt_width_spin.setMinimumWidth(0)
+        self.quilt_height_spin.setMinimumWidth(0)
+        self.quilt_width_spin.setMaximumWidth(82)
+        self.quilt_height_spin.setMaximumWidth(82)
         self.quilt_width_spin.valueChanged.connect(self._on_quilt_size_changed)
         self.quilt_height_spin.valueChanged.connect(self._on_quilt_size_changed)
         quilt_dim_row = QHBoxLayout()
@@ -176,7 +190,7 @@ class PropertiesPanelWidget(
         quilt_dim_row.addWidget(times_lbl)
         quilt_dim_row.addWidget(self.quilt_height_spin, 1)
         quilt_form.addRow("Units:", self.display_units_combo)
-        quilt_form.addRow("Canvas Size:", quilt_dim_row)
+        quilt_form.addRow("Size:", quilt_dim_row)
 
         self.quilt_fit_layers_btn = QPushButton("Fit Quilt Size to Layers")
         self.quilt_fit_layers_btn.setToolTip(
@@ -184,7 +198,7 @@ class PropertiesPanelWidget(
         )
         self.quilt_fit_layers_btn.clicked.connect(self.fit_quilt_bounds_requested.emit)
         self.quilt_summary_label = QLabel("")
-        self.quilt_summary_label.setWordWrap(True)
+        configure_wrapping_label(self.quilt_summary_label)
         self.quilt_summary_label.setProperty("role", "muted")
 
         # Common Layer Section / compact Inspector header bar
@@ -318,6 +332,11 @@ class PropertiesPanelWidget(
         outer = QVBoxLayout(self)
         outer.setContentsMargins(0, 0, 0, 0)
         outer.addWidget(scroll)
+
+        for container in (self, self.quilt_panel, self.transform_panel):
+            if container is not None:
+                for combo in container.findChildren(QComboBox):
+                    configure_compact_combo(combo, min_chars=8)
 
         self.set_layer(None)
 

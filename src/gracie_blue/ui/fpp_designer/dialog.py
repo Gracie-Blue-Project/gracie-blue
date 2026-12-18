@@ -10,6 +10,7 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QLabel,
     QPushButton,
+    QSizePolicy,
     QVBoxLayout,
     QWidget,
 )
@@ -27,11 +28,14 @@ from gracie_blue.models import (
 )
 from gracie_blue.ui.designer_common import (
     MAX_QUICK_SLOT_CHIPS,
+    apply_visibility_map,
     bind_standard_studio_shortcuts,
     build_options_bar,
     build_studio_footer,
     build_studio_splitter,
     build_tool_rail,
+    configure_compact_combo,
+    fit_dialog_to_screen,
     is_text_input_focused,
     make_default_slot_fabrics,
     make_icon_action_button,
@@ -103,7 +107,7 @@ class FPPDesignerDialog(FPPInspectorMixin, FPPDialogActionsMixin, QDialog):
         )
 
         self.setWindowTitle("FPP Designer Studio — Foundation Paper Piecing")
-        self.resize(1180, 760)
+        fit_dialog_to_screen(self, 1140, 680)
 
         # ---- Left Vertical Icon-First Tool Rail ----
         tool_rail, rail_layout = build_tool_rail(palette)
@@ -196,6 +200,7 @@ class FPPDesignerDialog(FPPInspectorMixin, FPPDialogActionsMixin, QDialog):
         self.snap_check.toggled.connect(self._on_snap_toggled)
 
         self.grid_combo = QComboBox()
+        configure_compact_combo(self.grid_combo, min_chars=6)
         for lbl, divs in (("Grid Off", 0), ("4×4", 4), ("8×8", 8), ("12×12", 12), ("16×16", 16)):
             self.grid_combo.addItem(lbl, divs)
         self.grid_combo.setCurrentIndex(2)
@@ -209,6 +214,7 @@ class FPPDesignerDialog(FPPInspectorMixin, FPPDialogActionsMixin, QDialog):
         self.auto_extend_check.toggled.connect(self.canvas.set_auto_extend)
 
         self.symmetry_combo = QComboBox()
+        configure_compact_combo(self.symmetry_combo, min_chars=6)
         self.symmetry_combo.setToolTip("Mirror new Split Line seams across block symmetry axes")
         for sym_lbl, sym_mode in (
             ("Sym: Off", SymmetryMode.NONE),
@@ -232,6 +238,7 @@ class FPPDesignerDialog(FPPInspectorMixin, FPPDialogActionsMixin, QDialog):
         self._section_chips_layout.setSpacing(4)
 
         self.quick_section_combo = QComboBox()
+        configure_compact_combo(self.quick_section_combo, min_chars=6)
         self.quick_section_combo.setToolTip(
             "Select any FPP section (useful when a pattern has many sections)"
         )
@@ -256,6 +263,7 @@ class FPPDesignerDialog(FPPInspectorMixin, FPPDialogActionsMixin, QDialog):
         self._slot_chips_layout.setContentsMargins(0, 0, 0, 0)
         self._slot_chips_layout.setSpacing(4)
         self.quick_slot_combo = QComboBox()
+        configure_compact_combo(self.quick_slot_combo, min_chars=6)
         self.quick_slot_combo.setToolTip(
             "Select any color slot (useful when a pattern uses more than 10 slots)"
         )
@@ -275,6 +283,10 @@ class FPPDesignerDialog(FPPInspectorMixin, FPPDialogActionsMixin, QDialog):
 
         self._merge_inline_label = QLabel(
             "Click two adjacent pieces to merge across their shared seam"
+        )
+        self._merge_inline_label.setMinimumWidth(0)
+        self._merge_inline_label.setSizePolicy(
+            QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred
         )
         self._merge_inline_label.setStyleSheet(
             f"color: {palette.text_secondary}; border: none;"
@@ -539,28 +551,33 @@ class FPPDesignerDialog(FPPInspectorMixin, FPPDialogActionsMixin, QDialog):
         show_merge = tool == FPPEditorTool.MERGE_PIECES
         show_photo = tool == FPPEditorTool.POSITION_PHOTO
 
-        self.snap_check.setVisible(show_split)
-        self.grid_combo.setVisible(show_split)
-        self.auto_extend_check.setVisible(show_split)
-        self.symmetry_combo.setVisible(show_split)
-
-        self._lbl_quick_sec.setVisible(show_sec)
-        self._section_chips_host.setVisible(show_sec)
-        self.quick_section_combo.setVisible(
-            show_sec and len(self._available_sections) > MAX_QUICK_SLOT_CHIPS
+        apply_visibility_map(
+            (
+                (self.snap_check, show_split),
+                (self.grid_combo, show_split),
+                (self.auto_extend_check, show_split),
+                (self.symmetry_combo, show_split),
+                (self._lbl_quick_sec, show_sec),
+                (self._section_chips_host, show_sec),
+                (
+                    self.quick_section_combo,
+                    show_sec and len(self._available_sections) > MAX_QUICK_SLOT_CHIPS,
+                ),
+                (self.quick_add_section_btn, show_sec),
+                (self._lbl_quick_slot, show_paint),
+                (self._slot_chips_host, show_paint),
+                (
+                    self.quick_slot_combo,
+                    show_paint and self._slot_count > MAX_QUICK_SLOT_CHIPS,
+                ),
+                (self.quick_add_slot_btn, show_paint),
+                (self.btn_pick_fpp_fabric, show_paint),
+                (self._merge_inline_label, show_merge),
+                (self._quick_set_crop_btn, show_photo),
+                (self._quick_fit_photo_btn, show_photo),
+                (self._quick_reset_photo_btn, show_photo),
+            )
         )
-        self.quick_add_section_btn.setVisible(show_sec)
-
-        self._lbl_quick_slot.setVisible(show_paint)
-        self._slot_chips_host.setVisible(show_paint)
-        self.quick_slot_combo.setVisible(show_paint and self._slot_count > MAX_QUICK_SLOT_CHIPS)
-        self.quick_add_slot_btn.setVisible(show_paint)
-        self.btn_pick_fpp_fabric.setVisible(show_paint)
-
-        self._merge_inline_label.setVisible(show_merge)
-        self._quick_set_crop_btn.setVisible(show_photo)
-        self._quick_fit_photo_btn.setVisible(show_photo)
-        self._quick_reset_photo_btn.setVisible(show_photo)
 
     def _sync_paint_ui(self) -> None:
         palette = get_studio_palette("dark" if self._dark_mode else "light")

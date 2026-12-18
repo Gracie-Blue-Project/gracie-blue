@@ -19,6 +19,7 @@ from PySide6.QtWidgets import (
 
 from gracie_blue.models import MotifPiece
 from gracie_blue.ui.designer_common import (
+    configure_compact_combo,
     slot_default_color_hex,
     slot_default_name,
     style_slot_chip_button,
@@ -61,17 +62,23 @@ class MotifInspectorPanel(QWidget):
         self.width_spin.setSingleStep(0.5)
         self.width_spin.setValue(8.0)
         self.width_spin.setSuffix('"')
+        self.width_spin.setMinimumWidth(0)
+        self.width_spin.setMaximumWidth(90)
         self.height_spin = QDoubleSpinBox()
         self.height_spin.setRange(1.0, 60.0)
         self.height_spin.setSingleStep(0.5)
         self.height_spin.setValue(8.0)
         self.height_spin.setSuffix('"')
+        self.height_spin.setMinimumWidth(0)
+        self.height_spin.setMaximumWidth(90)
         size_row.addWidget(self.width_spin)
         size_row.addWidget(QLabel("×"))
         size_row.addWidget(self.height_spin)
-        form.addRow("Default Size:", size_row)
+        size_row.addStretch(1)
+        form.addRow("Size:", size_row)
 
         self.symmetry_combo = QComboBox()
+        configure_compact_combo(self.symmetry_combo, min_chars=10)
         self.symmetry_combo.addItem("None (Freeform)", "none")
         self.symmetry_combo.addItem("4× Radial Guide", "radial_4")
         self.symmetry_combo.addItem("8× Radial Guide", "radial_8")
@@ -118,9 +125,15 @@ class MotifInspectorPanel(QWidget):
         pieces_layout.addWidget(self.pieces_list)
 
         z_row = QHBoxLayout()
-        self.up_btn = QPushButton("Bring Forward")
-        self.down_btn = QPushButton("Send Back")
+        z_row.setSpacing(4)
+        self.up_btn = QPushButton("Forward")
+        self.up_btn.setProperty("compact", True)
+        self.up_btn.setToolTip("Bring selected motif piece forward in Z-order")
+        self.down_btn = QPushButton("Back")
+        self.down_btn.setProperty("compact", True)
+        self.down_btn.setToolTip("Send selected motif piece backward in Z-order")
         self.delete_btn = QPushButton("Delete")
+        self.delete_btn.setProperty("compact", True)
         self.up_btn.clicked.connect(self.move_piece_up.emit)
         self.down_btn.clicked.connect(self.move_piece_down.emit)
         self.delete_btn.clicked.connect(self.delete_selected_requested.emit)
@@ -131,7 +144,7 @@ class MotifInspectorPanel(QWidget):
         root.addWidget(pieces_group)
 
         # 4. Shapely Boolean, Symmetry & Bulk Trimming Actions
-        bool_group = QGroupBox("Shape Booleans & Quilting Prep")
+        bool_group = QGroupBox("Shape Booleans && Quilting Prep")
         bool_layout = QVBoxLayout(bool_group)
         bool_layout.setSpacing(6)
 

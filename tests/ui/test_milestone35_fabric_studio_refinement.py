@@ -130,7 +130,9 @@ def test_fabric_manager_preview_splitter_persistence_and_swatch_import_seams(
         assert not dlg1.preview_seams_btn.isEnabled()
 
         # Resize splitter & close to persist into QSettings
-        dlg1.preview_splitter.setSizes([340, 320])
+        dlg1.preview_splitter.setSizes([340, 220])
+        qt_app.processEvents()
+        saved_sizes = dlg1.preview_splitter.sizes()
         dlg1._inspector_dirty = False
         dlg1.close()
 
@@ -143,7 +145,8 @@ def test_fabric_manager_preview_splitter_persistence_and_swatch_import_seams(
         dlg2.show()
         qt_app.processEvents()
         restored = dlg2.preview_splitter.sizes()
-        assert restored[0] >= 300
+        assert restored[0] >= 280
+        assert abs(restored[0] - saved_sizes[0]) <= 15
         dlg2.close()
     finally:
         repo.close()

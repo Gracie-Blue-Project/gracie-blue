@@ -25,11 +25,14 @@ from gracie_blue.operations import build_palette_from_fabrics, estimate_yardage
 from gracie_blue.storage.library import LibraryRepository
 from gracie_blue.storage.swatches import SwatchStore
 from gracie_blue.ui.designer_common import (
+    apply_visibility_map,
     bind_standard_studio_shortcuts,
     build_options_bar,
     build_studio_footer,
     build_studio_splitter,
     build_tool_rail,
+    configure_compact_combo,
+    fit_dialog_to_screen,
     is_text_input_focused,
     make_icon_action_button,
     make_tool_rail_button,
@@ -90,7 +93,7 @@ class FabricManagerDialog(FabricInspectorMixin, FabricManagerActionsMixin, QDial
         palette = get_studio_palette("dark" if self._dark_mode else "light")
 
         self.setWindowTitle("Fabric Library Studio")
-        self.resize(1200, 760)
+        fit_dialog_to_screen(self, 1160, 680)
 
         self._mode: FabricManagerMode = initial_mode
         self._all_fabrics: list[Fabric] = []
@@ -159,14 +162,16 @@ class FabricManagerDialog(FabricInspectorMixin, FabricManagerActionsMixin, QDial
             badge_tooltip="Active Fabric Library Studio mode — switch via left rail or keys 1–5",
             dark_mode=self._dark_mode,
         )
+        opt_layout.setSpacing(4)
 
         self.search_edit = QLineEdit()
         self.search_edit.setPlaceholderText("Search name, brand, collection, tags…")
         self.search_edit.setClearButtonEnabled(True)
-        self.search_edit.setMinimumWidth(170)
+        self.search_edit.setMinimumWidth(95)
         self.search_edit.textChanged.connect(self._apply_filters)
 
         self.filter_combo = QComboBox()
+        configure_compact_combo(self.filter_combo, min_chars=6, max_width=112)
         for label, key in (
             ("All Fabrics", "all"),
             ("In My Stash", "in_stash"),
@@ -183,13 +188,17 @@ class FabricManagerDialog(FabricInspectorMixin, FabricManagerActionsMixin, QDial
         self.filter_combo.currentIndexChanged.connect(self._apply_filters)
 
         self.mfr_combo = QComboBox()
+        configure_compact_combo(self.mfr_combo, min_chars=5, max_width=102)
         self.mfr_combo.currentIndexChanged.connect(self._apply_filters)
         self.collection_combo = QComboBox()
+        configure_compact_combo(self.collection_combo, min_chars=5, max_width=102)
         self.collection_combo.currentIndexChanged.connect(self._apply_filters)
         self.tag_combo = QComboBox()
+        configure_compact_combo(self.tag_combo, min_chars=5, max_width=102)
         self.tag_combo.currentIndexChanged.connect(self._apply_filters)
 
         self.sort_combo = QComboBox()
+        configure_compact_combo(self.sort_combo, min_chars=6, max_width=112)
         for label, key in (
             ("Sort: Default", "id"),
             ("Sort: Name", "name"),
@@ -203,20 +212,24 @@ class FabricManagerDialog(FabricInspectorMixin, FabricManagerActionsMixin, QDial
 
         # Mode-specific inline controls
         self.gallery_view_toggle = QPushButton("List")
+        self.gallery_view_toggle.setProperty("compact", True)
         self.gallery_view_toggle.setCheckable(True)
         self.gallery_view_toggle.setToolTip("Switch Gallery between visual swatch grid and list")
         self.gallery_view_toggle.toggled.connect(self._on_gallery_list_toggled)
 
         self.map_layout_combo = QComboBox()
+        configure_compact_combo(self.map_layout_combo, min_chars=7, max_width=135)
         self.map_layout_combo.addItem("Hue × Value", "hue_value")
         self.map_layout_combo.addItem("Dark / Med / Light", "value_columns")
         self.map_layout_combo.currentIndexChanged.connect(self._on_map_layout_changed)
 
         self.map_gray_btn = QPushButton("Grayscale")
+        self.map_gray_btn.setProperty("compact", True)
         self.map_gray_btn.setCheckable(True)
         self.map_gray_btn.toggled.connect(self._on_grayscale_toggled)
 
         self.compare_block_combo = QComboBox()
+        configure_compact_combo(self.compare_block_combo, min_chars=7, max_width=135)
         self.compare_block_combo.setToolTip("Choose quilt block for 2×2 live audition")
         if self._blocks:
             for blk in self._blocks:
@@ -226,8 +239,10 @@ class FabricManagerDialog(FabricInspectorMixin, FabricManagerActionsMixin, QDial
         self.compare_block_combo.currentIndexChanged.connect(self._on_audition_block_changed)
 
         self.btn_cycle_slots = QPushButton("Cycle Slots")
+        self.btn_cycle_slots.setProperty("compact", True)
         self.btn_cycle_slots.clicked.connect(lambda: self.compare_canvas.cycle_slots(1))
         self.btn_clear_compare = QPushButton("Clear Tray")
+        self.btn_clear_compare.setProperty("compact", True)
         self.btn_clear_compare.clicked.connect(self._on_clear_compare_tray)
         self.btn_save_compare_palette = QPushButton("Save as Palette…")
         self.btn_save_compare_palette.setProperty("compact", True)
@@ -600,13 +615,17 @@ class FabricManagerDialog(FabricInspectorMixin, FabricManagerActionsMixin, QDial
         is_gallery = mode == FabricManagerMode.GALLERY
         is_map = mode == FabricManagerMode.COLOR_MAP
         is_compare = mode == FabricManagerMode.COMPARE
-        self.gallery_view_toggle.setVisible(is_gallery)
-        self.map_layout_combo.setVisible(is_map)
-        self.map_gray_btn.setVisible(is_map or is_compare)
-        self.compare_block_combo.setVisible(is_compare)
-        self.btn_cycle_slots.setVisible(is_compare)
-        self.btn_clear_compare.setVisible(is_compare)
-        self.btn_save_compare_palette.setVisible(is_compare)
+        apply_visibility_map(
+            (
+                (self.gallery_view_toggle, is_gallery),
+                (self.map_layout_combo, is_map),
+                (self.map_gray_btn, is_map or is_compare),
+                (self.compare_block_combo, is_compare),
+                (self.btn_cycle_slots, is_compare),
+                (self.btn_clear_compare, is_compare),
+                (self.btn_save_compare_palette, is_compare),
+            )
+        )
 
         if mode == FabricManagerMode.CLEANUP:
             self.cleanup_widget.refresh()

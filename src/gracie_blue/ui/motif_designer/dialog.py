@@ -28,6 +28,8 @@ from gracie_blue.ui.designer_common import (
     build_studio_footer,
     build_studio_splitter,
     build_tool_rail,
+    configure_compact_combo,
+    fit_dialog_to_screen,
     make_icon_action_button,
     make_tool_rail_button,
 )
@@ -57,7 +59,7 @@ class AppliqueMotifDesignerDialog(QDialog):
     ) -> None:
         super().__init__(parent)
         self.setWindowTitle("Appliqué Motif Designer")
-        self.resize(1120, 720)
+        fit_dialog_to_screen(self, 1100, 680)
         pal = resolve_parent_palette(parent)
         dark_mode = pal.name == "dark"
 
@@ -81,6 +83,7 @@ class AppliqueMotifDesignerDialog(QDialog):
             dark_mode=dark_mode,
         )
         self.preset_combo = QComboBox()
+        configure_compact_combo(self.preset_combo, min_chars=8)
         for label, kind in _PRESET_CHOICES:
             self.preset_combo.addItem(label, kind)
         self.add_preset_btn = QPushButton("+ Add Shape")

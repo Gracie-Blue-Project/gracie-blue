@@ -10,6 +10,7 @@ from PySide6.QtWidgets import (
     QComboBox,
     QDoubleSpinBox,
     QFormLayout,
+    QGridLayout,
     QGroupBox,
     QHBoxLayout,
     QLabel,
@@ -27,6 +28,7 @@ from PySide6.QtWidgets import (
 
 from gracie_blue.models import FABRIC_TYPES, Fabric
 from gracie_blue.operations.color_harmony import find_closest_fabrics
+from gracie_blue.ui.designer_common import configure_compact_combo, configure_wrapping_label
 from gracie_blue.ui.icons import render_fabric_icon
 from gracie_blue.ui.swatch_importer.widgets import (
     SwatchLightboxDialog,
@@ -181,7 +183,7 @@ class FabricInspectorMixin:
         prev_layout.addLayout(action_row)
 
         self.telemetry_label = QLabel("")
-        self.telemetry_label.setWordWrap(True)
+        configure_wrapping_label(self.telemetry_label)
         self.telemetry_label.setProperty("role", "muted")
         self.telemetry_label.setStyleSheet(f"color: {palette.text_secondary}; font-size: 11px;")
         prev_layout.addWidget(self.telemetry_label)
@@ -204,16 +206,19 @@ class FabricInspectorMixin:
         self.edit_name.textEdited.connect(self._mark_inspector_dirty)
 
         self.edit_manufacturer = QComboBox()
+        configure_compact_combo(self.edit_manufacturer, min_chars=8)
         self.edit_manufacturer.setEditable(True)
         self.edit_manufacturer.setInsertPolicy(QComboBox.InsertPolicy.NoInsert)
         self.edit_manufacturer.editTextChanged.connect(self._mark_inspector_dirty)
 
         self.edit_collection = QComboBox()
+        configure_compact_combo(self.edit_collection, min_chars=8)
         self.edit_collection.setEditable(True)
         self.edit_collection.setInsertPolicy(QComboBox.InsertPolicy.NoInsert)
         self.edit_collection.editTextChanged.connect(self._mark_inspector_dirty)
 
         self.edit_type = QComboBox()
+        configure_compact_combo(self.edit_type, min_chars=8)
         for ftype in FABRIC_TYPES:
             self.edit_type.addItem(ftype.capitalize(), ftype)
         self.edit_type.currentIndexChanged.connect(self._mark_inspector_dirty)
@@ -222,29 +227,36 @@ class FabricInspectorMixin:
         self.edit_hex.setMaxLength(7)
         self.edit_hex.textEdited.connect(self._on_hex_edited)
 
-        wof_row = QHBoxLayout()
-        wof_row.setSpacing(4)
+        wof_host = QWidget()
+        wof_col = QVBoxLayout(wof_host)
+        wof_col.setContentsMargins(0, 0, 0, 0)
+        wof_col.setSpacing(4)
         self.edit_width_spin = QDoubleSpinBox()
         self.edit_width_spin.setRange(12.0, 120.0)
         self.edit_width_spin.setDecimals(1)
         self.edit_width_spin.setSuffix('" WOF')
+        self.edit_width_spin.setMinimumWidth(0)
         self.edit_width_spin.valueChanged.connect(self._mark_inspector_dirty)
-        wof_row.addWidget(self.edit_width_spin, 1)
+        wof_col.addWidget(self.edit_width_spin)
+        wof_presets = QHBoxLayout()
+        wof_presets.setSpacing(4)
         for preset in (42, 44, 108):
             pbtn = QPushButton(f'{preset}"')
             pbtn.setProperty("compact", True)
-            pbtn.setMinimumWidth(40)
+            pbtn.setMinimumWidth(34)
             pbtn.setToolTip(f'Set WOF to {preset}"')
             pbtn.clicked.connect(
                 lambda _c=False, v=float(preset): self.edit_width_spin.setValue(v)
             )
-            wof_row.addWidget(pbtn)
+            wof_presets.addWidget(pbtn, 1)
+        wof_col.addLayout(wof_presets)
 
         self.edit_scale_spin = QDoubleSpinBox()
         self.edit_scale_spin.setRange(0.25, 48.0)
         self.edit_scale_spin.setDecimals(2)
         self.edit_scale_spin.setSingleStep(0.5)
         self.edit_scale_spin.setSuffix('"')
+        self.edit_scale_spin.setMinimumWidth(0)
         self.edit_scale_spin.valueChanged.connect(self._on_scale_spin_preview_changed)
 
         self.edit_favorite_check = QCheckBox("Favorite fabric (★)")
@@ -255,14 +267,21 @@ class FabricInspectorMixin:
         self.edit_tags.textEdited.connect(self._mark_inspector_dirty)
 
         self.quick_tag_combo = QComboBox()
+        configure_compact_combo(self.quick_tag_combo, min_chars=8)
         self.quick_tag_combo.setToolTip("Append an existing library tag")
         self.btn_append_tag = QPushButton("+ Tag")
+        self.btn_append_tag.setProperty("compact", True)
         self.btn_append_tag.clicked.connect(self._on_append_quick_tag)
+        tag_host = QWidget()
+        tag_col = QVBoxLayout(tag_host)
+        tag_col.setContentsMargins(0, 0, 0, 0)
+        tag_col.setSpacing(4)
+        tag_col.addWidget(self.edit_tags)
         tag_row = QHBoxLayout()
         tag_row.setSpacing(4)
-        tag_row.addWidget(self.edit_tags, 1)
-        tag_row.addWidget(self.quick_tag_combo)
+        tag_row.addWidget(self.quick_tag_combo, 1)
         tag_row.addWidget(self.btn_append_tag)
+        tag_col.addLayout(tag_row)
 
         self.edit_notes = QPlainTextEdit()
         self.edit_notes.setFixedHeight(54)
@@ -274,10 +293,10 @@ class FabricInspectorMixin:
         form.addRow("Collection:", self.edit_collection)
         form.addRow("Type:", self.edit_type)
         form.addRow("Color Hex:", self.edit_hex)
-        form.addRow("Width:", wof_row)
+        form.addRow("Width:", wof_host)
         form.addRow("Tile Scale:", self.edit_scale_spin)
         form.addRow("", self.edit_favorite_check)
-        form.addRow("Tags:", tag_row)
+        form.addRow("Tags:", tag_host)
         form.addRow("Notes:", self.edit_notes)
         layout.addWidget(details_group)
 
@@ -286,10 +305,13 @@ class FabricInspectorMixin:
         stash_layout = QVBoxLayout(stash_group)
         stash_layout.setSpacing(5)
         self.single_stash_summary = QLabel("No cuts in stash")
+        configure_wrapping_label(self.single_stash_summary)
         self.single_stash_list = QListWidget()
         self.single_stash_list.setMaximumHeight(74)
-        stash_btns = QHBoxLayout()
-        stash_btns.setSpacing(4)
+        stash_add_row = QHBoxLayout()
+        stash_add_row.setSpacing(4)
+        stash_manage_row = QHBoxLayout()
+        stash_manage_row.setSpacing(4)
         self.btn_quick_fq = QPushButton("+ FQ")
         self.btn_quick_fq.clicked.connect(
             lambda: self._on_quick_stash_add_current("fat_quarter", 22.0, 18.0)
@@ -316,10 +338,15 @@ class FabricInspectorMixin:
             self.btn_open_stash_mgr,
         ):
             b.setProperty("compact", True)
-            stash_btns.addWidget(b)
+        stash_add_row.addWidget(self.btn_quick_fq, 1)
+        stash_add_row.addWidget(self.btn_quick_half, 1)
+        stash_add_row.addWidget(self.btn_quick_1yd, 1)
+        stash_manage_row.addWidget(self.btn_remove_stash_cut, 1)
+        stash_manage_row.addWidget(self.btn_open_stash_mgr, 1)
         stash_layout.addWidget(self.single_stash_summary)
         stash_layout.addWidget(self.single_stash_list)
-        stash_layout.addLayout(stash_btns)
+        stash_layout.addLayout(stash_add_row)
+        stash_layout.addLayout(stash_manage_row)
         layout.addWidget(stash_group)
 
         # ---- Color Intelligence & Actions ----
@@ -327,27 +354,31 @@ class FabricInspectorMixin:
         intel_layout = QVBoxLayout(intel_group)
         intel_layout.setSpacing(5)
 
-        pin_row = QHBoxLayout()
-        pin_row.setSpacing(4)
+        pin_grid = QGridLayout()
+        pin_grid.setSpacing(4)
         self.btn_pin_compare = QPushButton("Pin to Compare")
+        self.btn_pin_compare.setProperty("compact", True)
         self.btn_pin_compare.setCheckable(True)
         self.btn_pin_compare.clicked.connect(self._on_toggle_pin_compare)
         self.btn_extract_palette = QPushButton("Extract Palette…")
+        self.btn_extract_palette.setProperty("compact", True)
         self.btn_extract_palette.clicked.connect(self._on_extract_hero_palette)
         self.btn_duplicate_one = QPushButton("Duplicate")
+        self.btn_duplicate_one.setProperty("compact", True)
         self.btn_duplicate_one.clicked.connect(self._on_duplicate_selected)
         self.btn_delete_one = QPushButton("Delete…")
+        self.btn_delete_one.setProperty("compact", True)
         self.btn_delete_one.setProperty("danger", True)
         self.btn_delete_one.clicked.connect(self._on_delete_selected)
-        pin_row.addWidget(self.btn_pin_compare)
-        pin_row.addWidget(self.btn_extract_palette)
-        pin_row.addWidget(self.btn_duplicate_one)
-        pin_row.addWidget(self.btn_delete_one)
-        intel_layout.addLayout(pin_row)
+        pin_grid.addWidget(self.btn_pin_compare, 0, 0)
+        pin_grid.addWidget(self.btn_extract_palette, 0, 1)
+        pin_grid.addWidget(self.btn_duplicate_one, 1, 0)
+        pin_grid.addWidget(self.btn_delete_one, 1, 1)
+        intel_layout.addLayout(pin_grid)
 
-        intel_layout.addWidget(
-            QLabel("Closest Library Fabrics (click to inspect, double-click to pin):")
-        )
+        closest_hdr = QLabel("Closest Library Fabrics (click to inspect, double-click to pin):")
+        configure_wrapping_label(closest_hdr)
+        intel_layout.addWidget(closest_hdr)
         self.closest_list = QListWidget()
         self.closest_list.setMaximumHeight(112)
         self.closest_list.itemClicked.connect(self._on_closest_item_clicked)

@@ -16,6 +16,7 @@ from PySide6.QtWidgets import (
     QMessageBox,
     QProgressBar,
     QPushButton,
+    QSizePolicy,
     QSplitter,
     QVBoxLayout,
     QWidget,
@@ -36,6 +37,7 @@ from gracie_blue.operations.photo_quilt import (
     generate_photo_mosaic_quilt,
 )
 from gracie_blue.storage.library import LibraryRepository
+from gracie_blue.ui.designer_common import fit_dialog_to_screen
 from gracie_blue.ui.dialogs import IMAGE_FILE_FILTER
 from gracie_blue.ui.photo_quilt.controls_panel import (
     build_action_buttons,
@@ -86,7 +88,7 @@ class PhotoToQuiltDialog(QDialog):
         pal = resolve_parent_palette(parent)
         self._palette = pal
         self.setWindowTitle("Photo-to-Quilt Studio v2 — Mosaic & Geometric FPP")
-        self.resize(1160, 740)
+        fit_dialog_to_screen(self, 1140, 680)
 
         # ---- Top Photo Picker Row ----
         top_row = QHBoxLayout()
@@ -94,6 +96,10 @@ class PhotoToQuiltDialog(QDialog):
         self.load_photo_btn.setToolTip("Select a photograph or artwork to convert")
         self.load_photo_btn.clicked.connect(self._on_browse_photo)
         self.photo_path_label = QLabel("No photo selected")
+        self.photo_path_label.setMinimumWidth(0)
+        self.photo_path_label.setSizePolicy(
+            QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred
+        )
         self.photo_path_label.setProperty("role", "muted")
         self.photo_path_label.setStyleSheet(f"color: {pal.text_secondary};")
         self.generate_btn = QPushButton("Generate Preview")

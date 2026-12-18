@@ -11,6 +11,7 @@ from PySide6.QtWidgets import (
     QLabel,
     QMessageBox,
     QPushButton,
+    QSplitter,
     QTableWidget,
     QTableWidgetItem,
     QTreeWidget,
@@ -21,6 +22,7 @@ from PySide6.QtWidgets import (
 
 from gracie_blue.models import Fabric
 from gracie_blue.storage.library import LibraryRepository
+from gracie_blue.ui.designer_common import configure_wrapping_label
 from gracie_blue.ui.icons import render_fabric_icon
 
 
@@ -57,8 +59,10 @@ class FabricCleanupWidget(QWidget):
             "Threshold for grouping near-identical solids from the same brand"
         )
         self.scan_btn = QPushButton("Scan Library")
+        self.scan_btn.setProperty("compact", True)
         self.scan_btn.clicked.connect(self.scan_duplicates)
         self.dup_summary_label = QLabel("Click Scan Library to find duplicates")
+        configure_wrapping_label(self.dup_summary_label)
         scan_row.addWidget(self.delta_e_spin)
         scan_row.addWidget(self.scan_btn)
         scan_row.addWidget(self.dup_summary_label, 1)
@@ -75,30 +79,43 @@ class FabricCleanupWidget(QWidget):
             hdr.setSectionResizeMode(col, QHeaderView.ResizeMode.ResizeToContents)
         dup_layout.addWidget(self.dup_tree, 1)
 
-        dup_btn_row = QHBoxLayout()
+        dup_btn_row1 = QHBoxLayout()
+        dup_btn_row1.setSpacing(4)
         self.set_keep_btn = QPushButton("Mark Selected as Keep")
+        self.set_keep_btn.setProperty("compact", True)
         self.set_keep_btn.clicked.connect(self._on_mark_selected_keep)
         self.merge_group_btn = QPushButton("Merge Cluster into Keep")
+        self.merge_group_btn.setProperty("compact", True)
         self.merge_group_btn.setToolTip(
             "Combine tags, favorites, and stash history onto the Keep fabric and remove duplicates"
         )
         self.merge_group_btn.clicked.connect(self.merge_selected_cluster)
+        dup_btn_row1.addWidget(self.set_keep_btn)
+        dup_btn_row1.addWidget(self.merge_group_btn)
+        dup_btn_row1.addStretch(1)
+
+        dup_btn_row2 = QHBoxLayout()
+        dup_btn_row2.setSpacing(4)
         self.delete_dups_btn = QPushButton("Delete Non-Keep")
+        self.delete_dups_btn.setProperty("compact", True)
         self.delete_dups_btn.clicked.connect(self.delete_non_keep_in_cluster)
-        dup_btn_row.addWidget(self.set_keep_btn)
-        dup_btn_row.addWidget(self.merge_group_btn)
-        dup_btn_row.addWidget(self.delete_dups_btn)
-        dup_layout.addLayout(dup_btn_row)
+        dup_btn_row2.addWidget(self.delete_dups_btn)
+        dup_btn_row2.addStretch(1)
+        dup_layout.addLayout(dup_btn_row1)
+        dup_layout.addLayout(dup_btn_row2)
 
         # ---- Right Column: Library Health & Tag Manager ----
-        right_col = QVBoxLayout()
+        right_panel = QWidget()
+        right_col = QVBoxLayout(right_panel)
+        right_col.setContentsMargins(0, 0, 0, 0)
         right_col.setSpacing(10)
 
         stats_group = QGroupBox("Library Health")
         stats_layout = QVBoxLayout(stats_group)
         self.stats_label = QLabel()
-        self.stats_label.setWordWrap(True)
+        configure_wrapping_label(self.stats_label)
         self.restore_starters_btn = QPushButton("Restore Missing Starter Fabrics")
+        self.restore_starters_btn.setProperty("compact", True)
         self.restore_starters_btn.setToolTip(
             "Re-add any built-in starter solids or blenders that were previously deleted"
         )
@@ -120,9 +137,12 @@ class FabricCleanupWidget(QWidget):
         tag_layout.addWidget(self.tag_table, 1)
 
         tag_btn_row = QHBoxLayout()
+        tag_btn_row.setSpacing(4)
         self.rename_tag_btn = QPushButton("Rename / Merge Tag…")
+        self.rename_tag_btn.setProperty("compact", True)
         self.rename_tag_btn.clicked.connect(self._on_rename_tag_clicked)
         self.delete_tag_btn = QPushButton("Delete Tag")
+        self.delete_tag_btn.setProperty("compact", True)
         self.delete_tag_btn.clicked.connect(self._on_delete_tag_clicked)
         tag_btn_row.addWidget(self.rename_tag_btn)
         tag_btn_row.addWidget(self.delete_tag_btn)
@@ -131,8 +151,13 @@ class FabricCleanupWidget(QWidget):
         right_col.addWidget(stats_group)
         right_col.addWidget(tag_group, 1)
 
-        root.addWidget(dup_group, 3)
-        root.addLayout(right_col, 2)
+        splitter = QSplitter(Qt.Orientation.Horizontal)
+        splitter.setChildrenCollapsible(False)
+        splitter.addWidget(dup_group)
+        splitter.addWidget(right_panel)
+        splitter.setStretchFactor(0, 3)
+        splitter.setStretchFactor(1, 2)
+        root.addWidget(splitter, 1)
 
     def refresh(self) -> None:
         self._refresh_stats()
