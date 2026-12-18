@@ -48,6 +48,7 @@ from gracie_blue.storage.export import (
 )
 from gracie_blue.storage.library import LibraryRepository
 from gracie_blue.ui.dialogs.project_spec import ProjectSpecDialog
+from gracie_blue.ui.preflight_dialog import PreflightCheckDialog
 from gracie_blue.ui.theme import resolve_parent_palette
 from gracie_blue.ui.workflow_dialogs import WofCuttingDiagramWidget
 
@@ -91,6 +92,10 @@ class YardageDialog(QDialog):
         self.include_hidden_check = QCheckBox("Include Hidden Layers")
         self.include_hidden_check.toggled.connect(self._recompute)
         controls.addWidget(self.include_hidden_check)
+        self.preflight_button = QPushButton("Pre-Flight Check…")
+        self.preflight_button.setToolTip("Inspect readiness diagnostics before sewing or exporting")
+        self.preflight_button.clicked.connect(self._on_open_preflight)
+        controls.addWidget(self.preflight_button)
         controls.addStretch(1)
 
         pal = resolve_parent_palette(parent)
@@ -635,3 +640,11 @@ class YardageDialog(QDialog):
             self._recompute()
             self.stash_changed.emit()
         return count
+
+    def _on_open_preflight(self) -> None:
+        dlg = PreflightCheckDialog(
+            self._document,
+            library_repo=self._library_repo,
+            parent=self,
+        )
+        dlg.exec()

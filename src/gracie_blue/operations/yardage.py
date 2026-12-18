@@ -4,34 +4,22 @@ import math
 from collections import defaultdict
 from dataclasses import dataclass, field
 
-from gracie_blue.geometry.block_builder import polygon_signed_area
 from gracie_blue.geometry.borders import (
     analyze_shaped_border,
-    build_border_pieces,
     outermost_shaped_border_layer,
-)
-from gracie_blue.geometry.fpp import world_fpp_piece_polygons
-from gracie_blue.geometry.grid import (
-    build_sashing_pieces,
-    cell_placement_polygon,
-    create_grid_geometry,
-    map_patch_to_cell,
 )
 from gracie_blue.models import (
     BORDER_EDGE_SHAPE_LABELS,
-    BackgroundLayer,
-    BorderLayer,
-    FPPLayer,
-    FreeformLayer,
     GridLayer,
-    Point,
     QuiltDocument,
     RectBounds,
     StripCutMode,
 )
-from gracie_blue.operations.recolor import (
-    resolve_floating_patch_fabric,
-    resolve_patch_fabric,
+from gracie_blue.operations.cut_pieces import (
+    collect_quilt_cut_pieces,
+)
+from gracie_blue.operations.cut_pieces import (
+    min_bounding_box_dimensions as min_bounding_box_dimensions,
 )
 from gracie_blue.operations.strip_cutting import (
     FabricStripCutPlan,
@@ -74,37 +62,6 @@ def format_yardage_fraction(yards: float) -> str:
     if whole > 0:
         return f"{whole} yd"
     return f"{frac} yd"
-
-
-def min_bounding_box_dimensions(points: list[Point]) -> tuple[float, float]:
-    """Return (short_side, long_side) of the minimum-area bounding box for a polygon."""
-    if len(points) < 3:
-        return (0.0, 0.0)
-
-    angles: set[float] = {0.0}
-    n = len(points)
-    for i in range(n):
-        x0, y0 = points[i]
-        x1, y1 = points[(i + 1) % n]
-        dx = x1 - x0
-        dy = y1 - y0
-        if math.hypot(dx, dy) > 1e-9:
-            angles.add(round(math.atan2(dy, dx) % (math.pi / 2.0), 4))
-
-    best_area = float("inf")
-    best_dims = (0.0, 0.0)
-    for angle in angles:
-        cos_a = math.cos(-angle)
-        sin_a = math.sin(-angle)
-        xs = [px * cos_a - py * sin_a for px, py in points]
-        ys = [px * sin_a + py * cos_a for px, py in points]
-        w = max(xs) - min(xs)
-        h = max(ys) - min(ys)
-        area = w * h
-        if area < best_area:
-            best_area = area
-            best_dims = (min(w, h), max(w, h))
-    return best_dims
 
 
 @dataclass(frozen=True)
@@ -581,227 +538,20 @@ def estimate_yardage(
 
     sa = max(0.0, doc.seam_allowance_in)
     canvas_bounds = RectBounds(0.0, 0.0, doc.width_in, doc.height_in)
-
-    # Collect (fabric_id | None, polygon_points_in, source_label, strip_cut_mode) for geometry
-    collected: list[tuple[str | None, list[Point], str, StripCutMode]] = []
-    # Pre-measured (fabric_id | None, area, short_fin, long_fin, source_label, cut_mode)
-    premeasured: list[tuple[str | None, float, float, float, str, StripCutMode]] = []
-    setting_triangle_specs: list[OnPointSettingTriangleSpec] = []
-    size_warnings: list[str] = []
-    seen_size_warnings: set[tuple[str, float, float]] = set()
-
-    def _record_block_size_warning(
-        block_obj: object,
-        w_in: float,
-        h_in: float,
-        *,
-        rotation_deg: float = 0.0,
-    ) -> None:
-        eff_min = (
-            block_obj.effective_min_size_in()  # type: ignore[attr-defined]
-            if hasattr(block_obj, "effective_min_size_in")
-            else None
+    bundle = collect_quilt_cut_pieces(
+        doc,
+        include_hidden=include_hidden,
+        need_polygons=False,
+    )
+    setting_triangle_specs = [
+        compute_on_point_setting_triangles(
+            on_point_layer,
+            seam_allowance_in=sa,
+            canvas_bounds=canvas_bounds,
         )
-        if eff_min is None:
-            min_s = getattr(block_obj, "min_size_in", None)
-            if min_s is None:
-                return
-            min_w = min_h = float(min_s)
-        else:
-            min_w, min_h = eff_min
-        rot_swapped = round(rotation_deg / 90.0) % 2 == 1
-        eff_w, eff_h = (h_in, w_in) if rot_swapped else (w_in, h_in)
-        if eff_w + 1e-4 >= min_w and eff_h + 1e-4 >= min_h:
-            return
-        name = str(getattr(block_obj, "name", "Block"))
-        sig = (name, round(w_in, 2), round(h_in, 2))
-        if sig in seen_size_warnings:
-            return
-        seen_size_warnings.add(sig)
-        smallest = (
-            block_obj.smallest_piece_at_rect_in(eff_w, eff_h)  # type: ignore[attr-defined]
-            if hasattr(block_obj, "smallest_piece_at_rect_in")
-            else block_obj.smallest_piece_at_size_in(min(eff_w, eff_h))  # type: ignore[attr-defined]
-        )
-        min_lbl = f'{min_w:g}"' if abs(min_w - min_h) < 1e-4 else f'{min_w:g}" × {min_h:g}"'
-        size_warnings.append(
-            f'{name} placed at {w_in:.1f}" × {h_in:.1f}" '
-            f'(below {min_lbl} recommended min; smallest piece ≈ {smallest:.2f}")'
-        )
-
-    # Cache (area, short_fin, long_fin) per (block_key, patch_index, cw, ch, quarter_turn)
-    square_patch_metrics: dict[
-        tuple[str, float, float, bool], list[tuple[int, float, float, float]]
-    ] = {}
-
-    for layer in doc.layers:
-        if not include_hidden and not layer.visible:
-            continue
-
-        if isinstance(layer, GridLayer):
-            if layer.grid_spec.grid_type == "on_point":
-                setting_triangle_specs.append(
-                    compute_on_point_setting_triangles(
-                        layer,
-                        seam_allowance_in=sa,
-                        canvas_bounds=canvas_bounds,
-                    )
-                )
-            for sp in build_sashing_pieces(layer.grid_spec):
-                if len(sp.points) >= 3:
-                    collected.append((sp.fabric_id, sp.points, "Sashing", "pieced_wof"))
-            geom = create_grid_geometry(layer.grid_spec, canvas_bounds=canvas_bounds)
-            clip_poly = geom.clip_polygon() if hasattr(geom, "clip_polygon") else None
-            is_fast_square = layer.grid_spec.grid_type == "square" and clip_poly is None
-            cw_in = layer.grid_spec.cell_width_in
-            ch_in = layer.grid_spec.cell_height_in
-            for cell_key in geom.all_cell_keys():
-                placement = layer.cells.get(cell_key)
-                if placement is None or placement.block_key not in doc.blocks:
-                    continue
-                block = doc.blocks[placement.block_key]
-                has_custom_xf = placement.has_custom_transform()
-                eff_w, eff_h = placement.effective_size_in(cw_in, ch_in)
-                _record_block_size_warning(
-                    block, eff_w, eff_h, rotation_deg=placement.rotation_deg
-                )
-                if is_fast_square and not has_custom_xf:
-                    is_quarter = (placement.rotation_deg % 180) == 90
-                    m_key = (placement.block_key, cw_in, ch_in, is_quarter)
-                    metrics = square_patch_metrics.get(m_key)
-                    if metrics is None:
-                        ref_rect: list[Point] = [
-                            (0.0, 0.0),
-                            (cw_in, 0.0),
-                            (cw_in, ch_in),
-                            (0.0, ch_in),
-                        ]
-                        ref_rot = 90 if is_quarter else 0
-                        metrics = []
-                        for patch in block.patches:
-                            pts = map_patch_to_cell(
-                                patch.points,
-                                ref_rect,
-                                rotation_deg=ref_rot,
-                                geometry_family=block.geometry_family,
-                            )
-                            if len(pts) < 3:
-                                continue
-                            area = abs(polygon_signed_area(pts))
-                            if area <= 1e-6:
-                                continue
-                            s_fin, l_fin = min_bounding_box_dimensions(pts)
-                            metrics.append((patch.patch_index, area, s_fin, l_fin))
-                        square_patch_metrics[m_key] = metrics
-                    for pidx, area, s_fin, l_fin in metrics:
-                        fab_id = resolve_patch_fabric(doc, layer, cell_key, pidx)
-                        premeasured.append((fab_id, area, s_fin, l_fin, "Grid", "pieced_wof"))
-                    continue
-                unclipped = (
-                    geom.unclipped_cell_polygon(cell_key)
-                    if hasattr(geom, "unclipped_cell_polygon")
-                    else geom.cell_polygon(cell_key)
-                )
-                target_poly = (
-                    cell_placement_polygon(unclipped, placement) if has_custom_xf else unclipped
-                )
-                patch_rot = 0 if has_custom_xf else placement.rotation_deg
-                for patch in block.patches:
-                    pts = map_patch_to_cell(
-                        patch.points,
-                        target_poly,
-                        rotation_deg=patch_rot,
-                        flip_h=placement.flip_h,
-                        flip_v=placement.flip_v,
-                        clip_polygon=clip_poly,
-                        geometry_family=block.geometry_family,
-                    )
-                    if len(pts) < 3:
-                        continue
-                    fab_id = resolve_patch_fabric(doc, layer, cell_key, patch.patch_index)
-                    strip_mode: StripCutMode = (
-                        layer.grid_spec.strip_cut_mode
-                        if layer.grid_spec.grid_type == "strip"
-                        else "pieced_wof"
-                    )
-                    src_lbl = "Strip" if layer.grid_spec.grid_type == "strip" else "Grid"
-                    collected.append((fab_id, pts, src_lbl, strip_mode))
-            for fb in layer.modular_blocks:
-                block = doc.blocks.get(fb.block_key)
-                if block is None:
-                    continue
-                _record_block_size_warning(
-                    block, fb.width_in * fb.scale, fb.height_in * fb.scale
-                )
-                cell_poly = fb.cell_polygon()
-                for patch in block.patches:
-                    pts = map_patch_to_cell(
-                        patch.points,
-                        cell_poly,
-                        flip_h=fb.flip_h,
-                        flip_v=fb.flip_v,
-                        geometry_family=block.geometry_family,
-                    )
-                    if len(pts) < 3:
-                        continue
-                    fab_id = resolve_floating_patch_fabric(doc, layer, fb.id, patch.patch_index)
-                    collected.append((fab_id, pts, "Modular", "pieced_wof"))
-
-        elif isinstance(layer, BorderLayer):
-            b_cut_mode: StripCutMode = (
-                layer.border_spec.strip_cut_mode
-                if layer.border_spec.fill_mode == "solid"
-                else "pieced_wof"
-            )
-            b_src = "Border" if layer.border_spec.fill_mode == "solid" else "Border Pieced"
-            for piece in build_border_pieces(layer.border_spec, doc):
-                if len(piece.points) >= 3:
-                    collected.append((piece.fabric_id, piece.points, b_src, b_cut_mode))
-
-        elif isinstance(layer, FreeformLayer):
-            for poly in layer.polygons:
-                pts = poly.world_points()
-                if len(pts) >= 3:
-                    collected.append((poly.fabric_id, pts, "Freeform", "pieced_wof"))
-            for fb in layer.blocks:
-                block = doc.blocks.get(fb.block_key)
-                if block is None:
-                    continue
-                _record_block_size_warning(
-                    block, fb.width_in * fb.scale, fb.height_in * fb.scale
-                )
-                cell_poly = fb.cell_polygon()
-                for patch in block.patches:
-                    pts = map_patch_to_cell(
-                        patch.points,
-                        cell_poly,
-                        flip_h=fb.flip_h,
-                        flip_v=fb.flip_v,
-                        geometry_family=block.geometry_family,
-                    )
-                    if len(pts) < 3:
-                        continue
-                    fab_id = resolve_floating_patch_fabric(doc, layer, fb.id, patch.patch_index)
-                    collected.append((fab_id, pts, "Freeform", "pieced_wof"))
-
-        elif isinstance(layer, FPPLayer):
-            for section in layer.sections:
-                for piece, pts in world_fpp_piece_polygons(section):
-                    collected.append((piece.fabric_id, pts, "FPP", "pieced_wof"))
-
-        elif isinstance(layer, BackgroundLayer):
-            if layer.yardage_mode == "whole_piece":
-                b = layer.effective_bounds_in(doc.width_in, doc.height_in)
-                premeasured.append(
-                    (
-                        layer.fabric_id,
-                        b.width * b.height,
-                        min(b.width, b.height),
-                        max(b.width, b.height),
-                        "Background",
-                        "pieced_wof",
-                    )
-                )
+        for on_point_layer in bundle.on_point_layers
+    ]
+    size_warnings = list(bundle.size_warnings)
 
     # Aggregate per fabric
     unassigned_count = 0
@@ -813,49 +563,28 @@ def estimate_yardage(
         str, dict[tuple[float, float, StripCutMode], list[object]]
     ] = defaultdict(dict)
 
-    def _record_piece(
-        fab_id: str | None,
-        area: float,
-        short_fin: float,
-        long_fin: float,
-        source: str,
-        cut_mode: StripCutMode,
-    ) -> None:
-        nonlocal unassigned_count
-        if area <= 1e-6:
-            return
-        if fab_id is None or fab_id not in doc.fabrics:
+    for cp in bundle.pieces:
+        if cp.finished_area_sq_in <= 1e-6:
+            continue
+        if cp.fabric_id is None or cp.fabric_id not in doc.fabrics:
             unassigned_count += 1
-            return
+            continue
 
-        cut_short = short_fin + 2.0 * sa
-        cut_long = long_fin + 2.0 * sa
+        cut_short = cp.finished_short_in + 2.0 * sa
+        cut_long = cp.finished_long_in + 2.0 * sa
 
-        per_fabric_count[fab_id] += 1
-        per_fabric_finished[fab_id] += area
-        per_fabric_cut_area[fab_id] += cut_short * cut_long
+        per_fabric_count[cp.fabric_id] += 1
+        per_fabric_finished[cp.fabric_id] += cp.finished_area_sq_in
+        per_fabric_cut_area[cp.fabric_id] += cut_short * cut_long
 
         # Group cut dimensions to nearest 1/8 inch (0.125") for clean cutting lists
-        key = (round(cut_short * 8.0) / 8.0, round(cut_long * 8.0) / 8.0, cut_mode)
-        bucket = per_fabric_groups[fab_id].get(key)
+        key = (round(cut_short * 8.0) / 8.0, round(cut_long * 8.0) / 8.0, cp.cut_mode)
+        bucket = per_fabric_groups[cp.fabric_id].get(key)
         if bucket is None:
-            per_fabric_groups[fab_id][key] = [1, {source}]
+            per_fabric_groups[cp.fabric_id][key] = [1, {cp.source_label}]
         else:
             bucket[0] = int(bucket[0]) + 1  # type: ignore[arg-type]
-            bucket[1].add(source)  # type: ignore[union-attr]
-
-    for fab_id, area, short_fin, long_fin, source, cut_mode in premeasured:
-        _record_piece(fab_id, area, short_fin, long_fin, source, cut_mode)
-
-    for fab_id, pts, source, cut_mode in collected:
-        area = abs(polygon_signed_area(pts))
-        if area <= 1e-6:
-            continue
-        if fab_id is None or fab_id not in doc.fabrics:
-            unassigned_count += 1
-            continue
-        short_fin, long_fin = min_bounding_box_dimensions(pts)
-        _record_piece(fab_id, area, short_fin, long_fin, source, cut_mode)
+            bucket[1].add(cp.source_label)  # type: ignore[union-attr]
 
     entries: list[FabricYardageEntry] = []
     for fab_id in sorted(per_fabric_count.keys(), key=lambda fid: doc.fabrics[fid].name.lower()):

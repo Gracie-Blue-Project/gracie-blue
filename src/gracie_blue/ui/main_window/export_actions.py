@@ -12,12 +12,16 @@ from gracie_blue.models import (
     GridLayer,
 )
 from gracie_blue.operations import (
+    CutSheetConfig,
+    NestedCutPlan,
+    PreflightReport,
     QuiltYardageReport,
     estimate_yardage,
 )
 from gracie_blue.storage import (
     PdfPageSizeName,
     export_applique_templates_pdf,
+    export_cutter_sheets,
     export_pattern_summary_pdf,
     export_quilt_png,
     export_quilt_svg,
@@ -30,6 +34,9 @@ from gracie_blue.ui.applique_dialogs import (
     ExportAppliquePdfDialog,
 )
 from gracie_blue.ui.block_designer import SVG_FILE_FILTER
+from gracie_blue.ui.cutter_export_dialog import (
+    ExportCutterSheetsDialog,
+)
 from gracie_blue.ui.dialogs import (
     ExportPdfDialog,
     ProjectSpecDialog,
@@ -38,6 +45,7 @@ from gracie_blue.ui.dialogs import (
 from gracie_blue.ui.main_window.constants import (
     GRACIE_FILE_FILTER,
 )
+from gracie_blue.ui.preflight_dialog import PreflightCheckDialog
 
 
 class MainWindowExportMixin:
@@ -224,6 +232,60 @@ class MainWindowExportMixin:
             waste_factor=waste_factor,
             include_hidden=include_hidden,
         )
+
+    def open_preflight_check(self) -> PreflightReport:
+        """Open the non-blocking Quilt Pre-Flight Readiness Check dialog."""
+        dialog = PreflightCheckDialog(
+            self._document,
+            library_repo=self._library_repo,
+            parent=self,
+        )
+        dialog.jump_to_layer_requested.connect(self.select_active_layer)
+        dialog.exec()
+        return dialog.report()
+
+    def export_cutter_cut_sheets(
+        self,
+        output_dir: Path | str,
+        *,
+        config: CutSheetConfig | None = None,
+        formats: tuple[str, ...] = ("svg", "dxf"),
+    ) -> tuple[NestedCutPlan, list[Path]]:
+        """Generate nested 2D SVG/DXF cut sheets in ``output_dir`` for laser/digital cutters."""
+        plan, files = export_cutter_sheets(
+            self._document,
+            output_dir,
+            config=config,
+            formats=formats,
+        )
+        self.statusBar().showMessage(
+            f"Exported {len(files)} cutter file(s) across {len(plan.sheets)} sheet(s)", 4000
+        )
+        return (plan, files)
+
+    def _on_export_cutter_sheets(self) -> None:
+        dlg = ExportCutterSheetsDialog(
+            self._document,
+            library_repo=self._library_repo,
+            parent=self,
+        )
+        if dlg.exec() != ExportCutterSheetsDialog.DialogCode.Accepted:
+            return
+        folder = QFileDialog.getExistingDirectory(
+            self,
+            "Select Output Folder for Cutter SVG / DXF Sheets",
+            str(Path.home()),
+        )
+        if not folder:
+            return
+        try:
+            self.export_cutter_cut_sheets(
+                folder,
+                config=dlg.build_config(),
+                formats=dlg.selected_formats(),
+            )
+        except Exception as exc:
+            QMessageBox.critical(self, "Cutter Export Failed", str(exc))
 
     def _on_edit_project_spec(self) -> None:
         dialog = ProjectSpecDialog(self._document, parent=self)

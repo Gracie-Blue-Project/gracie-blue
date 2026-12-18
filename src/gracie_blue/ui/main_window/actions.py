@@ -149,6 +149,15 @@ class MainWindowActionsMixin:
         )
         self.action_export_pattern_pdf.triggered.connect(self._on_export_pattern_summary_pdf)
 
+        self.action_export_cutter_sheets = QAction(
+            "Export Laser / Digital &Cutter Cut-Sheets (SVG / DXF)...", self
+        )
+        self._set_action_help(
+            self.action_export_cutter_sheets,
+            "Nest quilt pieces by fabric onto SVG / AutoCAD DXF cut sheets with seam allowances",
+        )
+        self.action_export_cutter_sheets.triggered.connect(self._on_export_cutter_sheets)
+
         self.action_export_portable = QAction(
             "Export Portable &Bundle (.gracie ZIP)...", self
         )
@@ -704,6 +713,13 @@ class MainWindowActionsMixin:
             "Suggest buildable quilt layouts from Charm Packs, Layer Cakes, Jelly Rolls, and FQs",
         )
         self.action_precut_calculator.triggered.connect(lambda: self._on_open_stash_planner(3))
+
+        self.action_preflight_check = QAction("Quilt Pre-&Flight Readiness Check...", self)
+        self._set_action_help(
+            self.action_preflight_check,
+            "Run readiness check (unassigned fabrics, overlaps, borders, FPP, stash)",
+        )
+        self.action_preflight_check.triggered.connect(self.open_preflight_check)
 
         self.action_hero_palette = QAction("Extract Palette From &Hero Print...", self)
         self.action_hero_palette.setIcon(render_tool_icon("hero_palette"))

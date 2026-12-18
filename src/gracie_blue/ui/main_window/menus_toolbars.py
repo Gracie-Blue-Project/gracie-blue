@@ -63,6 +63,7 @@ class MainWindowMenusMixin:
         export_menu.addAction(self.action_export_specialty_pdf)
         export_menu.addAction(self.action_export_shaped_border_pdf)
         export_menu.addAction(self.action_export_pattern_pdf)
+        export_menu.addAction(self.action_export_cutter_sheets)
         export_menu.addSeparator()
         export_menu.addAction(self.action_export_portable)
         file_menu.addSeparator()
@@ -135,6 +136,8 @@ class MainWindowMenusMixin:
         all_menus.append(planning_menu)
         planning_menu.addAction(self.action_stash_planner)
         planning_menu.addAction(self.action_precut_calculator)
+        planning_menu.addSeparator()
+        planning_menu.addAction(self.action_preflight_check)
 
         print_patterns_menu = pattern_menu.addMenu("&Print && Pattern PDFs")
         all_menus.append(print_patterns_menu)

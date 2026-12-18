@@ -16,7 +16,7 @@ For completed Milestones 1–23 & 26, SQLite schema (`library.db`), and `.gracie
 
 ## Planned Work — Re-Prioritized Roadmap (Phases 5–6)
 
-*Milestones 1–23, 25–32, and 34–36 are complete; see [history/MILESTONES_DONE.md](history/MILESTONES_DONE.md) and Completed Reference below.*
+*All Phases 1–6 (Milestones 1–36) are complete; see [history/MILESTONES_DONE.md](history/MILESTONES_DONE.md) and Completed Reference below.*
 
 ### Tier 1 — Studio Polish, Visual Identity & Flagship Refinements (Phase 5A) *(Done)*
 
@@ -26,20 +26,9 @@ For completed Milestones 1–23 & 26, SQLite schema (`library.db`), and `.gracie
 
 *Layer Relationships (M30), Strip Quilt Grids & Measurements (M31), Reusable Palettes & Expanded Colorways (M32), and the Shared Sequence, Symmetry & Scrappy Engine (M27) are all complete (see Completed Reference below).*
 
-### Tier 3 — Workshops, Unified Pipeline & Manufacturing Exports (Phase 6)
+### Tier 3 — Workshops, Unified Pipeline & Manufacturing Exports (Phase 6) *(Done)*
 
-*Finish the final asset workshop (M25) so M33's unified piece collector, Pre-Flight Check, and Start Screen archetypes cover every layer and asset type in one pass, feeding directly into M24.*
-
-33. **Milestone 33 — Unified Cut-Piece Pipeline, Quilt Pre-Flight Check & Start Screen Templates *(Planned — Next)*:**
-    - **Unified Piece Collector (`operations/cut_pieces.py`):** Centralize polygon/piece collection across all layer, grid, border, motif, and FPP types so Yardage, Cutting Mat Checklist, Pattern PDF, and M24 Laser/Cutter exports stay guaranteed in sync.
-    - **Quilt Pre-Flight Readiness Check:** Non-blocking diagnostic surfacing unassigned fabrics, layer overlaps, border whole-unit mismatches, tiny FPP pieces (`< 0.50"` / `< 18°`), and stash shortfalls before export.
-    - **Start Screen Quilt Archetypes:** Interactive starter templates (Classic Sampler, Modern Negative-Space + Appliqué, Jelly-Roll Strip Quilt, On-Point Medallion, FPP Wall Hanging).
-
-24. **Milestone 24 — Laser Cutter & Digital Cutter Nested Cut-Sheet Export (SVG / DXF) *(Planned)*:**
-    - **2D Nested Cut-Sheet Engine:** Built on `operations/cut_pieces.py` to collect all quilt pieces grouped by fabric with configurable seam allowance and kerf spacing, tightly 2D-nesting polygons onto user-specified bed/fabric sheet dimensions (auto-paginating across sheets).
-    - **Grain Direction & Dog-Ear Controls:** Straight-of-grain locking (`0°/180°`), `90°` rotation, or free rotation for non-directional fabrics, plus optional dog-ear / sharp-tip blunting.
-    - **Color-Coded Laser / Plotter SVG & DXF Output:** Hairline **Cut** outlines (`#FF0000`), optional **Score / Etch** seam-line guides (`#0000FF`), piece ID labels, and a `1"` calibration square in **SVG** and **DXF** (`File → Export → Export Laser / Digital Cutter Cut-Sheets…`).
-    - Powered by `shapely` (installed in M25).
+*Milestones 25, 33, and 24 are all complete (see Completed Reference below).*
 
 ### Tier 4 — Post-1.0 / Exploratory
 
@@ -49,6 +38,15 @@ For completed Milestones 1–23 & 26, SQLite schema (`library.db`), and `.gracie
 ---
 
 ### Completed Reference
+
+24. **Milestone 24 — Laser Cutter & Digital Cutter Nested Cut-Sheet Export (SVG / DXF) *(Done)*:**
+    - **2D Nested Cut-Sheet Engine (`operations/cut_nesting.py`):** Built on `collect_quilt_cut_pieces()` and `shapely` (`offset_cut_geometry()`, `build_nested_cut_plan()`), grouping quilt pieces by fabric across configurable sheet/mat presets (`CUTTER_BED_PRESETS`), seam allowances, kerf spacing, grain rotation locking (`locked_0_180`, `rot_90`, `free`), sharp tip dog-ear blunting, triangle interlocking, `1" × 1"` calibration guard, auto-pagination, and oversized strip handling.
+    - **Color-Coded SVG & AutoCAD R12 DXF Exporters (`storage/export/cutter_export.py`, `ui/cutter_export_dialog.py`, `ui/main_window/`):** Export physical-inch SVGs (`#FF0000` cut outlines/holes, `#0000FF` dashed score seam lines, `#00AA00` 1" calibration square, piece ID labels) and standard AutoCAD R12 (`AC1009`) DXFs with distinct `CUT` / `SCORE` / `CALIBRATION` / `LABELS` layers, backed by `ExportCutterSheetsDialog` (`File → Export → Export Laser / Digital Cutter Cut-Sheets...`) (`tests/ui/test_milestone24_cutter_cut_sheets.py`).
+
+33. **Milestone 33 — Unified Cut-Piece Pipeline, Quilt Pre-Flight Check & Start Screen Templates *(Done)*:**
+    - **Unified Cut-Piece Collector (`operations/cut_pieces.py`):** Implemented `collect_quilt_cut_pieces()`, `CollectedCutPiece`, and `CollectedQuiltPieces` across Grid, Strip, Sashing, Modular, Solid/Pieced Border, Freeform Polygon (w/ holes), Freeform Block, FPP, and Whole-Piece Background layers, and refactored `estimate_yardage()` to consume it cleanly (`need_polygons=False` fast path + `need_polygons=True` geometry path).
+    - **Quilt Pre-Flight Readiness Check (`operations/preflight.py`, `ui/preflight_dialog.py`, `ui/dialogs/yardage.py`, `ui/main_window/`):** Added non-blocking `run_quilt_preflight()` diagnostics (empty quilt, unassigned fabrics per layer, concept sketch colors, layer overlaps, pieced border whole-unit mismatches, tiny/sharp FPP pieces, blocks below recommended size, and Personal Stash shortfalls) surfaced in `PreflightCheckDialog` with layer jump, category filter, refresh, and report copy.
+    - **Start Screen Quilt Archetypes (`operations/archetypes.py`, `ui/start_screen.py`):** Added 5 pre-built starter quilt archetypes (`Classic Sampler Quilt`, `Modern Negative-Space + Appliqué`, `Jelly-Roll Strip Quilt`, `On-Point Medallion`, `FPP Wall Hanging`) in `StartScreenDialog` alongside standard quilt sizes (`tests/ui/test_milestone33_cut_pieces_preflight_archetypes.py`).
 
 25. **Milestone 25 — Dedicated Appliqué Motif Designer Workshop & Reusable Motifs Library *(Done)*:**
     - **Reusable `AppliqueMotif` Library & `MotifsDock`:** Added `BezierAnchor`, `MotifPiece`, and `AppliqueMotif` (`models/assets.py`), SQLite schema v6 (`storage/library/motifs.py`, 6 starter motifs in `starter_motifs.py`), `.graciemotif` pack I/O (`motif_io.py`), hole-aware `FreeformPolygon` serialization & rendering across Canvas/PNG/SVG/PDF (`OddEvenFill` / `fill-rule="evenodd"`), independent `MotifsDock` (`WINDOW_STATE_VERSION = 4`), and one-click canvas stamping (`ui/main_window/motifs.py`).

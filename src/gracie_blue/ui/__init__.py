@@ -25,6 +25,10 @@ from gracie_blue.ui.color_harmony_dialog import (
     HeroPaletteDialog,
     ValueDistributionBarWidget,
 )
+from gracie_blue.ui.cutter_export_dialog import (
+    CutterSheetPreviewWidget,
+    ExportCutterSheetsDialog,
+)
 from gracie_blue.ui.dialogs import (
     AddBorderDialog,
     AddFabricDialog,
@@ -139,8 +143,10 @@ __all__ = [
     "CollapsibleSection",
     "ColorwayComparisonWidget",
     "ColorwaysDialog",
+    "CutterSheetPreviewWidget",
     "DARK_STUDIO",
     "ExportAppliquePdfDialog",
+    "ExportCutterSheetsDialog",
     "ExportPdfDialog",
     "FPPDesignerDialog",
     "FPPEditorCanvas",

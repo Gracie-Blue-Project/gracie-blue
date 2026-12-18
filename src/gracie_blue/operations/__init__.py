@@ -1,3 +1,8 @@
+from gracie_blue.operations.archetypes import (
+    QUILT_ARCHETYPES,
+    QuiltArchetypeSpec,
+    build_quilt_from_archetype,
+)
 from gracie_blue.operations.block_compose import compose_block_from_cells
 from gracie_blue.operations.color_harmony import (
     SKETCH_COLOR_PALETTE,
@@ -21,6 +26,23 @@ from gracie_blue.operations.colorways import (
     cycle_next_colorway,
     delete_colorway,
     save_colorway,
+)
+from gracie_blue.operations.cut_nesting import (
+    CUTTER_BED_PRESETS,
+    CutSheetConfig,
+    CutterBedPreset,
+    GrainMode,
+    NestedCutPiece,
+    NestedCutPlan,
+    NestedCutSheet,
+    build_nested_cut_plan,
+    offset_cut_geometry,
+)
+from gracie_blue.operations.cut_pieces import (
+    CollectedCutPiece,
+    CollectedQuiltPieces,
+    CutPieceKind,
+    collect_quilt_cut_pieces,
 )
 from gracie_blue.operations.history import DocumentHistory, HistoryEntry, HistorySnapshot
 from gracie_blue.operations.layer_relationships import (
@@ -116,6 +138,13 @@ from gracie_blue.operations.photo_quilt import (
     rgb_tuple_to_oklab,
     srgb_to_oklab,
 )
+from gracie_blue.operations.preflight import (
+    PreflightCategory,
+    PreflightIssue,
+    PreflightReport,
+    PreflightSeverity,
+    run_quilt_preflight,
+)
 from gracie_blue.operations.recolor import (
     BackgroundTarget,
     BorderCornerstoneTarget,
@@ -201,7 +230,15 @@ __all__ = [
     "CellClipboard",
     "ClosestFabricMatch",
     "CutPieceRect",
+    "ColorwayVariation",
+    "CUTTER_BED_PRESETS",
+    "CollectedCutPiece",
+    "CollectedQuiltPieces",
+    "CutPieceKind",
+    "CutSheetConfig",
+    "CutterBedPreset",
     "CuttingGroup",
+    "GrainMode",
     "DistributeAxis",
     "DocumentHistory",
     "FillRunDirection",
@@ -237,15 +274,25 @@ __all__ = [
     "LayoutSequenceMode",
     "LayoutSymmetryMode",
     "MosaicCellStyle",
+    "NestedCutPiece",
+    "NestedCutPlan",
+    "NestedCutSheet",
     "OnPointSettingTriangleSpec",
     "PaletteApplicationResult",
     "PaletteMappingMode",
     "ParsedStashEntry",
     "PhotoAdjustments",
     "PhotoFitMode",
+    "PreflightCategory",
+    "PreflightIssue",
+    "PreflightReport",
+    "PreflightSeverity",
     "PhotoFPPResult",
     "PhotoMosaicResult",
     "PrecutQuiltPlan",
+    "PiecedBorderFit",
+    "QUILT_ARCHETYPES",
+    "QuiltArchetypeSpec",
     "QuiltBlockVariant",
     "QuiltYardageReport",
     "RecolorResult",
@@ -275,7 +322,9 @@ __all__ = [
     "apply_scrappy_to_pieced_border",
     "apply_stash_proposal_as_colorway",
     "apply_symmetry_to_cells",
+    "build_nested_cut_plan",
     "build_palette_from_document",
+    "build_quilt_from_archetype",
     "build_palette_from_fabrics",
     "build_palette_from_harmony",
     "build_palette_from_image",
@@ -284,6 +333,7 @@ __all__ = [
     "capture_colorway",
     "choose_scrappy_slot_fabrics",
     "cielab_distance",
+    "collect_quilt_cut_pieces",
     "compare_yardage_with_stash",
     "compose_block_from_cells",
     "compute_on_point_setting_triangles",
@@ -326,6 +376,7 @@ __all__ = [
     "item_bounds_in",
     "min_bounding_box_dimensions",
     "move_layer_group_in_stack",
+    "offset_cut_geometry",
     "oklab_dist_sq",
     "parse_cell_key",
     "parse_stash_shorthand",
@@ -341,6 +392,7 @@ __all__ = [
     "resolve_target_fabric",
     "rgb_tuple_to_oklab",
     "round_up_eighth_yard",
+    "run_quilt_preflight",
     "save_colorway",
     "scrappy_randomize_cells",
     "selection_bounds_in",

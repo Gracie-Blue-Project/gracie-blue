@@ -21,11 +21,17 @@ from PySide6.QtWidgets import (
     QPushButton,
     QTableWidget,
     QTableWidgetItem,
+    QTabWidget,
     QVBoxLayout,
     QWidget,
 )
 
 from gracie_blue.models import DisplayUnits, QuiltDocument
+from gracie_blue.operations.archetypes import (
+    QUILT_ARCHETYPES,
+    QuiltArchetypeSpec,
+    build_quilt_from_archetype,
+)
 from gracie_blue.paths import asset_path, bundle_root
 from gracie_blue.ui.dialogs import GRID_TYPE_LABELS, create_new_quilt_document
 from gracie_blue.ui.textures import load_swatch_pixmap
@@ -163,7 +169,7 @@ class StartScreenDialog(QDialog):
     ) -> None:
         super().__init__(parent)
         self.setWindowTitle("Welcome to Gracie Blue")
-        self.setMinimumSize(900, 470)
+        self.setMinimumSize(940, 510)
 
         self.selected_document: QuiltDocument | None = None
         self.selected_open_path: Path | None = None
@@ -173,6 +179,7 @@ class StartScreenDialog(QDialog):
         self._default_display_units = default_display_units
         self._recent_files: list[Path] = list(recent_files or [])
         self.preset_buttons: dict[str, QPushButton] = {}
+        self.archetype_buttons: dict[str, QPushButton] = {}
 
         # Left splash hero card featuring Gracie Blue herself
         hero_box = QVBoxLayout()
@@ -195,8 +202,13 @@ class StartScreenDialog(QDialog):
         hero_box.addWidget(subtitle)
         hero_box.addStretch(1)
 
-        # Middle pane: Quilt Size Presets
+        # Middle pane: Standard Quilt Sizes + Curated Quilt Archetypes tabs
         left_box = QVBoxLayout()
+        self.start_tabs = QTabWidget()
+
+        sizes_page = QWidget()
+        sizes_layout = QVBoxLayout(sizes_page)
+        sizes_layout.setSpacing(8)
         left_header = QLabel("Quick Start — Standard Quilt Sizes")
         left_header.setStyleSheet("font-weight: 600; font-size: 13px;")
 
@@ -227,11 +239,32 @@ class StartScreenDialog(QDialog):
         self.custom_new_button = QPushButton("Custom Dimensions && Grid…")
         self.custom_new_button.clicked.connect(self._on_custom_new)
 
-        left_box.addWidget(left_header)
-        left_box.addLayout(grid_row)
-        left_box.addLayout(preset_grid)
-        left_box.addWidget(self.custom_new_button)
-        left_box.addStretch(1)
+        sizes_layout.addWidget(left_header)
+        sizes_layout.addLayout(grid_row)
+        sizes_layout.addLayout(preset_grid)
+        sizes_layout.addWidget(self.custom_new_button)
+        sizes_layout.addStretch(1)
+
+        archetypes_page = QWidget()
+        arch_layout = QVBoxLayout(archetypes_page)
+        arch_layout.setSpacing(6)
+        arch_hdr = QLabel("Curated Quilt Archetypes (Pre-Built Templates)")
+        arch_hdr.setStyleSheet("font-weight: 600; font-size: 13px;")
+        arch_layout.addWidget(arch_hdr)
+        for spec in QUILT_ARCHETYPES:
+            btn_text = f"{spec.name} ({spec.dimensions_label})\n{spec.summary}".replace("&", "&&")
+            abtn = QPushButton(btn_text)
+            abtn.setMinimumHeight(50)
+            abtn.clicked.connect(
+                lambda _c=False, s=spec: self.choose_archetype(s)
+            )
+            self.archetype_buttons[spec.key] = abtn
+            arch_layout.addWidget(abtn)
+        arch_layout.addStretch(1)
+
+        self.start_tabs.addTab(sizes_page, "Standard Sizes")
+        self.start_tabs.addTab(archetypes_page, "Quilt Archetypes")
+        left_box.addWidget(self.start_tabs)
 
         # Right pane: Recent Projects
         right_box = QVBoxLayout()
@@ -303,6 +336,18 @@ class StartScreenDialog(QDialog):
         )
         doc.seam_allowance_in = self._default_seam_allowance_in
         doc.display_units = self._default_display_units
+        self.selected_document = doc
+        self.selected_open_path = None
+        self.accept()
+        return doc
+
+    def choose_archetype(self, spec_or_key: QuiltArchetypeSpec | str) -> QuiltDocument:
+        key = spec_or_key.key if isinstance(spec_or_key, QuiltArchetypeSpec) else spec_or_key
+        doc = build_quilt_from_archetype(
+            key,
+            seam_allowance_in=self._default_seam_allowance_in,
+            display_units=self._default_display_units,
+        )
         self.selected_document = doc
         self.selected_open_path = None
         self.accept()
