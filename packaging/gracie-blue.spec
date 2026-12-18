@@ -12,6 +12,8 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 
+from PyInstaller.utils.hooks import collect_dynamic_libs
+
 SPEC_DIR = Path(SPECPATH).resolve()
 REPO_ROOT = SPEC_DIR.parent
 SRC_DIR = REPO_ROOT / "src"
@@ -99,7 +101,7 @@ excludes = [
 a = Analysis(
     [str(SRC_DIR / "gracie_blue" / "main.py")],
     pathex=[str(SRC_DIR)],
-    binaries=[],
+    binaries=collect_dynamic_libs("shapely"),
     datas=datas,
     hiddenimports=[
         "PySide6.QtSvg",

@@ -2,9 +2,9 @@
 
 ## 1. Goal & Current Status
 **Gracie Blue** is a cross-platform desktop quilt design studio built with Python 3.13, PySide6, Pillow, NumPy, Shapely, and SQLite (`https://github.com/Gracie-Blue-Project/gracie-blue`). **All Phases 1–6 (Milestones 1–36) are complete.**
-- **Latest GitHub release:** **`v0.1.0-beta.14`** on `main` (372 tests passing at release).
-- **Verified Uncommitted Work on `main` (**387 tests passing, 0 ruff errors**):**
-  - **Shapely Dependency (`pyproject.toml`, `uv.lock`, `THIRD_PARTY_LICENSES.md`):** Added `shapely==2.2.0` (BSD-3-Clause / GEOS LGPL-2.1) for M25 & M24 polygon booleans and offsetting.
+- **Latest GitHub release:** **`v0.1.0-beta.15`** on `main` (**387 tests passing, 0 ruff errors**, clean working tree).
+- **Included in `v0.1.0-beta.15` (since `v0.1.0-beta.14`):**
+  - **Shapely Dependency & Packaging (`pyproject.toml`, `uv.lock`, `THIRD_PARTY_LICENSES.md`, `packaging/gracie-blue.spec`):** Added `shapely==2.2.0` (BSD-3-Clause / GEOS LGPL-2.1) with `collect_dynamic_libs("shapely")` for 3-OS PyInstaller bundles.
   - **Wishlist — Pieced WOF vs. Continuous Border & Strip Yardage (`models/layers.py`, `operations/yardage.py`, `strip_cutting.py`, `storage/project_io.py`, `ui/`):** Defaulted `strip_cut_mode` on `BorderSpec` & `GridSpec` to `"pieced_wof"` with optional `"continuous"` mode (`tests/operations/test_border_strip_yardage_modes.py`).
   - **Wishlist — Expanded Built-In & Creative Grids Blocks (`storage/starter_blocks_extra.py`, `starter_catalog.py`, `ui/palette/`):** Expanded built-in blocks from 22 to **52** (12 `(CG)` Creative Grids + 18 classic blocks + `"cg"` filter; `tests/storage/test_expanded_starter_blocks.py`).
   - **M25 — Appliqué Motif Designer Workshop & Motifs Library (`models/`, `geometry/applique_motif.py`, `storage/library/motifs.py`, `starter_motifs.py`, `motif_io.py`, `ui/motif_designer/`, `ui/palette/motifs_tab.py`, `ui/main_window/motifs.py`):** Added Bezier motif pieces, SQLite v6 + 6 starter motifs, `.graciemotif` packs, Shapely booleans, hole-aware rendering, and independent `MotifsDock` (`WINDOW_STATE_VERSION = 4`; `tests/ui/test_milestone25_applique_motif_studio.py`).
@@ -35,4 +35,4 @@
 - **Tier 4 (Post-1.0 / Exploratory):** Plugin / module system; Pantograph designer + I/O (low priority); remaining items in `docs/WISHLIST.md`.
 
 ## 5. Immediate Next Step
-Review and commit/release the verified M25 + M33 + M24 + wishlist batch when ready (e.g. `v0.1.0-beta.15`), regenerate `examples/*.gracie` if desired, or pick up post-1.0 wishlist items.
+Verify `v0.1.0-beta.15` 3-OS release builds on GitHub Actions, then select the next focus (Tier 4 Plugin/Module System, Pantograph Designer, or Pre-1.0 Polish & Docs pass).
