@@ -132,6 +132,7 @@ class CanvasRenderMixin:
         self._brush_cache: dict[str | None, QBrush] = {}
         self._hover_item = None
         self._patch_items.clear()
+        self._cell_patch_items: dict[tuple[str, str], list[PatchGraphicsItem]] = {}
         self._border_items.clear()
         self._freeform_items.clear()
         self._fpp_items.clear()
@@ -393,12 +394,10 @@ class CanvasRenderMixin:
                     if len(patch_poly) < 3:
                         continue
                     fab_id = resolve_floating_patch_fabric(doc, layer, fb.id, patch.patch_index)
-                    fabric = doc.fabrics.get(fab_id) if fab_id is not None else None
                     fc = fb.fussy_cuts.get(patch.patch_index)
-                    brush = build_fabric_brush(
-                        fabric,
-                        units_per_inch=SCENE_UNITS_PER_INCH,
-                        grayscale=self._grayscale_mode,
+                    brush = self._brush_for_fabric(
+                        doc,
+                        fab_id,
                         fussy_cut=fc,
                         anchor_in=polygon_bounds_center(patch_poly) if fc is not None else None,
                     )
@@ -509,6 +508,7 @@ class CanvasRenderMixin:
                         item.setZValue(z_base + 1.0)
                         self._scene.addItem(item)
                         self._patch_items.append(item)
+                        self._cell_patch_items.setdefault((layer.id, cell_key), []).append(item)
                         if show_labels and fpp_lbl and patch_poly_in is not None:
                             self._render_fpp_patch_label(
                                 patch_poly_in,
@@ -563,6 +563,7 @@ class CanvasRenderMixin:
                         item.setZValue(z_base + 1.0)
                         self._scene.addItem(item)
                         self._patch_items.append(item)
+                        self._cell_patch_items.setdefault((layer.id, cell_key), []).append(item)
                         if self._show_fpp_numbers and block.is_fpp:
                             self._render_fpp_patch_label(
                                 patch_poly_in,
@@ -596,6 +597,21 @@ class CanvasRenderMixin:
             occ_item.setOpacity(layer.opacity)
             occ_item.setZValue(z_base + 2.05)
             self._scene.addItem(occ_item)
+
+    def update_painted_cell_fast(
+        self,
+        layer_id: str,
+        cell_key: str,
+        fabric_id: str | None,
+    ) -> bool:
+        """Update a single-patch painted cell's brush in place without rebuilding the scene."""
+        if self._document is None or not hasattr(self, "_cell_patch_items"):
+            return False
+        items = self._cell_patch_items.get((layer_id, cell_key))
+        if items is None or len(items) != 1:
+            return False
+        items[0].setBrush(self._brush_for_fabric(self._document, fabric_id))
+        return True
 
     def _render_border_layer(
         self,

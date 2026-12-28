@@ -12,6 +12,7 @@ from PySide6.QtGui import (
     QPainterPath,
     QPaintEvent,
     QPen,
+    QPixmap,
     QPolygonF,
     QWheelEvent,
 )
@@ -39,6 +40,11 @@ class FabricColorMapCanvas(QWidget):
         self._zoom: float = 1.0
         self._dark_mode: bool = bool(dark_mode)
         self._swatch_rects: list[tuple[QRectF, Fabric]] = []
+        self._fabrics_version: int = 0
+        self._layout_cache_key: tuple[object, ...] | None = None
+        self._cached_tiles: list[tuple[QRectF, Fabric]] = []
+        self._cached_value_headers: list[tuple[QRectF, QRectF, str]] = []
+        self._scaled_tile_cache: dict[tuple[str, int, bool], QPixmap] = {}
         self._drag_origin: QPointF | None = None
         self._drag_current: QPointF | None = None
         self._rubber_band_active: bool = False
@@ -59,6 +65,8 @@ class FabricColorMapCanvas(QWidget):
         selected_ids: set[int] | None = None,
     ) -> None:
         self._fabrics = list(fabrics)
+        self._fabrics_version += 1
+        self._layout_cache_key = None
         if stash_yards is not None:
             self._stash_yards = dict(stash_yards)
         if selected_ids is not None:
@@ -78,6 +86,7 @@ class FabricColorMapCanvas(QWidget):
 
     def set_grayscale(self, enabled: bool) -> None:
         self._grayscale = bool(enabled)
+        self._scaled_tile_cache.clear()
         self.update()
 
     def zoom_percent(self) -> int:
@@ -384,15 +393,47 @@ class FabricColorMapCanvas(QWidget):
             "Hue Spectrum (Red → Yellow → Green → Blue → Violet)   ·   Top = Light, Bottom = Dark",
         )
 
-        # Compute base tile size and de-overlap on a coarse virtual grid
+        cache_key = (self._fabrics_version, "hue_value", self._zoom, w, h)
+        if self._layout_cache_key != cache_key:
+            self._compute_hue_value_layout(w, h, pad_x, pad_top, neutral_w, hue_x0, hue_w, plot_h)
+            self._layout_cache_key = cache_key
+
+        selected_tiles: list[tuple[QRectF, Fabric]] = []
+        for rect, fab in self._cached_tiles:
+            if fab.source_library_id is not None and fab.source_library_id in self._selected_ids:
+                selected_tiles.append((rect, fab))
+            else:
+                self._draw_swatch_tile(painter, pal, rect, fab)
+        for rect, fab in selected_tiles:
+            self._draw_swatch_tile(painter, pal, rect, fab)
+
+    def _compute_hue_value_layout(
+        self,
+        _w: int,
+        _h: int,
+        pad_x: float,
+        pad_top: float,
+        neutral_w: float,
+        hue_x0: float,
+        hue_w: float,
+        plot_h: float,
+    ) -> None:
         tile = max(18.0, min(42.0, 28.0 * self._zoom))
         half = tile * 0.5
-        placed_centers: list[tuple[float, float]] = []
+        min_dist = tile * 0.72
+        cell_size = max(1.0, min_dist)
+        spatial: dict[tuple[int, int], list[tuple[float, float]]] = {}
+        tiles: list[tuple[QRectF, Fabric]] = []
 
-        ordered = sorted(
-            self._fabrics,
-            key=lambda f: (f.source_library_id not in self._selected_ids, f.name.lower()),
-        )
+        ordered = sorted(self._fabrics, key=lambda f: f.name.lower())
+        cy_min = pad_top + half + 4.0
+        cy_max = max(cy_min, pad_top + plot_h - half - 4.0)
+        neut_cx = (
+            (pad_x + half + 4.0) + max(pad_x + half + 4.0, pad_x + neutral_w - half - 4.0)
+        ) * 0.5
+        hue_cx_min = hue_x0 + half + 4.0
+        hue_cx_max = max(hue_cx_min, hue_x0 + hue_w - half - 4.0)
+
         for fab in ordered:
             col = QColor(fab.color_hex)
             if not col.isValid():
@@ -404,24 +445,34 @@ class FabricColorMapCanvas(QWidget):
             if sat_f < 0.12:
                 cx_min = pad_x + half + 4.0
                 cx_max = max(cx_min, pad_x + neutral_w - half - 4.0)
-                tx = (cx_min + cx_max) * 0.5
+                tx = neut_cx
             else:
-                cx_min = hue_x0 + half + 4.0
-                cx_max = max(cx_min, hue_x0 + hue_w - half - 4.0)
+                cx_min = hue_cx_min
+                cx_max = hue_cx_max
                 tx = cx_min + (hue_deg / 360.0) * (cx_max - cx_min)
 
-            cy_min = pad_top + half + 4.0
-            cy_max = max(cy_min, pad_top + plot_h - half - 4.0)
             ty = cy_min + (1.0 - val_pct / 100.0) * (cy_max - cy_min)
 
-            # Gentle spiral nudge if overlapping existing tile centers
-            min_dist = tile * 0.72
+            # O(1) spatial-hash spiral nudge if overlapping existing tile centers
             cx, cy = tx, ty
             for step in range(18):
-                if all(
-                    abs(cx - px) >= min_dist or abs(cy - py) >= min_dist
-                    for px, py in placed_centers
-                ):
+                gx = int(cx // cell_size)
+                gy = int(cy // cell_size)
+                clear = True
+                for ox in (-1, 0, 1):
+                    for oy in (-1, 0, 1):
+                        bucket = spatial.get((gx + ox, gy + oy))
+                        if not bucket:
+                            continue
+                        for px, py in bucket:
+                            if abs(cx - px) < min_dist and abs(cy - py) < min_dist:
+                                clear = False
+                                break
+                        if not clear:
+                            break
+                    if not clear:
+                        break
+                if clear:
                     break
                 angle_slot = step % 8
                 ring = (step // 8) + 1
@@ -430,9 +481,10 @@ class FabricColorMapCanvas(QWidget):
                 cx = max(cx_min, min(cx_max, tx + dx * ring * min_dist * 0.65))
                 cy = max(cy_min, min(cy_max, ty + dy * ring * min_dist * 0.65))
 
-            placed_centers.append((cx, cy))
-            rect = QRectF(cx - half, cy - half, tile, tile)
-            self._draw_swatch_tile(painter, pal, rect, fab)
+            spatial.setdefault((int(cx // cell_size), int(cy // cell_size)), []).append((cx, cy))
+            tiles.append((QRectF(cx - half, cy - half, tile, tile), fab))
+
+        self._cached_tiles = tiles
 
     def _paint_value_columns(
         self,
@@ -441,6 +493,31 @@ class FabricColorMapCanvas(QWidget):
         w: int,
         h: int,
     ) -> None:
+        cache_key = (self._fabrics_version, "value_columns", self._zoom, w, h)
+        if self._layout_cache_key != cache_key:
+            self._compute_value_columns_layout(w, h)
+            self._layout_cache_key = cache_key
+
+        header_font = QFont(self.font())
+        header_font.setBold(True)
+        for col_rect, title_rect, title in self._cached_value_headers:
+            painter.setPen(QPen(QColor(pal.border), 1.0))  # type: ignore[attr-defined]
+            painter.setBrush(QBrush(QColor(pal.surface_bg)))  # type: ignore[attr-defined]
+            painter.drawRoundedRect(col_rect, 6.0, 6.0)
+            painter.setFont(header_font)
+            painter.setPen(QColor(pal.text_primary))  # type: ignore[attr-defined]
+            painter.drawText(title_rect, Qt.AlignmentFlag.AlignCenter, title)
+
+        selected_tiles: list[tuple[QRectF, Fabric]] = []
+        for rect, fab in self._cached_tiles:
+            if fab.source_library_id is not None and fab.source_library_id in self._selected_ids:
+                selected_tiles.append((rect, fab))
+            else:
+                self._draw_swatch_tile(painter, pal, rect, fab)
+        for rect, fab in selected_tiles:
+            self._draw_swatch_tile(painter, pal, rect, fab)
+
+    def _compute_value_columns_layout(self, w: int, h: int) -> None:
         pad = 14.0
         gap = 12.0
         col_w = max(80.0, (w - 2 * pad - 2 * gap) / 3.0)
@@ -468,25 +545,18 @@ class FabricColorMapCanvas(QWidget):
         )
         tile = max(24.0, min(58.0, 38.0 * self._zoom))
         tile_gap = 6.0
-
-        header_font = QFont(self.font())
-        header_font.setBold(True)
+        headers: list[tuple[QRectF, QRectF, str]] = []
+        tiles: list[tuple[QRectF, Fabric]] = []
 
         for idx, (title, items) in enumerate(columns):
             x0 = pad + idx * (col_w + gap)
-            col_rect = QRectF(x0, pad, col_w, col_h)
-            painter.setPen(QPen(QColor(pal.border), 1.0))  # type: ignore[attr-defined]
-            painter.setBrush(QBrush(QColor(pal.surface_bg)))  # type: ignore[attr-defined]
-            painter.drawRoundedRect(col_rect, 6.0, 6.0)
-
-            painter.setFont(header_font)
-            painter.setPen(QColor(pal.text_primary))  # type: ignore[attr-defined]
-            painter.drawText(
-                QRectF(x0 + 8.0, pad + 6.0, col_w - 16.0, 22.0),
-                Qt.AlignmentFlag.AlignCenter,
-                title,
+            headers.append(
+                (
+                    QRectF(x0, pad, col_w, col_h),
+                    QRectF(x0 + 8.0, pad + 6.0, col_w - 16.0, 22.0),
+                    title,
+                )
             )
-
             inner_x = x0 + 10.0
             inner_y = pad + 34.0
             inner_w = max(tile, col_w - 20.0)
@@ -498,7 +568,10 @@ class FabricColorMapCanvas(QWidget):
                 ry = inner_y + r * (tile + tile_gap)
                 if ry + tile > pad + col_h - 6.0:
                     break
-                self._draw_swatch_tile(painter, pal, QRectF(rx, ry, tile, tile), fab)
+                tiles.append((QRectF(rx, ry, tile, tile), fab))
+
+        self._cached_value_headers = headers
+        self._cached_tiles = tiles
 
     def _draw_swatch_tile(
         self,
@@ -513,7 +586,24 @@ class FabricColorMapCanvas(QWidget):
         painter.save()
         painter.setClipPath(clip)
 
-        pm = load_swatch_pixmap(fab.thumb_path or fab.image_path, grayscale=self._grayscale)
+        img_path = fab.thumb_path or fab.image_path
+        target_px = max(1, round(rect.width()))
+        pm: QPixmap | None = None
+        if img_path:
+            sc_key = (img_path, target_px, self._grayscale)
+            pm = self._scaled_tile_cache.get(sc_key)
+            if pm is None:
+                raw_pm = load_swatch_pixmap(img_path, grayscale=self._grayscale)
+                if raw_pm is not None and not raw_pm.isNull():
+                    if len(self._scaled_tile_cache) > 512:
+                        self._scaled_tile_cache.clear()
+                    pm = raw_pm.scaled(
+                        target_px,
+                        target_px,
+                        Qt.AspectRatioMode.KeepAspectRatioByExpanding,
+                        Qt.TransformationMode.SmoothTransformation,
+                    )
+                    self._scaled_tile_cache[sc_key] = pm
         if pm is not None and not pm.isNull():
             painter.drawPixmap(rect.toRect(), pm)
         else:

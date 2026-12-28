@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import os
 import time
+from collections import OrderedDict
 from collections.abc import Sequence
 from pathlib import Path
 
@@ -12,9 +13,10 @@ from gracie_blue.models import Fabric, FussyCutTransform, Point
 
 FALLBACK_FABRIC_HEX = "#E6E4DF"
 
-# Cache of loaded QPixmaps keyed by (path_str, mtime_ns, size_bytes)
-_PIXMAP_CACHE: dict[tuple[str, int, int], QPixmap] = {}
-_GRAY_PIXMAP_CACHE: dict[tuple[str, int, int], QPixmap] = {}
+# Cache of loaded QPixmaps keyed by (path_str, mtime_ns, size_bytes) with bounded LRU eviction
+MAX_PIXMAP_CACHE_ENTRIES = 256
+_PIXMAP_CACHE: OrderedDict[tuple[str, int, int], QPixmap] = OrderedDict()
+_GRAY_PIXMAP_CACHE: OrderedDict[tuple[str, int, int], QPixmap] = OrderedDict()
 # Short-TTL stat cache avoids thousands of os.stat()/Path.resolve() syscalls per redraw
 _STAT_TTL_SEC = 0.5
 _PATH_STAT_CACHE: dict[str, tuple[float, int, int]] = {}
@@ -63,6 +65,7 @@ def load_swatch_pixmap(
     cache = _GRAY_PIXMAP_CACHE if grayscale else _PIXMAP_CACHE
     cached = cache.get(cache_key)
     if cached is not None:
+        cache.move_to_end(cache_key)
         return cached
 
     try:
@@ -88,6 +91,9 @@ def load_swatch_pixmap(
         return None
 
     cache[cache_key] = pixmap
+    cache.move_to_end(cache_key)
+    while len(cache) > MAX_PIXMAP_CACHE_ENTRIES:
+        cache.popitem(last=False)
     return pixmap
 
 

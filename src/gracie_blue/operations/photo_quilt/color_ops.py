@@ -153,36 +153,44 @@ def nearest_palette_indices_oklab(
 
 def _bilateral_smooth_rgb(img: Image.Image, strength: float) -> Image.Image:
     """Fast vectorized edge-preserving bilateral filter using OKLab range distance."""
-    arr_rgb = np.asarray(img, dtype=np.float64)
-    arr_lab = srgb_to_oklab(arr_rgb)
+    arr_rgb = np.asarray(img, dtype=np.float32)
+    arr_lab = srgb_to_oklab(arr_rgb.astype(np.float64)).astype(np.float32)
     h, w, _ = arr_rgb.shape
     radius = 1 if strength <= 1.2 else (2 if strength <= 2.2 else 3)
     sigma_s = max(0.8, strength * 1.15)
     sigma_r = 0.045 + strength * 0.045
-    inv_2s2 = 1.0 / (2.0 * sigma_s * sigma_s)
-    inv_2r2 = 1.0 / (2.0 * sigma_r * sigma_r)
+    inv_2s2 = np.float32(1.0 / (2.0 * sigma_s * sigma_s))
+    inv_2r2 = np.float32(1.0 / (2.0 * sigma_r * sigma_r))
 
     pad_rgb = np.pad(arr_rgb, ((radius, radius), (radius, radius), (0, 0)), mode="edge")
     pad_lab = np.pad(arr_lab, ((radius, radius), (radius, radius), (0, 0)), mode="edge")
+    l0 = arr_lab[..., 0]
+    a0 = arr_lab[..., 1]
+    b0 = arr_lab[..., 2]
+    pl = pad_lab[..., 0]
+    pa = pad_lab[..., 1]
+    pb = pad_lab[..., 2]
 
-    accum = np.zeros_like(arr_rgb)
-    w_sum = np.zeros((h, w), dtype=np.float64)
+    accum = arr_rgb.copy()
+    w_sum = np.ones((h, w), dtype=np.float32)
 
     for dy in range(-radius, radius + 1):
         y0 = radius + dy
         for dx in range(-radius, radius + 1):
+            if dy == 0 and dx == 0:
+                continue
             x0 = radius + dx
-            spatial_w = math.exp(-(dx * dx + dy * dy) * inv_2s2)
-            nb_lab = pad_lab[y0 : y0 + h, x0 : x0 + w]
-            diff = nb_lab - arr_lab
-            range_d2 = np.sum(diff * diff, axis=2)
+            spatial_w = np.float32(math.exp(-(dx * dx + dy * dy) * float(inv_2s2)))
+            dl = pl[y0 : y0 + h, x0 : x0 + w] - l0
+            da = pa[y0 : y0 + h, x0 : x0 + w] - a0
+            db = pb[y0 : y0 + h, x0 : x0 + w] - b0
+            range_d2 = dl * dl + da * da + db * db
             weight = spatial_w * np.exp(-range_d2 * inv_2r2)
             accum += weight[:, :, None] * pad_rgb[y0 : y0 + h, x0 : x0 + w]
             w_sum += weight
 
-    filtered = np.clip(np.rint(accum / np.maximum(w_sum[:, :, None], 1e-9)), 0, 255).astype(
-        np.uint8
-    )
+    denom = np.maximum(w_sum[:, :, None], np.float32(1e-9))
+    filtered = np.clip(np.rint(accum / denom), 0, 255).astype(np.uint8)
     return Image.fromarray(filtered, mode="RGB")
 
 
@@ -251,54 +259,59 @@ def kmeans_oklab_weighted(
     if n == 0 or k <= 0:
         return (np.empty((0, 3), dtype=np.float64), np.empty((0,), dtype=np.float64))
 
-    w = np.maximum(np.asarray(weights, dtype=np.float64), 1e-6)
+    w_f32 = np.maximum(np.asarray(weights, dtype=np.float32), np.float32(1e-6))
+    pts_f32 = np.asarray(oklab_pts, dtype=np.float32)
     target_k = min(int(k), n)
     rng = np.random.default_rng(seed)
 
     # K-means++ initialization
-    centers = np.empty((target_k, 3), dtype=np.float64)
-    first_idx = int(np.argmax(w))
-    centers[0] = oklab_pts[first_idx]
-    diff0 = oklab_pts - centers[0]
+    centers_f32 = np.empty((target_k, 3), dtype=np.float32)
+    first_idx = int(np.argmax(w_f32))
+    centers_f32[0] = pts_f32[first_idx]
+    diff0 = pts_f32 - centers_f32[0]
     min_d2 = np.sum(diff0 * diff0, axis=1)
 
     chosen_count = 1
     for ci in range(1, target_k):
-        probs = w * min_d2
+        probs = w_f32.astype(np.float64) * min_d2.astype(np.float64)
         total = float(np.sum(probs))
         if total <= 1e-12:
             break
         probs /= total
         idx = int(rng.choice(n, p=probs))
-        centers[ci] = oklab_pts[idx]
+        centers_f32[ci] = pts_f32[idx]
         chosen_count += 1
-        diff_c = oklab_pts - centers[ci]
+        diff_c = pts_f32 - centers_f32[ci]
         d2_c = np.sum(diff_c * diff_c, axis=1)
         min_d2 = np.minimum(min_d2, d2_c)
 
-    centers = centers[:chosen_count]
+    centers_f32 = centers_f32[:chosen_count]
     if chosen_count == 1:
-        return (centers, np.array([float(np.sum(w))], dtype=np.float64))
+        return (
+            centers_f32.astype(np.float64),
+            np.array([float(np.sum(w_f32))], dtype=np.float64),
+        )
 
+    w_pts = pts_f32 * w_f32[:, None]
     labels = np.zeros((n,), dtype=np.intp)
-    for _ in range(max_iter):
+    for it in range(max_iter):
         # Assign points to nearest center
-        diff = oklab_pts[:, None, :] - centers[None, :, :]
+        diff = pts_f32[:, None, :] - centers_f32[None, :, :]
         d2 = np.sum(diff * diff, axis=2)
         new_labels = np.argmin(d2, axis=1)
-        if np.array_equal(new_labels, labels) and _ > 0:
+        if it > 0 and np.array_equal(new_labels, labels):
             break
         labels = new_labels
-        for ci in range(chosen_count):
-            mask = labels == ci
-            if np.any(mask):
-                cw = w[mask]
-                centers[ci] = np.sum(oklab_pts[mask] * cw[:, None], axis=0) / float(np.sum(cw))
+        w_sum_c = np.bincount(labels, weights=w_f32, minlength=chosen_count)
+        non_empty = w_sum_c > 0
+        for dim in range(3):
+            dim_sum = np.bincount(labels, weights=w_pts[:, dim], minlength=chosen_count)
+            centers_f32[non_empty, dim] = (dim_sum[non_empty] / w_sum_c[non_empty]).astype(
+                np.float32
+            )
 
-    cluster_w = np.array(
-        [float(np.sum(w[labels == ci])) for ci in range(chosen_count)],
-        dtype=np.float64,
-    )
+    cluster_w = np.bincount(labels, weights=w_f32, minlength=chosen_count).astype(np.float64)
+    centers = centers_f32.astype(np.float64)
     keep = cluster_w > 1e-9
     centers = centers[keep]
     cluster_w = cluster_w[keep]

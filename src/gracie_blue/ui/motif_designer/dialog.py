@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import copy
 
+from PySide6.QtGui import QKeySequence, QShortcut
 from PySide6.QtWidgets import (
     QButtonGroup,
     QComboBox,
@@ -30,6 +31,7 @@ from gracie_blue.ui.designer_common import (
     build_tool_rail,
     configure_compact_combo,
     fit_dialog_to_screen,
+    is_text_input_focused,
     make_icon_action_button,
     make_tool_rail_button,
 )
@@ -94,8 +96,11 @@ class AppliqueMotifDesignerDialog(QDialog):
         opt_layout.addWidget(self.add_preset_btn)
         opt_layout.addStretch(1)
 
+        redo_key = QKeySequence(QKeySequence.StandardKey.Redo).toString(
+            QKeySequence.SequenceFormat.NativeText
+        )
         self.undo_btn = make_icon_action_button("undo", "Undo (Ctrl+Z)", dark_mode=dark_mode)
-        self.redo_btn = make_icon_action_button("redo", "Redo (Ctrl+Y)", dark_mode=dark_mode)
+        self.redo_btn = make_icon_action_button("redo", f"Redo ({redo_key})", dark_mode=dark_mode)
         self.zoom_out_btn = make_icon_action_button("zoom_out", "Zoom Out", dark_mode=dark_mode)
         self.zoom_fit_btn = make_icon_action_button("zoom_fit", "Fit View", dark_mode=dark_mode)
         self.zoom_in_btn = make_icon_action_button("zoom_in", "Zoom In", dark_mode=dark_mode)
@@ -117,26 +122,26 @@ class AppliqueMotifDesignerDialog(QDialog):
         self._tool_group = QButtonGroup(self)
         self.btn_select = make_tool_rail_button(
             render_ui_icon("select", size=18, dark_mode=dark_mode),
-            "Select / Move pieces (Shift-click to multi-select)",
+            "Select / Move pieces (V) — Shift-click to multi-select",
             self._tool_group,
             lambda: self.set_tool("select"),
         )
         self.btn_select.setChecked(True)
         self.btn_node = make_tool_rail_button(
             render_ui_icon("grid", size=18, dark_mode=dark_mode),
-            "Node Edit — drag Bezier anchor points & handles",
+            "Node Edit (N) — drag Bezier anchor points & handles",
             self._tool_group,
             lambda: self.set_tool("node_edit"),
         )
         self.btn_draw = make_tool_rail_button(
             render_ui_icon("edit", size=18, dark_mode=dark_mode),
-            "Draw Bezier Contour — click points, click 1st point or right-click to close",
+            "Draw Bezier Contour (D) — click points, click 1st point or right-click to close",
             self._tool_group,
             lambda: self.set_tool("draw_bezier"),
         )
         self.btn_paint = make_tool_rail_button(
             render_ui_icon("palette", size=18, dark_mode=dark_mode),
-            "Paint Color Slot — click a piece to assign active fabric slot",
+            "Paint Color Slot (P) — click a piece to assign active fabric slot",
             self._tool_group,
             lambda: self.set_tool("paint_slot"),
         )
@@ -215,8 +220,70 @@ class AppliqueMotifDesignerDialog(QDialog):
             on_zoom_in=lambda: self.canvas.set_zoom(self.canvas.zoom_factor() * 1.15),
             on_zoom_out=lambda: self.canvas.set_zoom(self.canvas.zoom_factor() / 1.15),
         )
+        self._shortcuts.extend(
+            [
+                QShortcut(
+                    QKeySequence("V"),
+                    self,
+                    activated=lambda: self._select_tool_btn(self.btn_select),
+                ),
+                QShortcut(
+                    QKeySequence("N"),
+                    self,
+                    activated=lambda: self._select_tool_btn(self.btn_node),
+                ),
+                QShortcut(
+                    QKeySequence("D"),
+                    self,
+                    activated=lambda: self._select_tool_btn(self.btn_draw),
+                ),
+                QShortcut(
+                    QKeySequence("P"),
+                    self,
+                    activated=lambda: self._select_tool_btn(self.btn_paint),
+                ),
+                QShortcut(
+                    QKeySequence("Delete"),
+                    self,
+                    activated=self._shortcut_delete_selected,
+                ),
+                QShortcut(
+                    QKeySequence("Backspace"),
+                    self,
+                    activated=self._shortcut_delete_selected,
+                ),
+                QShortcut(
+                    QKeySequence("Escape"),
+                    self,
+                    activated=lambda: self._select_tool_btn(self.btn_select),
+                ),
+                *[
+                    QShortcut(
+                        QKeySequence(str(slot_num)),
+                        self,
+                        activated=lambda s=slot_num: self._shortcut_select_slot(s),
+                    )
+                    for slot_num in range(1, 7)
+                ],
+            ]
+        )
 
         self._sync_views()
+
+    def _select_tool_btn(self, btn: QPushButton) -> None:
+        if is_text_input_focused(self):
+            return
+        btn.click()
+
+    def _shortcut_select_slot(self, slot: int) -> None:
+        if is_text_input_focused(self):
+            return
+        self.set_active_slot(slot)
+
+    def _shortcut_delete_selected(self) -> None:
+        if is_text_input_focused(self):
+            return
+        self.delete_selected_pieces()
 
     # ------------------------------------------------------------------
     # State & Undo/Redo

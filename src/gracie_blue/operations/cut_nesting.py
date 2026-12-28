@@ -4,7 +4,8 @@ from collections import defaultdict
 from dataclasses import dataclass, field
 from typing import Literal
 
-from shapely import affinity, make_valid
+import numpy as np
+from shapely import affinity, get_coordinates, make_valid, set_coordinates
 from shapely.geometry import Polygon as ShapelyPolygon
 from shapely.geometry import box as shapely_box
 
@@ -179,12 +180,35 @@ def _rotation_candidates(grain_mode: GrainMode) -> tuple[float, ...]:
     return (0.0, 90.0, 180.0, 270.0)
 
 
+def _is_axis_aligned_rect(poly: ShapelyPolygon) -> bool:
+    """Return True when ``poly`` has no holes and fills its axis-aligned bounding box."""
+    if poly.is_empty or poly.interiors:
+        return False
+    b = poly.bounds
+    area = poly.area
+    return abs(area - (b[2] - b[0]) * (b[3] - b[1])) <= 1e-4 * max(1.0, area)
+
+
+@dataclass(frozen=True)
+class _CutVariant:
+    deg: float
+    cut: ShapelyPolygon
+    cut_coords: np.ndarray
+    score: ShapelyPolygon
+    width: float
+    height: float
+    area: float
+    is_rect: bool
+
+
 @dataclass
 class _PlacedEntry:
     piece: NestedCutPiece
     cut_geom: ShapelyPolygon
     guard_geom: ShapelyPolygon
     bounds: tuple[float, float, float, float]
+    guard_bounds: tuple[float, float, float, float]
+    is_rect: bool
 
 
 @dataclass
@@ -198,6 +222,9 @@ class _OpenSheet:
     margin_in: float
     calibration_rect_in: tuple[float, float, float, float] | None
     calibration_guard: ShapelyPolygon | None
+    calibration_guard_bounds: tuple[float, float, float, float] | None
+    usable_area: float
+    used_area: float = 0.0
     entries: list[_PlacedEntry] = field(default_factory=list)
     anchors: list[Point] = field(default_factory=list)
 
@@ -216,6 +243,7 @@ def _make_open_sheet(
 ) -> _OpenSheet:
     cal_rect: tuple[float, float, float, float] | None = None
     cal_guard: ShapelyPolygon | None = None
+    cal_guard_bounds: tuple[float, float, float, float] | None = None
     if (
         include_calibration
         and (width_in - 2 * margin_in) >= 2.0
@@ -225,7 +253,12 @@ def _make_open_sheet(
         cy0 = margin_in
         cal_rect = (cx0, cy0, 1.0, 1.0)
         pad = max(0.0, kerf_in * 0.995)
-        cal_guard = shapely_box(cx0 - pad, cy0 - pad, cx0 + 1.0 + pad, cy0 + 1.0 + pad)
+        cal_guard_bounds = (cx0 - pad, cy0 - pad, cx0 + 1.0 + pad, cy0 + 1.0 + pad)
+        cal_guard = shapely_box(*cal_guard_bounds)
+    usable_area = max(
+        1e-4,
+        (width_in - 2.0 * margin_in) * (height_in - 2.0 * margin_in),
+    )
     return _OpenSheet(
         fabric_id=fabric_id,
         fabric_name=fabric_name,
@@ -236,6 +269,8 @@ def _make_open_sheet(
         margin_in=margin_in,
         calibration_rect_in=cal_rect,
         calibration_guard=cal_guard,
+        calibration_guard_bounds=cal_guard_bounds,
+        usable_area=usable_area,
         anchors=[(margin_in, margin_in)],
     )
 
@@ -245,16 +280,20 @@ def _place_on_sheet(
     *,
     cp: CollectedCutPiece,
     fabric_name: str,
-    variants: list[tuple[float, ShapelyPolygon, ShapelyPolygon]],
+    variants: list[_CutVariant],
     kerf_in: float,
 ) -> bool:
     usable_x1 = sheet.width_in - sheet.margin_in + 1e-6
     usable_y1 = sheet.height_in - sheet.margin_in + 1e-6
     x_min_lim = sheet.margin_in - 1e-6
     y_min_lim = sheet.margin_in - 1e-6
+    max_usable_w = usable_x1 - x_min_lim
+    max_usable_h = usable_y1 - y_min_lim
+    cal_gb = sheet.calibration_guard_bounds
+    entries = sheet.entries
 
     best_score: tuple[float, float, float] | None = None
-    best_payload: tuple[float, ShapelyPolygon, ShapelyPolygon] | None = None
+    best_choice: tuple[_CutVariant, float, float, ShapelyPolygon | None] | None = None
 
     # Deduplicate & sort top-left anchors so we probe compact positions first
     sorted_anchors = sorted(
@@ -264,68 +303,77 @@ def _place_on_sheet(
     if len(sorted_anchors) > 48:
         sorted_anchors = sorted_anchors[:48]
 
-    for deg, base_cut, base_score in variants:
-        cx0, cy0, cx1, cy1 = base_cut.bounds
-        pw = cx1 - cx0
-        ph = cy1 - cy0
-        if pw > (usable_x1 - x_min_lim) + 1e-5 or ph > (usable_y1 - y_min_lim) + 1e-5:
+    for v in variants:
+        pw = v.width
+        ph = v.height
+        if pw > max_usable_w + 1e-5 or ph > max_usable_h + 1e-5:
             continue
+        v_is_rect = v.is_rect
+        v_cut = v.cut
+        v_coords = v.cut_coords
+        v_buf = np.empty_like(v_coords)
 
         for ax, ay in sorted_anchors:
-            if ax + pw > usable_x1 or ay + ph > usable_y1:
+            cand_x1 = ax + pw
+            cand_y1 = ay + ph
+            if cand_x1 > usable_x1 or cand_y1 > usable_y1:
                 continue
-            dx = ax - cx0
-            dy = ay - cy0
-            cand_bounds = (ax, ay, ax + pw, ay + ph)
 
-            if sheet.calibration_guard is not None:
-                gb = sheet.calibration_guard.bounds
-                if not (
-                    cand_bounds[2] <= gb[0]
-                    or cand_bounds[0] >= gb[2]
-                    or cand_bounds[3] <= gb[1]
-                    or cand_bounds[1] >= gb[3]
-                ):
-                    continue
+            # Prune non-improving positions before running any geometry intersection checks
+            score_key = (cand_y1, cand_x1, ay)
+            if best_score is not None and score_key >= best_score:
+                continue
 
-            cand_cut = affinity.translate(base_cut, xoff=dx, yoff=dy)
+            if cal_gb is not None and not (
+                cand_x1 <= cal_gb[0]
+                or ax >= cal_gb[2]
+                or cand_y1 <= cal_gb[1]
+                or ay >= cal_gb[3]
+            ):
+                continue
+
+            cand_cut: ShapelyPolygon | None = None
             collides = False
-            for existing in sheet.entries:
-                eb = existing.guard_geom.bounds
-                if (
-                    cand_bounds[2] <= eb[0]
-                    or cand_bounds[0] >= eb[2]
-                    or cand_bounds[3] <= eb[1]
-                    or cand_bounds[1] >= eb[3]
-                ):
+            for existing in entries:
+                eb = existing.guard_bounds
+                if cand_x1 <= eb[0] or ax >= eb[2] or cand_y1 <= eb[1] or ay >= eb[3]:
                     continue
+                if v_is_rect and existing.is_rect:
+                    collides = True
+                    break
+                if cand_cut is None:
+                    np.add(v_coords, (ax, ay), out=v_buf)
+                    cand_cut = set_coordinates(v_cut, v_buf)
                 if cand_cut.intersects(existing.guard_geom):
                     collides = True
                     break
             if collides:
                 continue
 
-            score_key = (cand_bounds[3], cand_bounds[2], ay)
-            if best_score is None or score_key < best_score:
-                best_score = score_key
-                cand_score = affinity.translate(base_score, xoff=dx, yoff=dy)
-                best_payload = (deg, cand_cut, cand_score)
-                # Early exit on tightest possible top-left placement
-                if ay <= sheet.margin_in + 0.01 and ax <= sheet.margin_in + 0.01:
-                    break
+            best_score = score_key
+            best_choice = (v, ax, ay, cand_cut)
+            # Early exit on tightest possible top-left placement
+            if ay <= sheet.margin_in + 0.01 and ax <= sheet.margin_in + 0.01:
+                break
         if best_score is not None and best_score[2] <= sheet.margin_in + 0.01:
             break
 
-    if best_payload is None:
+    if best_choice is None:
         return False
 
-    deg, final_cut, final_score = best_payload
+    chosen_v, ax, ay, maybe_cut = best_choice
+    final_cut = (
+        maybe_cut if maybe_cut is not None else affinity.translate(chosen_v.cut, xoff=ax, yoff=ay)
+    )
+    final_score = affinity.translate(chosen_v.score, xoff=ax, yoff=ay)
     fb = final_cut.bounds
     guard = (
         _as_largest_polygon(final_cut.buffer(max(0.0, kerf_in * 0.995)))
         if kerf_in > 1e-6
         else final_cut
     )
+    gb = guard.bounds
+    entry_is_rect = _is_axis_aligned_rect(guard)
     rep_pt = final_cut.representative_point()
     cut_holes = tuple(tuple(_ring_coords(h.coords)) for h in final_cut.interiors)
     score_holes = tuple(tuple(_ring_coords(h.coords)) for h in final_score.interiors)
@@ -336,7 +384,7 @@ def _place_on_sheet(
         fabric_id=cp.fabric_id,
         fabric_name=fabric_name,
         source_label=cp.source_label,
-        rotation_deg=deg,
+        rotation_deg=chosen_v.deg,
         cut_outline_in=_ring_coords(final_cut.exterior.coords),
         cut_holes_in=cut_holes,
         score_outline_in=_ring_coords(final_score.exterior.coords),
@@ -345,16 +393,35 @@ def _place_on_sheet(
         bounds_in=(float(fb[0]), float(fb[1]), float(fb[2]), float(fb[3])),
     )
     sheet.entries.append(
-        _PlacedEntry(piece=nested, cut_geom=final_cut, guard_geom=guard, bounds=fb)
+        _PlacedEntry(
+            piece=nested,
+            cut_geom=final_cut,
+            guard_geom=guard,
+            bounds=fb,
+            guard_bounds=gb,
+            is_rect=entry_is_rect,
+        )
     )
-    # Candidate anchors: right of piece, below piece, and same-bbox TL (for triangle interlocking!)
-    sheet.anchors.extend(
-        [
-            (fb[2] + kerf_in, fb[1]),
-            (fb[0], fb[3] + kerf_in),
-            (fb[0], fb[1]),
-        ]
-    )
+    sheet.used_area += final_cut.area
+
+    # Candidate anchors: right of piece, below piece, and same-bbox TL (for non-rect interlocking)
+    new_anchors: list[Point] = [
+        (fb[2] + kerf_in, fb[1]),
+        (fb[0], fb[3] + kerf_in),
+    ]
+    if not chosen_v.is_rect:
+        new_anchors.append((fb[0], fb[1]))
+    # Prune dead anchors outside usable bounds or strictly inside the new rect guard
+    eps = 1e-4
+    pruned: list[Point] = []
+    for px, py in sheet.anchors:
+        if px >= usable_x1 or py >= usable_y1:
+            continue
+        if entry_is_rect and gb[0] + eps < px < gb[2] - eps and gb[1] + eps < py < gb[3] - eps:
+            continue
+        pruned.append((px, py))
+    pruned.extend(new_anchors)
+    sheet.anchors = pruned
     return True
 
 
@@ -388,6 +455,10 @@ def build_nested_cut_plan(
 
     all_open_sheets: list[_OpenSheet] = []
     oversized_ids: list[str] = []
+    variant_cache: dict[
+        tuple[tuple[tuple[float, float], ...], tuple[tuple[tuple[float, float], ...], ...]],
+        tuple[list[_CutVariant], float],
+    ] = {}
 
     for fid in sorted(grouped.keys(), key=_fabric_sort_key):
         fab = doc.fabrics.get(fid) if fid is not None else None
@@ -402,33 +473,68 @@ def build_nested_cut_plan(
         fab_sheets: list[_OpenSheet] = []
 
         for cp in fab_pieces:
-            base_cut, base_score = offset_cut_geometry(
-                cp.points_in,
-                cp.holes_in,
-                seam_allowance_in=sa,
-                blunt_dog_ears=cfg.blunt_dog_ears,
-                dog_ear_miter_limit=cfg.dog_ear_miter_limit,
+            ox = min(p[0] for p in cp.points_in)
+            oy = min(p[1] for p in cp.points_in)
+            ext_key = tuple((round(x - ox, 4), round(y - oy, 4)) for x, y in cp.points_in)
+            holes_key = tuple(
+                tuple((round(x - ox, 4), round(y - oy, 4)) for x, y in h)
+                for h in cp.holes_in
+                if len(h) >= 3
             )
-            if base_cut.is_empty:
-                continue
+            shape_key = (ext_key, holes_key)
+            cached_entry = variant_cache.get(shape_key)
+            if cached_entry is not None:
+                variants, cut_area = cached_entry
+            else:
+                base_cut, base_score = offset_cut_geometry(
+                    cp.points_in,
+                    cp.holes_in,
+                    seam_allowance_in=sa,
+                    blunt_dog_ears=cfg.blunt_dog_ears,
+                    dog_ear_miter_limit=cfg.dog_ear_miter_limit,
+                )
+                if base_cut.is_empty:
+                    variant_cache[shape_key] = ([], 0.0)
+                    continue
 
-            variants: list[tuple[float, ShapelyPolygon, ShapelyPolygon]] = []
-            origin = base_cut.centroid
-            for deg in rotations:
-                if abs(deg) < 1e-6:
-                    r_cut, r_score = base_cut, base_score
-                else:
-                    r_cut = _as_largest_polygon(affinity.rotate(base_cut, deg, origin=origin))
-                    r_score = _as_largest_polygon(affinity.rotate(base_score, deg, origin=origin))
-                if not r_cut.is_empty:
-                    # Normalize each rotated variant to (0, 0) origin for fast anchor translation
-                    b = r_cut.bounds
-                    n_cut = affinity.translate(r_cut, xoff=-b[0], yoff=-b[1])
-                    n_score = affinity.translate(r_score, xoff=-b[0], yoff=-b[1])
-                    variants.append((deg, n_cut, n_score))
+                variants = []
+                origin = base_cut.centroid
+                for deg in rotations:
+                    if abs(deg) < 1e-6:
+                        r_cut, r_score = base_cut, base_score
+                    else:
+                        r_cut = _as_largest_polygon(affinity.rotate(base_cut, deg, origin=origin))
+                        r_score = _as_largest_polygon(
+                            affinity.rotate(base_score, deg, origin=origin)
+                        )
+                    if not r_cut.is_empty:
+                        # Normalize each rotated variant to (0, 0) for fast anchor translation
+                        b = r_cut.bounds
+                        n_cut = affinity.translate(r_cut, xoff=-b[0], yoff=-b[1])
+                        n_score = affinity.translate(r_score, xoff=-b[0], yoff=-b[1])
+                        area_v = float(n_cut.area)
+                        variants.append(
+                            _CutVariant(
+                                deg=deg,
+                                cut=n_cut,
+                                cut_coords=get_coordinates(n_cut),
+                                score=n_score,
+                                width=float(b[2] - b[0]),
+                                height=float(b[3] - b[1]),
+                                area=area_v,
+                                is_rect=_is_axis_aligned_rect(n_cut),
+                            )
+                        )
+                cut_area = float(base_cut.area)
+                variant_cache[shape_key] = (variants, cut_area)
+
+            if not variants:
+                continue
 
             placed = False
             for sh in fab_sheets:
+                if sh.usable_area - sh.used_area < cut_area - 1e-4:
+                    continue
                 if _place_on_sheet(
                     sh,
                     cp=cp,
@@ -444,9 +550,7 @@ def build_nested_cut_plan(
                 usable_w = max(0.5, sheet_w - 2.0 * margin)
                 usable_h = max(0.5, sheet_h - 2.0 * margin)
                 fits_standard = any(
-                    (v[1].bounds[2] - v[1].bounds[0]) <= usable_w + 1e-5
-                    and (v[1].bounds[3] - v[1].bounds[1]) <= usable_h + 1e-5
-                    for v in variants
+                    v.width <= usable_w + 1e-5 and v.height <= usable_h + 1e-5 for v in variants
                 )
                 if fits_standard:
                     sh = _make_open_sheet(
@@ -470,17 +574,9 @@ def build_nested_cut_plan(
                     fab_sheets.append(sh)
                 else:
                     # Auto-size dedicated oversized sheet for continuous strip/border exceeding bed
-                    smallest_var = min(
-                        variants,
-                        key=lambda v: max(
-                            v[1].bounds[2] - v[1].bounds[0],
-                            v[1].bounds[3] - v[1].bounds[1],
-                        ),
-                    )
-                    vw = smallest_var[1].bounds[2] - smallest_var[1].bounds[0]
-                    vh = smallest_var[1].bounds[3] - smallest_var[1].bounds[1]
-                    over_w = max(sheet_w, vw + 2.0 * margin + 0.25)
-                    over_h = max(sheet_h, vh + 2.0 * margin + 0.25)
+                    smallest_var = min(variants, key=lambda v: max(v.width, v.height))
+                    over_w = max(sheet_w, smallest_var.width + 2.0 * margin + 0.25)
+                    over_h = max(sheet_h, smallest_var.height + 2.0 * margin + 0.25)
                     sh = _make_open_sheet(
                         fabric_id=fid,
                         fabric_name=fab_name,

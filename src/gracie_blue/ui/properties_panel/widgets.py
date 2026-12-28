@@ -86,8 +86,7 @@ def sync_form_row_enabled(
     label = form.labelForField(field)
     if label is not None:
         label.setEnabled(enabled)
-    if hide_when_disabled:
-        form.setRowVisible(field, enabled)
+    form.setRowVisible(field, enabled or not hide_when_disabled)
     if disabled_reason:
         if field.property("_origToolTip") is None:
             field.setProperty("_origToolTip", field.toolTip())

@@ -517,14 +517,14 @@ class GridSectionMixin:
             self.grid_fill_w_spin,
             fill_enabled,
             disabled_reason=fill_reason,
-            hide_when_disabled=is_square or fit_to_canvas,
+            hide_when_disabled=is_square,
         )
         sync_form_row_enabled(
             gf,
             self.grid_fill_h_spin,
             fill_enabled,
             disabled_reason=fill_reason,
-            hide_when_disabled=is_square or fit_to_canvas,
+            hide_when_disabled=is_square,
         )
 
         origin_reason = "Uncheck 'Fit to Quilt Canvas' to unlock custom Origin X/Y"
@@ -533,14 +533,14 @@ class GridSectionMixin:
             self.grid_origin_x_spin,
             not fit_to_canvas,
             disabled_reason=origin_reason,
-            hide_when_disabled=fit_to_canvas,
+            hide_when_disabled=False,
         )
         sync_form_row_enabled(
             gf,
             self.grid_origin_y_spin,
             not fit_to_canvas,
             disabled_reason=origin_reason,
-            hide_when_disabled=fit_to_canvas,
+            hide_when_disabled=False,
         )
 
         modular_reason = "Only applies to Modular / Mixed-Size grids"

@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from PySide6.QtCore import QPointF, QRectF, Qt
+from PySide6.QtCore import QPointF, QRectF, Qt, QTimer, Signal
 from PySide6.QtGui import (
     QBrush,
     QColor,
@@ -170,6 +170,8 @@ class CutterSheetPreviewWidget(QWidget):
 class ExportCutterSheetsDialog(QDialog):
     """Interactive export dialog for 2D nested Laser / Digital Cutter SVG & DXF cut sheets."""
 
+    jump_to_layer_requested = Signal(str)
+
     def __init__(
         self,
         document: QuiltDocument,
@@ -321,17 +323,30 @@ class ExportCutterSheetsDialog(QDialog):
         root.addLayout(left_col, 0)
         root.addLayout(right_col, 1)
 
+        self._preview_timer = QTimer(self)
+        self._preview_timer.setSingleShot(True)
+        self._preview_timer.setInterval(120)
+        self._preview_timer.timeout.connect(self.refresh_preview)
+
+        self.score_lines_check.toggled.connect(self._on_sheet_changed)
+        self.labels_check.toggled.connect(self._on_sheet_changed)
         for sig in (
-            self.score_lines_check.toggled,
-            self.labels_check.toggled,
             self.calibration_check.toggled,
             self.include_hidden_check.toggled,
             self.dog_ear_check.toggled,
             self.grain_combo.currentIndexChanged,
+            self.width_spin.valueChanged,
+            self.height_spin.valueChanged,
+            self.margin_spin.valueChanged,
+            self.seam_spin.valueChanged,
+            self.kerf_spin.valueChanged,
         ):
-            sig.connect(self.refresh_preview)
+            sig.connect(self._schedule_refresh_preview)
 
         self.refresh_preview()
+
+    def _schedule_refresh_preview(self) -> None:
+        self._preview_timer.start()
 
     def _on_preset_changed(self) -> None:
         key = str(self.bed_preset_combo.currentData() or "")
@@ -367,11 +382,12 @@ class ExportCutterSheetsDialog(QDialog):
         return tuple(fmts)
 
     def plan(self) -> NestedCutPlan:
-        if self._plan is None:
+        if self._plan is None or self._preview_timer.isActive():
             return self.refresh_preview()
         return self._plan
 
     def refresh_preview(self) -> NestedCutPlan:
+        self._preview_timer.stop()
         cfg = self.build_config()
         self._plan = build_nested_cut_plan(self._document, cfg)
         self.sheet_combo.blockSignals(True)
@@ -414,6 +430,12 @@ class ExportCutterSheetsDialog(QDialog):
             library_repo=self._library_repo,
             parent=self,
         )
+
+        def _forward_jump(layer_id: str) -> None:
+            self.jump_to_layer_requested.emit(layer_id)
+            dlg.reject()
+
+        dlg.jump_to_layer_requested.connect(_forward_jump)
         dlg.exec()
 
     def _on_accept_clicked(self) -> None:

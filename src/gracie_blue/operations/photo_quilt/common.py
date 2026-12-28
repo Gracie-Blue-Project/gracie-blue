@@ -164,21 +164,21 @@ def _select_best_fabric_subset(
     if not filtered_pool:
         filtered_pool = list(fabric_pool)
 
-    pool_entries: list[tuple[Fabric, tuple[int, int, int], float]] = []
-    pool_oklab_list: list[tuple[float, float, float]] = []
-    for fab in filtered_pool:
-        rgb = _hex_to_rgb(fab.color_hex)
-        lab = rgb_tuple_to_oklab((float(rgb[0]), float(rgb[1]), float(rgb[2])))
-        pool_entries.append((fab, rgb, lab[0] * 100.0))
-        pool_oklab_list.append(lab)
-    pool_oklab = np.array(pool_oklab_list, dtype=np.float64)
+    pool_rgbs = [_hex_to_rgb(fab.color_hex) for fab in filtered_pool]
+    pool_oklab = srgb_to_oklab(np.array(pool_rgbs, dtype=np.float64))
+    pool_entries: list[tuple[Fabric, tuple[int, int, int], float]] = [
+        (fab, rgb, float(pool_oklab[idx, 0]) * 100.0)
+        for idx, (fab, rgb) in enumerate(zip(filtered_pool, pool_rgbs, strict=True))
+    ]
+    used_mask = np.zeros(len(pool_entries), dtype=bool)
 
     locked_entries: list[tuple[Fabric, tuple[int, int, int], float]] = []
     used_names: set[str] = set()
-    for entry in pool_entries:
+    for idx, entry in enumerate(pool_entries):
         if entry[0].name in locked_set and entry[0].name not in used_names:
             locked_entries.append(entry)
             used_names.add(entry[0].name)
+            used_mask[idx] = True
 
     min_limit = min(2, len(pool_entries))
     limit = max(min_limit, len(locked_entries), min(int(max_fabrics), len(pool_entries)))
@@ -197,10 +197,11 @@ def _select_best_fabric_subset(
             # Spread across weighted OKLab L quantiles of the photo, picking closest unused fabrics
             remaining = limit - len(chosen)
             if len(pool_entries) <= limit:
-                for entry in pool_entries:
-                    if entry[0].name not in used_names:
+                for idx, entry in enumerate(pool_entries):
+                    if not used_mask[idx] and entry[0].name not in used_names:
                         chosen.append(entry)
                         used_names.add(entry[0].name)
+                        used_mask[idx] = True
             else:
                 l_vals = arr_lab[:, 0]
                 order = np.argsort(l_vals)
@@ -213,45 +214,34 @@ def _select_best_fabric_subset(
                     if remaining > 1
                     else np.array([0.5 * total_w])
                 )
+                pool_l = pool_oklab[:, 0]
                 for qt in q_targets:
                     if len(chosen) >= limit:
                         break
                     pos = min(len(sorted_l) - 1, int(np.searchsorted(cum_w, qt)))
                     target_l = float(sorted_l[pos])
-                    best_entry: tuple[Fabric, tuple[int, int, int], float] | None = None
-                    best_dl = float("inf")
-                    for idx, entry in enumerate(pool_entries):
-                        if entry[0].name in used_names:
-                            continue
-                        dl = abs(float(pool_oklab[idx, 0]) - target_l)
-                        if dl < best_dl:
-                            best_dl = dl
-                            best_entry = entry
-                    if best_entry is not None:
-                        chosen.append(best_entry)
-                        used_names.add(best_entry[0].name)
+                    dists = np.where(used_mask, np.inf, np.abs(pool_l - target_l))
+                    best_idx = int(np.argmin(dists))
+                    if np.isfinite(dists[best_idx]):
+                        best_entry = pool_entries[best_idx]
+                        used_mask[best_idx] = True
+                        if best_entry[0].name not in used_names:
+                            chosen.append(best_entry)
+                            used_names.add(best_entry[0].name)
         else:
             k = max(limit, min(limit * 2, 32))
             centers, _cluster_w = kmeans_oklab_weighted(arr_lab, weights, k, max_iter=10, seed=0)
             for center in centers:
                 if len(chosen) >= limit:
                     break
-                c_tup = (float(center[0]), float(center[1]), float(center[2]))
-                best_entry = None
-                best_dist = float("inf")
-                for idx, entry in enumerate(pool_entries):
-                    if entry[0].name in used_names:
-                        continue
-                    p_tup = (
-                        float(pool_oklab[idx, 0]),
-                        float(pool_oklab[idx, 1]),
-                        float(pool_oklab[idx, 2]),
-                    )
-                    d = oklab_dist_sq(c_tup, p_tup)
-                    if d < best_dist:
-                        best_dist = d
-                        best_entry = entry
-                if best_entry is not None:
+                diff = pool_oklab - center
+                dists = np.where(used_mask, np.inf, np.sum(diff * diff, axis=1))
+                best_idx = int(np.argmin(dists))
+                if not np.isfinite(dists[best_idx]):
+                    break
+                best_entry = pool_entries[best_idx]
+                used_mask[best_idx] = True
+                if best_entry[0].name not in used_names:
                     chosen.append(best_entry)
                     used_names.add(best_entry[0].name)
 

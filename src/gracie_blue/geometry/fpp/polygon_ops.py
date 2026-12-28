@@ -367,13 +367,29 @@ def validate_fpp_section_sewing_order(
 
     poly_by_id: dict[int, list[Point]] = {pid: pts for pid, pts in pieces}
     ids = [pid for pid, _pts in pieces]
+    bbox_by_id: dict[int, tuple[float, float, float, float]] = {}
+    for pid, pts in pieces:
+        xs = [p[0] for p in pts]
+        ys = [p[1] for p in pts]
+        bbox_by_id[pid] = (min(xs), min(ys), max(xs), max(ys))
 
-    # Precompute pairwise shared seam segments
+    # Precompute pairwise shared seam segments with bbox pre-filtering
     pair_seams: dict[tuple[int, int], list[tuple[Point, Point]]] = {}
     adj: dict[int, set[int]] = {pid: set() for pid in ids}
+    pad = 1e-3
     for i, id_a in enumerate(ids):
+        ba = bbox_by_id[id_a]
+        pa = poly_by_id[id_a]
         for id_b in ids[i + 1 :]:
-            seams = _shared_seam_segments(poly_by_id[id_a], poly_by_id[id_b])
+            bb = bbox_by_id[id_b]
+            if (
+                ba[2] + pad < bb[0]
+                or bb[2] + pad < ba[0]
+                or ba[3] + pad < bb[1]
+                or bb[3] + pad < ba[1]
+            ):
+                continue
+            seams = _shared_seam_segments(pa, poly_by_id[id_b])
             if seams:
                 pair_seams[(id_a, id_b)] = seams
                 pair_seams[(id_b, id_a)] = seams

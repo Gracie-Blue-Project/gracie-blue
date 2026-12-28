@@ -2,12 +2,19 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from PySide6.QtCore import QChildEvent, QEvent, QSettings, Qt, QTimer
+from PySide6.QtCore import QChildEvent, QEvent, QObject, QSettings, Qt, QTimer
+from PySide6.QtGui import QKeyEvent
 from PySide6.QtWidgets import (
+    QAbstractSpinBox,
+    QApplication,
+    QComboBox,
     QDockWidget,
+    QLineEdit,
     QMainWindow,
+    QPlainTextEdit,
     QTabBar,
     QTabWidget,
+    QTextEdit,
     QWidget,
 )
 
@@ -555,16 +562,25 @@ class MainWindow(
         self._sync_history_actions()
         self._refresh_recent_files_menu()
 
-        # Periodic crash-recovery autosave timer
+        # Periodic crash-recovery autosave timer & debounced live stash meter
         self._autosave_timer = QTimer(self)
         self._autosave_timer.setInterval(60_000)
         self._autosave_timer.timeout.connect(self._on_autosave_tick)
+
+        self._stash_meter_timer = QTimer(self)
+        self._stash_meter_timer.setSingleShot(True)
+        self._stash_meter_timer.setInterval(150)
+        self._stash_meter_timer.timeout.connect(self.update_live_stash_meter)
 
         self.restore_studio_settings()
         self._update_window_title()
         self.update_live_stash_meter()
         self._refresh_place_block_coloring_bar()
         self._ui_ready = True
+        app = QApplication.instance()
+        self._app_filter_installed = app is not None
+        if app is not None:
+            app.installEventFilter(self)
 
     # ------------------------------------------------------------------
     # Properties
@@ -618,7 +634,12 @@ class MainWindow(
             )
             self._sync_history_actions()
         self._update_window_title()
-        self.update_live_stash_meter()
+        if record_history:
+            if self._stash_meter_timer.isActive():
+                self._stash_meter_timer.stop()
+            self.update_live_stash_meter()
+        else:
+            self._stash_meter_timer.start(150)
         self._refresh_place_block_coloring_bar()
 
     def _update_window_title(self) -> None:
@@ -636,7 +657,12 @@ class MainWindow(
             )
             self._sync_history_actions()
         self._update_window_title()
-        self.update_live_stash_meter()
+        if record_history:
+            if self._stash_meter_timer.isActive():
+                self._stash_meter_timer.stop()
+            self.update_live_stash_meter()
+        else:
+            self._stash_meter_timer.start(150)
         self._refresh_place_block_coloring_bar()
 
     # ------------------------------------------------------------------
@@ -783,6 +809,29 @@ class MainWindow(
         self._sync_history_actions()
         self.statusBar().showMessage("Cleared undo history (pinned snapshots kept)", 2500)
         return True
+
+    def eventFilter(self, watched: QObject, event: QEvent) -> bool:
+        if event.type() == QEvent.Type.ShortcutOverride and isinstance(event, QKeyEvent):
+            if event.key() in (Qt.Key.Key_Tab, Qt.Key.Key_Backtab):
+                fw = QApplication.focusWidget()
+                if (
+                    fw is not None
+                    and (fw is self or self.isAncestorOf(fw))
+                    and isinstance(
+                        fw,
+                        (QLineEdit, QAbstractSpinBox, QTextEdit, QPlainTextEdit, QComboBox),
+                    )
+                ):
+                    event.accept()
+                    return True
+        return super().eventFilter(watched, event)
+
+    def keyPressEvent(self, event: QKeyEvent) -> None:
+        if event.key() == Qt.Key.Key_Escape and self._canvas_focus_active:
+            self.toggle_canvas_focus()
+            event.accept()
+            return
+        super().keyPressEvent(event)
 
     def childEvent(self, event: QChildEvent) -> None:
         super().childEvent(event)

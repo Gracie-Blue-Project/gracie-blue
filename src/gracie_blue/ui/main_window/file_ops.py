@@ -230,7 +230,16 @@ class MainWindowFileOpsMixin:
             return
         self.save_studio_settings()
         self._autosave_timer.stop()
+        if hasattr(self, "_stash_meter_timer"):
+            self._stash_meter_timer.stop()
         self._autosave.clear_recovery()
+        if getattr(self, "_app_filter_installed", False):
+            from PySide6.QtWidgets import QApplication
+
+            app = QApplication.instance()
+            if app is not None:
+                app.removeEventFilter(self)
+            self._app_filter_installed = False
         if self._temp_session_dir is not None and self._temp_session_dir.exists():
             import shutil
 

@@ -124,7 +124,7 @@ class MainWindowFPPMixin:
         self._document.layers.append(layer)
         self.canvas.set_active_layer(layer.id)
         self._refresh_layers_panel()
-        self._mark_modified()
+        self._mark_modified(f"Add FPP Layer: {layer.name}")
         self.statusBar().showMessage(
             f"Added FPP layer '{layer.name}' ({len(section.pieces)} numbered pieces)", 3500
         )
@@ -621,7 +621,7 @@ class MainWindowFPPMixin:
             return
         layer.show_numbers = show_numbers
         self.canvas.rebuild_scene()
-        self._mark_modified()
+        self._mark_modified("Toggle FPP Piece Numbers")
 
     def update_fpp_section(
         self,
@@ -646,7 +646,7 @@ class MainWindowFPPMixin:
         sec.rotation_deg = rotation_deg % 360.0
         self.canvas.rebuild_scene()
         self._refresh_properties_panel()
-        self._mark_modified()
+        self._mark_modified("Update FPP Section")
 
     def swap_fpp_sewing_order(
         self,
@@ -663,7 +663,7 @@ class MainWindowFPPMixin:
         if swapped:
             self.canvas.rebuild_scene()
             self._refresh_properties_panel()
-            self._mark_modified()
+            self._mark_modified(f"Swap FPP Order: #{piece_num_a} ↔ #{piece_num_b}")
             self.statusBar().showMessage(
                 f"Swapped FPP sewing order: #{piece_num_a} ↔ #{piece_num_b}", 2500
             )
@@ -712,7 +712,7 @@ class MainWindowFPPMixin:
         result = recolor(self._document, target, fabric_key, self._recolor_scope)
         if result.changed_count > 0:
             self.canvas.rebuild_scene()
-            self._mark_modified()
+            self._mark_modified("Recolor FPP Piece")
             scope_label = RECOLOR_SCOPE_LABELS.get(self._recolor_scope, "Patch")
             self.statusBar().showMessage(
                 f"Recolored FPP piece ({scope_label}) with {selected_fabric.name}",

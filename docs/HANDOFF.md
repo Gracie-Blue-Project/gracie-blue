@@ -2,14 +2,17 @@
 
 ## 1. Goal & Current Status
 **Gracie Blue** is a cross-platform desktop quilt design studio built with Python 3.13, PySide6, Pillow, NumPy, Shapely, and SQLite (`https://github.com/Gracie-Blue-Project/gracie-blue`). **Feature freeze until `v1.0.0`** — active work is the **Road to 1.0 Refinement Track (R1–R6)** in `docs/ROADMAP.md`.
-- **Latest GitHub release:** **`v0.1.0-beta.16`** on `main` (**393 tests passing, 0 ruff errors**, clean working tree). Older beta releases/builds pruned.
-- **Included in `v0.1.0-beta.16` (R1 + Follow-up Cleanups):**
-  - **Shared Layout Helpers (`ui/designer_common/chrome.py`):** Added `fit_dialog_to_screen()`, `configure_compact_combo()` (sets `Expanding` horizontal policy for unconstrained form combos & disables popup eliding), `configure_wrapping_label()`, and `apply_visibility_map()`, plus wrapping footer hint labels.
-  - **Windows CI & Studio Fit (`1280×720` + `16px` DPI):** Fixed `FPPDesignerDialog` inspector overflow (`hostMinW <= 287`), tool-switching window stretch, and `1280×720`/`16px` layouts across all 12 studio dialogs and `MainWindow` docks.
-  - **On-Point Archetype Centering (`operations/archetypes.py`):** Rebuilt `"on_point_medallion"` (`52.4" × 52.4"`) with exact `3 * cell * √2` body geometry, dead-center `"LeMoyne Star (CG)"` focal diamond (`"1,2"`), symmetric `"Economy Block"`/`"Sawtooth Star"` surround, and properly stacked `target_layer_id="medallion_on_point"` double borders.
-  - **Removed Bundled Example Quilt & Menu Item:** Removed `examples/simple_sampler.gracie`, `scripts/generate_examples.py`, `examples_dir()`, **File → Open Example Quilt…**, and PyInstaller/CI `examples/` checks in favor of Start Screen Quilt Archetypes.
-  - **Expanding Form Dropdowns & Larger Non-Eliding Dock Tabs (`ui/properties_panel/`, `ui/theme.py`, `ui/main_window/`):** Enabled `AllNonFixedFieldsGrow` on Inspector `QFormLayout`s so grid/border dropdowns expand with dock width; enlarged dock `QTabBar::tab` styling (`12px`, `6px 12px`) and set `ElideNone` + `expanding=True` across all dock tab bars.
-  - **Regression Tests:** Added `tests/ui/test_r1_cross_platform_layout_and_dpi.py`, updated `tests/ui/test_milestone33_cut_pieces_preflight_archetypes.py`, `tests/ui/test_milestone35_fabric_studio_refinement.py`, and `tests/storage/test_paths_and_packaging.py`.
+- **Latest GitHub release:** **`v0.1.0-beta.17`** on `main` (**406 tests passing, 0 ruff errors**, clean working tree). Older beta releases/builds pruned.
+- **Included in `v0.1.0-beta.17` (R2 + R3):**
+  - **R3 — Performance & Responsiveness Pass (Large Quilts & Libraries):**
+    - **Cutter Nesting (`operations/cut_nesting.py`, `ui/cutter_export_dialog.py`):** Cached shape variants, guard bboxes, rect fast-path, score pruning, dead-anchor pruning, and `set_coordinates` fast translate (`classic_sampler` `1,373 ms → 466 ms`, 36 Pineapples `20,971 ms → 3,805 ms`, 0 overlaps). Added 120 ms debounce timer & reused existing plans on score/label overlay toggles.
+    - **Photo-to-Quilt & FPP BSP (`operations/photo_quilt/`):** `float32` bilateral smoothing (`color_ops.py`), vectorized `bincount` k-means (`float64` return types), vectorized `srgb_to_oklab` & `np.argmin` fabric subset matching (`common.py`), and hoisted `w_lab`/`w_q` + quicksort in `_best_bsp_split_for_leaf()` (`fpp_bsp.py`).
+    - **FPP Validation BBox Filters (`geometry/fpp/polygon_ops.py`, `assembly.py`):** Precomputed piece bboxes skip non-adjacent `_shared_seam_segments` calls (`validate_all_sections ×10`: `34.3 ms → 9.3 ms`; `auto_number ×5`: `35.7 ms → 10.3 ms`).
+    - **200+ Fabric Library & Texture LRU (`ui/fabric_manager/color_map.py`, `ui/textures.py`):** Cached layout with O(1) spatial-hash de-overlap & scaled tile cache (`ColorMap` 2nd paint `17.9 ms → 4.4 ms`); bounded `OrderedDict` LRU caches (`MAX_PIXMAP_CACHE_ENTRIES = 256`).
+    - **Drag-Paint Fast Path & Debounced Stash Meter (`ui/canvas/render.py`, `ui/main_window/`):** Modular grid now uses `_brush_cache`; added in-place `update_painted_cell_fast()` (`25.7 ms → 3.1 ms/cell` on repainted hex cells) and 150 ms debounced `_stash_meter_timer` for `record_history=False` edits (flushed synchronously on stroke finish / `record_history=True`, stopped in `closeEvent()`).
+  - **R2 — End-to-End Quilter Workflow & Ergonomics Audit:**
+    - Restored Grid/Border fine-tuning visibility (`widgets.py`, `grid_section.py`), fixed geometry on 11 built-in quilt blocks (`starter_blocks_extra.py`), resolved `Ctrl+Shift+F` collision (`FPP Designer` → `Ctrl+Alt+F`), prevented `Tab` hijacking into Design Wall Mode + `Esc` exit + synced `KEYBOARD_SHORTCUTS`, added `AppliqueMotifDesignerDialog` shortcuts, improved `PreflightCheckDialog` + `jump_to_layer_requested` forwarding (`YardageDialog`, `ExportCutterSheetsDialog`, `export_actions.py`), made `rename_layer()` undoable with descriptive history labels.
+  - **Tests & Docs:** Added `tests/ui/test_r2_workflow_and_ergonomics.py` (7 tests) and `tests/operations/test_r3_performance_and_responsiveness.py` (6 tests); updated `docs/WISHLIST.md` and `docs/ROADMAP.md`.
 
 ## 2. Architecture & Key Files
 - `AGENTS.md`: directory map, quiet test/lint commands, ignore rules.
@@ -31,12 +34,12 @@
 
 ## 4. Road to 1.0 Refinement Track (`docs/ROADMAP.md`)
 - **R1 — Cross-Platform Layout, DPI & CI Reliability Pass:** *(Done)*
-- **R2 — End-to-End Quilter Workflow & Ergonomics Audit:** *(Next)*
-- **R3 — Performance & Responsiveness Pass (Large Quilts & Libraries)**
-- **R4 — Accuracy, Persistence & Export QA Hardening**
+- **R2 — End-to-End Quilter Workflow & Ergonomics Audit:** *(Done)*
+- **R3 — Performance & Responsiveness Pass (Large Quilts & Libraries):** *(Done)*
+- **R4 — Accuracy, Persistence & Export QA Hardening:** *(Next)*
 - **R5 — Documentation, Examples & In-App Help Sync**
 - **R6 — Code Health, Final Bug Bash & `v1.0.0` Release Candidate**
 - **Tier 4 (Post-1.0 / Exploratory):** Plugin / module system; Pantograph designer + I/O; remaining `docs/WISHLIST.md`.
 
 ## 5. Immediate Next Step
-Verify `v0.1.0-beta.16` CI and 3-OS release builds on GitHub Actions, then begin **R2 — End-to-End Quilter Workflow & Ergonomics Audit**.
+Verify `v0.1.0-beta.17` CI and 3-OS release builds on GitHub Actions, then begin **R4 — Accuracy, Persistence & Export QA Hardening**.

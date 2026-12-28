@@ -519,7 +519,8 @@ class MainWindowFreeformMixin:
         if changed:
             if self.canvas.selected_freeform_item == (layer_id, item_kind, item_id):
                 self.canvas.clear_freeform_selection()
-            self._mark_modified_and_redraw()
+            label = "Delete Appliqué Shape" if item_kind == "polygon" else "Delete Floating Block"
+            self._mark_modified_and_redraw(label)
             self._refresh_properties_panel()
         return changed
 
@@ -986,7 +987,12 @@ class MainWindowFreeformMixin:
                 )
             res = recolor(self._document, target, fab_key, self._recolor_scope)
             if res.changed_count > 0:
-                self._mark_modified_and_redraw()
+                label = (
+                    "Recolor Appliqué Shape"
+                    if item_kind == "polygon"
+                    else "Recolor Floating Block"
+                )
+                self._mark_modified_and_redraw(label)
             elif res.skipped_locked_layer_ids:
                 self.statusBar().showMessage("Target layer is locked.", 2000)
             return
@@ -1007,7 +1013,7 @@ class MainWindowFreeformMixin:
                 poly = layer.get_polygon(item_id)
                 step = -15.0 if shift_held else 15.0
                 poly.rotation_deg = (poly.rotation_deg + step) % 360.0
-                self._mark_modified_and_redraw()
+                self._mark_modified_and_redraw("Rotate Appliqué Shape")
                 self._refresh_properties_panel()
             else:
                 fb = (
@@ -1018,13 +1024,16 @@ class MainWindowFreeformMixin:
                 if button == Qt.MouseButton.RightButton:
                     if shift_held:
                         fb.flip_v = not fb.flip_v
+                        rot_label = "Flip Block Vertically"
                     else:
                         fb.flip_h = not fb.flip_h
+                        rot_label = "Flip Block Horizontally"
                 else:
                     inc = 90.0 if is_mod else 15.0
                     step = -inc if shift_held else inc
                     fb.rotation_deg = (fb.rotation_deg + step) % 360.0
-                self._mark_modified_and_redraw()
+                    rot_label = "Rotate Modular Block" if is_mod else "Rotate Floating Block"
+                self._mark_modified_and_redraw(rot_label)
                 self._refresh_properties_panel()
             return
 

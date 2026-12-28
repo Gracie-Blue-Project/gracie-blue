@@ -337,12 +337,12 @@ def _courthouse_steps_cg() -> Block:
 
 
 def _cats_cradle_cg() -> Block:
-    """Creative Grids Cat's Cradle Tool (2x2 rotational Cat's Cradle quadrants)."""
+    """Creative Grids Cat's Cradle Tool (2x2 rotational Cat's Cradle pinwheel quadrants)."""
     unit: list[tuple[list[Point], int]] = [
-        ([(0.0, 0.0), (0.5, 0.0), (0.0, 0.5)], 1),
-        ([(0.25, 0.25), (0.5, 0.25), (0.5, 0.5), (0.25, 0.5)], 3),
-        ([(0.25, 0.25), (0.5, 0.0), (0.5, 0.25)], 2),
-        ([(0.0, 0.5), (0.25, 0.25), (0.25, 0.5)], 2),
+        ([(0.0, 0.0), (0.5, 0.0), (0.5, 0.5)], 1),
+        ([(0.0, 0.25), (0.25, 0.25), (0.25, 0.5), (0.0, 0.5)], 3),
+        ([(0.0, 0.0), (0.25, 0.25), (0.0, 0.25)], 2),
+        ([(0.25, 0.25), (0.5, 0.5), (0.25, 0.5)], 2),
     ]
     patches: list[Patch] = []
     idx = 0
@@ -354,20 +354,24 @@ def _cats_cradle_cg() -> Block:
 
 
 def _hunters_star_cg() -> Block:
-    """Creative Grids Rapid Fire Hunter's Star (4 rotational star quadrants)."""
+    """Creative Grids Rapid Fire Hunter's Star (4 mirrored star quadrants forming 8 points)."""
     base_unit = [
-        ([(0.0, 0.0), (0.25, 0.0), (0.25, 0.25), (0.0, 0.25)], 1),
-        ([(0.25, 0.0), (0.5, 0.0), (0.25, 0.25)], 2),
-        ([(0.5, 0.0), (0.5, 0.25), (0.25, 0.25)], 1),
-        ([(0.0, 0.25), (0.25, 0.25), (0.0, 0.5)], 2),
-        ([(0.25, 0.25), (0.25, 0.5), (0.0, 0.5)], 1),
-        ([(0.25, 0.25), (0.5, 0.25), (0.5, 0.5), (0.25, 0.5)], 2),
+        ([(0.25, 0.25), (0.5, 0.25), (0.5, 0.5), (0.25, 0.5)], 1),
+        ([(0.25, 0.0), (0.5, 0.25), (0.25, 0.25)], 1),
+        ([(0.25, 0.0), (0.5, 0.0), (0.5, 0.25)], 2),
+        ([(0.0, 0.25), (0.25, 0.25), (0.25, 0.5)], 1),
+        ([(0.0, 0.25), (0.25, 0.5), (0.0, 0.5)], 2),
+        ([(0.0, 0.0), (0.25, 0.0), (0.25, 0.25), (0.0, 0.25)], 2),
     ]
     patches: list[Patch] = []
     idx = 0
-    for rot in range(4):
+    for mx, my in ((False, False), (True, False), (True, True), (False, True)):
         for pts, slot in base_unit:
-            patches.append(_poly_patch(idx, [_rot90(p, rot) for p in pts], slot))
+            mir_pts = [
+                (round(1.0 - x if mx else x, 8), round(1.0 - y if my else y, 8))
+                for x, y in pts
+            ]
+            patches.append(_poly_patch(idx, mir_pts, slot))
             idx += 1
     return _block("Hunter's Star (CG)", patches, cols=4, rows=4, min_in=6.0, suggested_in=12.0)
 
@@ -427,17 +431,17 @@ def _corner_pop_star_cg() -> Block:
     for rot in range(4):
         patches.append(_poly_patch(idx, [_rot90(p, rot) for p in in_tri], 4))
         idx += 1
-    goose = [(0.5, 0.0), (0.75, 0.25), (0.25, 0.25)]
-    bg_l = [(0.25, 0.0), (0.5, 0.0), (0.25, 0.25)]
-    bg_r = [(0.5, 0.0), (0.75, 0.0), (0.75, 0.25)]
+    point_l = [(0.25, 0.0), (0.5, 0.25), (0.25, 0.25)]
+    point_r = [(0.75, 0.0), (0.75, 0.25), (0.5, 0.25)]
+    notch_bg = [(0.25, 0.0), (0.75, 0.0), (0.5, 0.25)]
     pop_outer = [(0.0, 0.0), (0.14, 0.0), (0.0, 0.14)]
     pop_inner = [(0.14, 0.0), (0.25, 0.0), (0.25, 0.25), (0.0, 0.25), (0.0, 0.14)]
     for rot in range(4):
-        patches.append(_poly_patch(idx, [_rot90(p, rot) for p in goose], 1))
+        patches.append(_poly_patch(idx, [_rot90(p, rot) for p in point_l], 1))
         idx += 1
-        patches.append(_poly_patch(idx, [_rot90(p, rot) for p in bg_l], 2))
+        patches.append(_poly_patch(idx, [_rot90(p, rot) for p in point_r], 1))
         idx += 1
-        patches.append(_poly_patch(idx, [_rot90(p, rot) for p in bg_r], 2))
+        patches.append(_poly_patch(idx, [_rot90(p, rot) for p in notch_bg], 2))
         idx += 1
         patches.append(_poly_patch(idx, [_rot90(p, rot) for p in pop_outer], 1))
         idx += 1
@@ -481,31 +485,31 @@ def _bear_paw() -> Block:
     """Classic 7x7 Bear Paw block (4 paw pads with HST claws + sashing + center)."""
     grid: list[list[tuple[str, tuple[int, ...]]]] = [
         [
+            ("sq", (2,)),
+            ("hst_tl_br", (2, 1)),
+            ("hst_tl_br", (2, 1)),
+            ("sq", (4,)),
             ("hst_tr_bl", (2, 1)),
             ("hst_tr_bl", (2, 1)),
             ("sq", (2,)),
-            ("sq", (4,)),
-            ("sq", (2,)),
-            ("hst_tl_br", (1, 2)),
-            ("hst_tl_br", (1, 2)),
         ],
         [
-            ("sq", (1,)),
-            ("sq", (1,)),
-            ("hst_tr_bl", (2, 1)),
-            ("sq", (4,)),
             ("hst_tl_br", (1, 2)),
             ("sq", (1,)),
             ("sq", (1,)),
+            ("sq", (4,)),
+            ("sq", (1,)),
+            ("sq", (1,)),
+            ("hst_tr_bl", (1, 2)),
         ],
         [
-            ("sq", (1,)),
-            ("sq", (1,)),
-            ("hst_tr_bl", (2, 1)),
-            ("sq", (4,)),
             ("hst_tl_br", (1, 2)),
             ("sq", (1,)),
             ("sq", (1,)),
+            ("sq", (4,)),
+            ("sq", (1,)),
+            ("sq", (1,)),
+            ("hst_tr_bl", (1, 2)),
         ],
         [
             ("sq", (4,)),
@@ -517,63 +521,71 @@ def _bear_paw() -> Block:
             ("sq", (4,)),
         ],
         [
-            ("sq", (1,)),
-            ("sq", (1,)),
-            ("hst_tl_br", (1, 2)),
-            ("sq", (4,)),
             ("hst_tr_bl", (2, 1)),
             ("sq", (1,)),
             ("sq", (1,)),
+            ("sq", (4,)),
+            ("sq", (1,)),
+            ("sq", (1,)),
+            ("hst_tl_br", (2, 1)),
         ],
         [
-            ("sq", (1,)),
-            ("sq", (1,)),
-            ("hst_tl_br", (1, 2)),
-            ("sq", (4,)),
             ("hst_tr_bl", (2, 1)),
             ("sq", (1,)),
             ("sq", (1,)),
+            ("sq", (4,)),
+            ("sq", (1,)),
+            ("sq", (1,)),
+            ("hst_tl_br", (2, 1)),
         ],
         [
+            ("sq", (2,)),
+            ("hst_tr_bl", (1, 2)),
+            ("hst_tr_bl", (1, 2)),
+            ("sq", (4,)),
             ("hst_tl_br", (1, 2)),
             ("hst_tl_br", (1, 2)),
             ("sq", (2,)),
-            ("sq", (4,)),
-            ("sq", (2,)),
-            ("hst_tr_bl", (2, 1)),
-            ("hst_tr_bl", (2, 1)),
         ],
     ]
     return _block("Bear Paw", _strip_poly(grid, 7), cols=7, rows=7, min_in=7.0, suggested_in=14.0)
 
 
 def _snails_trail() -> Block:
-    """Traditional Snail's Trail block (nested swirling 45-degree frames)."""
+    """Traditional Snail's Trail block (alternating spiraling arms around central 4-patch)."""
     patches: list[Patch] = []
     idx = 0
     tri0 = [(0.0, 0.0), (0.5, 0.0), (0.0, 0.5)]
     for rot in range(4):
-        patches.append(_poly_patch(idx, [_rot90(p, rot) for p in tri0], 2))
+        patches.append(
+            _poly_patch(idx, [_rot90(p, rot) for p in tri0], 1 if rot % 2 == 0 else 2)
+        )
         idx += 1
     tri1 = [(0.5, 0.0), (0.75, 0.25), (0.25, 0.25)]
     for rot in range(4):
-        patches.append(_poly_patch(idx, [_rot90(p, rot) for p in tri1], 1))
+        patches.append(
+            _poly_patch(idx, [_rot90(p, rot) for p in tri1], 1 if rot % 2 == 0 else 2)
+        )
         idx += 1
     tri2 = [(0.25, 0.25), (0.5, 0.25), (0.25, 0.5)]
     for rot in range(4):
-        patches.append(_poly_patch(idx, [_rot90(p, rot) for p in tri2], 2))
+        patches.append(
+            _poly_patch(idx, [_rot90(p, rot) for p in tri2], 2 if rot % 2 == 0 else 1)
+        )
         idx += 1
     tri3 = [(0.5, 0.25), (0.625, 0.375), (0.375, 0.375)]
     for rot in range(4):
-        patches.append(_poly_patch(idx, [_rot90(p, rot) for p in tri3], 3))
+        patches.append(
+            _poly_patch(idx, [_rot90(p, rot) for p in tri3], 2 if rot % 2 == 0 else 1)
+        )
         idx += 1
-    c_tri = [(0.375, 0.375), (0.5, 0.375), (0.375, 0.5)]
-    for rot in range(4):
-        patches.append(_poly_patch(idx, [_rot90(p, rot) for p in c_tri], 2 if rot % 2 == 0 else 1))
-        idx += 1
-    patches.append(
-        _poly_patch(idx, [(0.5, 0.375), (0.625, 0.5), (0.5, 0.625), (0.375, 0.5)], 1)
-    )
+    patches.append(_poly_patch(idx, _rect_pts(0.375, 0.375, 0.5, 0.5), 1))
+    idx += 1
+    patches.append(_poly_patch(idx, _rect_pts(0.5, 0.375, 0.625, 0.5), 2))
+    idx += 1
+    patches.append(_poly_patch(idx, _rect_pts(0.5, 0.5, 0.625, 0.625), 1))
+    idx += 1
+    patches.append(_poly_patch(idx, _rect_pts(0.375, 0.5, 0.5, 0.625), 2))
     return _block("Snail's Trail", patches, cols=4, rows=4, min_in=6.0, suggested_in=12.0)
 
 
@@ -620,17 +632,12 @@ def build_extra_starter_blocks() -> list[Block]:
     ]
 
     # 13. Square in a Square
-    sq_in_sq_patches = [_poly_patch(0, _rect_pts(0.25, 0.25, 0.75, 0.75), 3)]
-    idx = 1
+    sq_in_sq_patches = [_poly_patch(0, [(0.5, 0.0), (1.0, 0.5), (0.5, 1.0), (0.0, 0.5)], 1)]
     sq_tri = [(0.0, 0.0), (0.5, 0.0), (0.0, 0.5)]
-    sq_inner_tri = [(0.5, 0.0), (0.75, 0.25), (0.25, 0.25)]
     for rot in range(4):
-        sq_in_sq_patches.append(_poly_patch(idx, [_rot90(p, rot) for p in sq_tri], 2))
-        idx += 1
-        sq_in_sq_patches.append(_poly_patch(idx, [_rot90(p, rot) for p in sq_inner_tri], 1))
-        idx += 1
+        sq_in_sq_patches.append(_poly_patch(rot + 1, [_rot90(p, rot) for p in sq_tri], 2))
     blocks.append(
-        _block("Square in a Square", sq_in_sq_patches, cols=4, rows=4, min_in=4.0, suggested_in=8.0)
+        _block("Square in a Square", sq_in_sq_patches, cols=2, rows=2, min_in=4.0, suggested_in=8.0)
     )
 
     # 14. Broken Dishes
@@ -683,9 +690,9 @@ def build_extra_starter_blocks() -> list[Block]:
             "Card Trick",
             _strip_poly(
                 [
-                    [("hst_tl_br", (2, 1)), ("hst_tl_br", (2, 1)), ("hst_tr_bl", (3, 2))],
-                    [("hst_tr_bl", (2, 4)), ("qst", (1, 3, 4, 2)), ("hst_tr_bl", (3, 2))],
-                    [("hst_tl_br", (4, 2)), ("hst_tl_br", (4, 3)), ("hst_tl_br", (3, 2))],
+                    [("hst_tr_bl", (2, 1)), ("qst", (2, 3, 1, 1)), ("hst_tl_br", (2, 3))],
+                    [("qst", (1, 5, 5, 2)), ("qst", (1, 3, 4, 5)), ("qst", (3, 2, 4, 3))],
+                    [("hst_tl_br", (5, 2)), ("qst", (4, 4, 2, 5)), ("hst_tr_bl", (4, 2))],
                 ],
                 3,
             ),
@@ -721,10 +728,10 @@ def build_extra_starter_blocks() -> list[Block]:
             "Evening Star",
             _strip_poly(
                 [
-                    [("sq", (2,)), ("hst_tr_bl", (2, 1)), ("hst_tl_br", (2, 1)), ("sq", (2,))],
-                    [("hst_tr_bl", (2, 1)), ("sq", (3,)), ("sq", (4,)), ("hst_tl_br", (2, 1))],
-                    [("hst_tl_br", (1, 2)), ("sq", (4,)), ("sq", (3,)), ("hst_tr_bl", (1, 2))],
-                    [("sq", (2,)), ("hst_tl_br", (1, 2)), ("hst_tr_bl", (1, 2)), ("sq", (2,))],
+                    [("sq", (2,)), ("hst_tl_br", (2, 1)), ("hst_tr_bl", (2, 1)), ("sq", (2,))],
+                    [("hst_tl_br", (1, 2)), ("sq", (3,)), ("sq", (4,)), ("hst_tr_bl", (1, 2))],
+                    [("hst_tr_bl", (2, 1)), ("sq", (4,)), ("sq", (3,)), ("hst_tl_br", (2, 1))],
+                    [("sq", (2,)), ("hst_tr_bl", (1, 2)), ("hst_tl_br", (1, 2)), ("sq", (2,))],
                 ],
                 4,
             ),
@@ -762,7 +769,7 @@ def build_extra_starter_blocks() -> list[Block]:
             _strip_poly(
                 [
                     [("four", (1, 2, 1, 2)), ("hst_tr_bl", (2, 3)), ("four", (1, 2, 1, 2))],
-                    [("hst_tr_bl", (3, 2)), ("four", (2, 1, 2, 1)), ("hst_tr_bl", (2, 3))],
+                    [("hst_tr_bl", (2, 3)), ("four", (1, 2, 1, 2)), ("hst_tr_bl", (3, 2))],
                     [("four", (1, 2, 1, 2)), ("hst_tr_bl", (3, 2)), ("four", (1, 2, 1, 2))],
                 ],
                 3,
@@ -775,22 +782,39 @@ def build_extra_starter_blocks() -> list[Block]:
     )
 
     # 22. Maple Leaf
+    ml_step = 1.0 / 3.0
+    ml_t2 = 2.0 / 3.0
+    ml_w = 0.045
+    ml_patches: list[Patch] = [
+        _poly_patch(0, _rect_pts(0.0, 0.0, ml_step, ml_step), 2),
+        _poly_patch(1, [(ml_step, 0.0), (ml_t2, 0.0), (ml_step, ml_step)], 2),
+        _poly_patch(2, [(ml_t2, 0.0), (ml_t2, ml_step), (ml_step, ml_step)], 1),
+        _poly_patch(3, _rect_pts(ml_t2, 0.0, 1.0, ml_step), 1),
+        _poly_patch(4, [(0.0, ml_step), (ml_step, ml_step), (0.0, ml_t2)], 2),
+        _poly_patch(5, [(ml_step, ml_step), (ml_step, ml_t2), (0.0, ml_t2)], 1),
+        _poly_patch(6, _rect_pts(ml_step, ml_step, ml_t2, ml_t2), 1),
+        _poly_patch(7, _rect_pts(ml_t2, ml_step, 1.0, ml_t2), 1),
+        # Bottom-left stem cell (2, 0)
+        _poly_patch(8, [(0.0, ml_t2), (ml_step - ml_w, ml_t2), (0.0, 1.0 - ml_w)], 2),
+        _poly_patch(
+            9,
+            [
+                (ml_step - ml_w, ml_t2),
+                (ml_step, ml_t2),
+                (ml_step, ml_t2 + ml_w),
+                (ml_w, 1.0),
+                (0.0, 1.0),
+                (0.0, 1.0 - ml_w),
+            ],
+            3,
+        ),
+        _poly_patch(10, [(ml_step, ml_t2 + ml_w), (ml_step, 1.0), (ml_w, 1.0)], 2),
+        _poly_patch(11, _rect_pts(ml_step, ml_t2, ml_t2, 1.0), 1),
+        _poly_patch(12, [(ml_t2, ml_t2), (1.0, ml_t2), (ml_t2, 1.0)], 1),
+        _poly_patch(13, [(1.0, ml_t2), (1.0, 1.0), (ml_t2, 1.0)], 2),
+    ]
     blocks.append(
-        _block(
-            "Maple Leaf",
-            _strip_poly(
-                [
-                    [("sq", (2,)), ("hst_tr_bl", (2, 1)), ("hst_tl_br", (2, 1))],
-                    [("hst_tr_bl", (2, 1)), ("sq", (1,)), ("sq", (1,))],
-                    [("hst_tl_br", (2, 3)), ("sq", (1,)), ("hst_tl_br", (2, 1))],
-                ],
-                3,
-            ),
-            cols=3,
-            rows=3,
-            min_in=6.0,
-            suggested_in=9.0,
-        )
+        _block("Maple Leaf", ml_patches, cols=3, rows=3, min_in=6.0, suggested_in=9.0)
     )
 
     # 23. Snail's Trail
@@ -870,19 +894,30 @@ def build_extra_starter_blocks() -> list[Block]:
             idx += 1
     blocks.append(_block("Bento Box", bento_patches, cols=4, rows=4, min_in=6.0, suggested_in=12.0))
 
-    # 28. Disappearing Nine-Patch
-    d9_rows = [0.0, 0.33, 0.50, 0.67, 1.0]
-    d9_cols = [0.0, 0.33, 0.50, 0.67, 1.0]
-    d9_slots = [
-        [1, 2, 2, 1],
-        [2, 3, 3, 2],
-        [2, 3, 3, 2],
-        [1, 2, 2, 1],
-    ]
+    # 28. Disappearing Nine-Patch (TR & BL quarters rotated 180°)
+    t, h, u = 1.0 / 3.0, 0.5, 2.0 / 3.0
+    s1, s5 = 1.0 / 6.0, 5.0 / 6.0
     d9_rects = [
-        (d9_cols[c], d9_rows[r], d9_cols[c + 1], d9_rows[r + 1], d9_slots[r][c])
-        for r in range(4)
-        for c in range(4)
+        # TL quarter
+        (0.0, 0.0, t, t, 1),
+        (t, 0.0, h, t, 2),
+        (0.0, t, t, h, 2),
+        (t, t, h, h, 3),
+        # TR quarter (rotated 180°)
+        (h, 0.0, s5, s1, 2),
+        (s5, 0.0, 1.0, s1, 3),
+        (h, s1, s5, h, 1),
+        (s5, s1, 1.0, h, 2),
+        # BR quarter
+        (h, h, u, u, 3),
+        (u, h, 1.0, u, 2),
+        (h, u, u, 1.0, 2),
+        (u, u, 1.0, 1.0, 1),
+        # BL quarter (rotated 180°)
+        (0.0, h, s1, s5, 2),
+        (s1, h, h, s5, 1),
+        (0.0, s5, s1, 1.0, 3),
+        (s1, s5, h, 1.0, 2),
     ]
     blocks.append(
         _block(

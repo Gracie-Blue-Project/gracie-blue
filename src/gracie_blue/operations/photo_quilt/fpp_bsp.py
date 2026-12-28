@@ -219,8 +219,10 @@ def _best_bsp_split_for_leaf(
     w_arr = leaf.weights
     lab_arr = leaf.oklab
     lab_sq = np.sum(lab_arr * lab_arr, axis=1)
-    s_tot = np.sum(w_arr[:, None] * lab_arr, axis=0)
-    q_tot = float(np.sum(w_arr * lab_sq))
+    w_lab = w_arr[:, None] * lab_arr
+    w_q = w_arr * lab_sq
+    s_tot = np.sum(w_lab, axis=0)
+    q_tot = float(np.sum(w_q))
 
     candidates: list[tuple[float, float, float, float, float, float]] = []
 
@@ -229,20 +231,16 @@ def _best_bsp_split_for_leaf(
         nx, ny = math.cos(rad), math.sin(rad)
         tx, ty = -ny, nx
         d = leaf.uv[:, 0] * nx + leaf.uv[:, 1] * ny
-        order = np.argsort(d, kind="mergesort")
+        order = np.argsort(d, kind="quicksort")
         d_s = d[order]
         if float(d_s[-1] - d_s[0]) <= 1e-4:
             continue
 
-        w_s = w_arr[order]
-        c_s = lab_arr[order]
-        q_s = lab_sq[order]
-
-        w1 = np.cumsum(w_s)[:-1]
+        w1 = np.cumsum(w_arr[order])[:-1]
         w2 = leaf.weight_sum - w1
-        s1 = np.cumsum(w_s[:, None] * c_s, axis=0)[:-1]
+        s1 = np.cumsum(w_lab[order], axis=0)[:-1]
         s2 = s_tot - s1
-        q1 = np.cumsum(w_s * q_s)[:-1]
+        q1 = np.cumsum(w_q[order])[:-1]
         q2 = q_tot - q1
 
         valid = (d_s[1:] > d_s[:-1] + 1e-6) & (w1 > 1e-9) & (w2 > 1e-9)

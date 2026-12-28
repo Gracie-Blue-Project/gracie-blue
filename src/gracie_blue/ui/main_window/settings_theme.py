@@ -333,7 +333,7 @@ class MainWindowSettingsMixin:
             self._canvas_focus_active = True
             self.action_ws_canvas_focus.setChecked(True)
             self.statusBar().showMessage(
-                "Design Wall Mode (press Tab to restore panels & toolbars)", 2500
+                "Design Wall Mode (press Tab or Esc to restore panels & toolbars)", 2500
             )
         else:
             self.canvas_container.set_design_wall_overlay_visible(False)

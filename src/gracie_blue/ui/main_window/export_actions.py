@@ -233,6 +233,17 @@ class MainWindowExportMixin:
             include_hidden=include_hidden,
         )
 
+    def _jump_to_layer_from_dialog(self, layer_id: str) -> None:
+        try:
+            layer = self._document.get_layer(layer_id)
+        except KeyError:
+            return
+        self.select_active_layer(layer_id)
+        if hasattr(self, "properties_dock"):
+            self.properties_dock.show()
+            self.properties_dock.raise_()
+        self.statusBar().showMessage(f"Selected layer: {layer.name}", 2500)
+
     def open_preflight_check(self) -> PreflightReport:
         """Open the non-blocking Quilt Pre-Flight Readiness Check dialog."""
         dialog = PreflightCheckDialog(
@@ -240,7 +251,12 @@ class MainWindowExportMixin:
             library_repo=self._library_repo,
             parent=self,
         )
-        dialog.jump_to_layer_requested.connect(self.select_active_layer)
+
+        def _jump_and_close(layer_id: str) -> None:
+            self._jump_to_layer_from_dialog(layer_id)
+            dialog.accept()
+
+        dialog.jump_to_layer_requested.connect(_jump_and_close)
         dialog.exec()
         return dialog.report()
 
@@ -269,6 +285,12 @@ class MainWindowExportMixin:
             library_repo=self._library_repo,
             parent=self,
         )
+
+        def _jump_and_close(layer_id: str) -> None:
+            self._jump_to_layer_from_dialog(layer_id)
+            dlg.reject()
+
+        dlg.jump_to_layer_requested.connect(_jump_and_close)
         if dlg.exec() != ExportCutterSheetsDialog.DialogCode.Accepted:
             return
         folder = QFileDialog.getExistingDirectory(
@@ -308,6 +330,12 @@ class MainWindowExportMixin:
         dialog.spec_card_changed.connect(
             lambda: self._mark_modified("Update Project Spec Card")
         )
+
+        def _jump_and_close(layer_id: str) -> None:
+            self._jump_to_layer_from_dialog(layer_id)
+            dialog.reject()
+
+        dialog.jump_to_layer_requested.connect(_jump_and_close)
         dialog.exec()
         self.refresh_stash_indicators()
 

@@ -103,6 +103,11 @@ class MainWindowCellsMixin:
             changed = True
         if not changed:
             return False
+        if not record_history and all(
+            self.canvas.update_painted_cell_fast(layer.id, tkey, fabric_key) for tkey in targets
+        ):
+            self._mark_modified("Paint Fabric", record_history=False)
+            return True
         self._mark_modified_and_redraw("Paint Fabric", record_history=record_history)
         return True
 
@@ -284,7 +289,7 @@ class MainWindowCellsMixin:
             return 0
         count = len(layer.cells)
         layer.cells.clear()
-        self._mark_modified_and_redraw()
+        self._mark_modified_and_redraw(f"Clear All Cells: {layer.name}")
         return count
 
     # ------------------------------------------------------------------

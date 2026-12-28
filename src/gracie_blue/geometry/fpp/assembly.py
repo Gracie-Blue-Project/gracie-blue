@@ -156,16 +156,35 @@ def inter_section_seam_segments(
 ) -> dict[tuple[str, str], list[tuple[Point, Point]]]:
     """Return non-empty shared boundary seam segments keyed by ordered `(sec_a, sec_b)`."""
     sections, grouped = _section_polygons_by_label(pieces, section_order=section_order)
+    bboxes_by_sec: dict[str, list[tuple[float, float, float, float]]] = {}
+    for sec in sections:
+        b_list: list[tuple[float, float, float, float]] = []
+        for poly in grouped[sec]:
+            xs = [p[0] for p in poly]
+            ys = [p[1] for p in poly]
+            b_list.append((min(xs), min(ys), max(xs), max(ys)))
+        bboxes_by_sec[sec] = b_list
+
+    pad = max(1e-3, tol * 2.0)
     seams: dict[tuple[str, str], list[tuple[Point, Point]]] = {}
     for i in range(len(sections)):
         sa = sections[i]
         polys_a = grouped[sa]
+        bbs_a = bboxes_by_sec[sa]
         for j in range(i + 1, len(sections)):
             sb = sections[j]
             polys_b = grouped[sb]
+            bbs_b = bboxes_by_sec[sb]
             pair_segs: list[tuple[Point, Point]] = []
-            for pa in polys_a:
-                for pb in polys_b:
+            for pa, ba in zip(polys_a, bbs_a, strict=True):
+                for pb, bb in zip(polys_b, bbs_b, strict=True):
+                    if (
+                        ba[2] + pad < bb[0]
+                        or bb[2] + pad < ba[0]
+                        or ba[3] + pad < bb[1]
+                        or bb[3] + pad < ba[1]
+                    ):
+                        continue
                     pair_segs.extend(_shared_seam_segments(pa, pb, tol=tol))
             if pair_segs:
                 seams[(sa, sb)] = pair_segs

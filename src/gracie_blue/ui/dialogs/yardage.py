@@ -63,6 +63,7 @@ class YardageDialog(QDialog):
     stash_changed = Signal()
     checklist_changed = Signal()
     spec_card_changed = Signal()
+    jump_to_layer_requested = Signal(str)
 
     def __init__(
         self,
@@ -661,4 +662,10 @@ class YardageDialog(QDialog):
             library_repo=self._library_repo,
             parent=self,
         )
+
+        def _forward_jump(layer_id: str) -> None:
+            self.jump_to_layer_requested.emit(layer_id)
+            dlg.reject()
+
+        dlg.jump_to_layer_requested.connect(_forward_jump)
         dlg.exec()

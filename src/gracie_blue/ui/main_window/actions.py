@@ -577,10 +577,10 @@ class MainWindowActionsMixin:
         self.action_fpp_designer = QAction("&FPP Designer Workshop…", self)
         self.action_fpp_designer.setIcon(render_tool_icon("fpp_designer"))
         self.action_fpp_designer.setIconText("FPP Designer")
-        self.action_fpp_designer.setShortcut(QKeySequence("Ctrl+Shift+F"))
+        self.action_fpp_designer.setShortcut(QKeySequence("Ctrl+Alt+F"))
         self._set_action_help(
             self.action_fpp_designer,
-            "FPP Designer Workshop (Ctrl+Shift+F) — draft multi-section paper-pieced patterns",
+            "FPP Designer Workshop (Ctrl+Alt+F) — draft multi-section paper-pieced patterns",
         )
         self.action_fpp_designer.triggered.connect(self.open_fpp_designer)
 
@@ -794,7 +794,7 @@ class MainWindowActionsMixin:
         self.action_ws_canvas_focus.setShortcut(QKeySequence(Qt.Key.Key_Tab))
         self._set_action_help(
             self.action_ws_canvas_focus,
-            "Design Wall Mode (Tab) — hide panels, toolbars & rulers for clean full-wall viewing",
+            "Design Wall Mode (Tab / Esc) — hide panels, toolbars & rulers for full-wall viewing",
         )
         self.action_ws_canvas_focus.triggered.connect(self.toggle_canvas_focus)
         self.addAction(self.action_ws_canvas_focus)

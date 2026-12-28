@@ -122,7 +122,7 @@ class MainWindowLayersMixin:
         self._document.add_layer(new_layer)
         sync_document_layout(self._document)
         self.canvas.set_active_layer(new_layer.id)
-        self._mark_modified_and_redraw()
+        self._mark_modified_and_redraw(f"Add Grid Layer: {new_layer.name}")
         self._refresh_layers_panel()
         return new_layer
 
@@ -146,7 +146,7 @@ class MainWindowLayersMixin:
             self._document.width_in = max(self._document.width_in, bounds.x + bounds.width)
             self._document.height_in = max(self._document.height_in, bounds.y + bounds.height)
         self.canvas.set_active_layer(new_layer.id)
-        self._mark_modified_and_redraw()
+        self._mark_modified_and_redraw(f"Add Grid Layer: {new_layer.name}")
         self._refresh_layers_panel()
         return new_layer
 
@@ -215,7 +215,7 @@ class MainWindowLayersMixin:
             strip_cut_mode=strip_cut_mode,  # type: ignore[arg-type]
         )
         self.canvas.set_active_layer(border_layer.id)
-        self._mark_modified_and_redraw()
+        self._mark_modified_and_redraw(f"Add Border Layer: {border_layer.name}")
         self._refresh_layers_panel()
         return border_layer
 
@@ -272,7 +272,7 @@ class MainWindowLayersMixin:
         )
         self._document.add_layer(layer)
         self.canvas.set_active_layer(layer.id)
-        self._mark_modified_and_redraw()
+        self._mark_modified_and_redraw(f"Add Freeform Layer: {layer.name}")
         self._refresh_layers_panel()
         return layer
 
@@ -396,7 +396,7 @@ class MainWindowLayersMixin:
         )
         # Insert reference tracing layer at bottom of stack so designs sit cleanly above it
         self._document.layers.insert(0, layer)
-        self._mark_modified_and_redraw()
+        self._mark_modified_and_redraw(f"Add Reference Layer: {layer.name}")
         self._refresh_layers_panel()
         return layer
 
@@ -426,7 +426,7 @@ class MainWindowLayersMixin:
         layer.width_in = max(1.0, width_in)
         layer.height_in = max(1.0, height_in)
         layer.rotation_deg = rotation_deg % 360.0
-        self._mark_modified_and_redraw()
+        self._mark_modified_and_redraw(f"Update Reference Layer: {layer.name}")
 
     def fit_reference_layer_to_canvas(self, layer_id: str) -> None:
         layer = self._document.get_layer(layer_id)
@@ -446,7 +446,7 @@ class MainWindowLayersMixin:
         layer.width_in = max(1.0, w_in)
         layer.height_in = max(1.0, h_in)
         layer.rotation_deg = 0.0
-        self._mark_modified_and_redraw()
+        self._mark_modified_and_redraw(f"Fit Reference Layer: {layer.name}")
         self._refresh_properties_panel()
 
     def duplicate_layer(self, layer_id: str) -> Layer | None:
@@ -505,6 +505,7 @@ class MainWindowLayersMixin:
         if target_index is None:
             return False
 
+        removed_name = self._document.layers[target_index].name
         self._document.layers.pop(target_index)
         for remaining in self._document.layers:
             if (
@@ -519,7 +520,7 @@ class MainWindowLayersMixin:
             next_index = min(target_index, len(self._document.layers) - 1)
             self.canvas.set_active_layer(self._document.layers[next_index].id)
 
-        self._mark_modified_and_redraw()
+        self._mark_modified_and_redraw(f"Delete Layer: {removed_name}")
         self._refresh_layers_panel()
         return True
 
@@ -535,7 +536,7 @@ class MainWindowLayersMixin:
         self._document.width_in = new_w
         self._document.height_in = new_h
         sync_document_layout(self._document)
-        self._mark_modified_and_redraw()
+        self._mark_modified_and_redraw("Resize Quilt")
         self._refresh_properties_panel()
 
     def select_active_layer(self, layer_id: str) -> None:
@@ -550,7 +551,9 @@ class MainWindowLayersMixin:
         if layer.visible == visible:
             return
         layer.visible = visible
-        self._mark_modified_and_redraw()
+        self._mark_modified_and_redraw(
+            f"Show {layer.name}" if visible else f"Hide {layer.name}"
+        )
         self._refresh_layers_panel()
 
     def set_layer_locked(self, layer_id: str, locked: bool) -> None:
@@ -558,7 +561,9 @@ class MainWindowLayersMixin:
         if layer.locked == locked:
             return
         layer.locked = locked
-        self._mark_modified_and_redraw()
+        self._mark_modified_and_redraw(
+            f"Lock {layer.name}" if locked else f"Unlock {layer.name}"
+        )
         self._refresh_layers_panel()
 
     def solo_layer(self, layer_id: str) -> None:
@@ -602,7 +607,7 @@ class MainWindowLayersMixin:
         if abs(layer.opacity - clamped) < 1e-6:
             return
         layer.opacity = clamped
-        self._mark_modified_and_redraw()
+        self._mark_modified_and_redraw(f"Layer Opacity: {layer.name}")
         self._refresh_layers_panel()
 
     def update_grid_layer_spec(self, layer_id: str, spec: GridSpec) -> None:
@@ -694,7 +699,7 @@ class MainWindowLayersMixin:
             sync_document_layout(self._document)
         elif spec.target_layer_id is not None or prev_target_id is not None:
             sync_grid_bound_borders(self._document)
-        self._mark_modified_and_redraw()
+        self._mark_modified_and_redraw("Update Border")
         self._refresh_layers_panel()
         self._refresh_properties_panel()
 
@@ -714,7 +719,7 @@ class MainWindowLayersMixin:
                 bspec.cornerstone_fabrics = {c: fab_key for c in BORDER_CORNERS}
             if bspec.fill_mode == "pieced":
                 bspec.pieced_slot_fabrics[2] = fab_key
-        self._mark_modified_and_redraw()
+        self._mark_modified_and_redraw("Apply Border Fabric")
 
     def set_border_pieced_block(self, layer_id: str, block: Block | None) -> None:
         """Change a pieced BorderLayer's repeating unit between Piano Keys and a Block."""
@@ -730,7 +735,7 @@ class MainWindowLayersMixin:
             layer.border_spec.pieced_slot_fabrics = self._default_slot_fabrics(
                 block, layer.border_spec.pieced_slot_fabrics
             )
-        self._mark_modified_and_redraw()
+        self._mark_modified_and_redraw("Set Pieced Border Block")
         self._refresh_properties_panel()
 
     def set_border_center_block(self, layer_id: str, block: Block | None) -> None:
@@ -746,7 +751,7 @@ class MainWindowLayersMixin:
             layer.border_spec.pieced_slot_fabrics = self._default_slot_fabrics(
                 block, layer.border_spec.pieced_slot_fabrics
             )
-        self._mark_modified_and_redraw()
+        self._mark_modified_and_redraw("Set Border Center Block")
 
     def set_border_corner_block(self, layer_id: str, block: Block | None) -> None:
         """Set or clear the cornerstone / dedicated corner block on a BorderLayer."""
@@ -761,7 +766,7 @@ class MainWindowLayersMixin:
             layer.border_spec.pieced_slot_fabrics = self._default_slot_fabrics(
                 block, layer.border_spec.pieced_slot_fabrics
             )
-        self._mark_modified_and_redraw()
+        self._mark_modified_and_redraw("Set Border Corner Block")
 
     def rotate_pieced_border_unit(
         self,
@@ -1026,7 +1031,7 @@ class MainWindowLayersMixin:
         shift_document_layers(self._document, -bounds.x, -bounds.y)
         self._document.width_in = max(1.0, bounds.width)
         self._document.height_in = max(1.0, bounds.height)
-        self._mark_modified_and_redraw()
+        self._mark_modified_and_redraw("Fit Quilt Size to Layers")
         self._refresh_properties_panel()
         self.canvas.fit_quilt_in_view()
 
@@ -1052,7 +1057,7 @@ class MainWindowLayersMixin:
         target.border_spec.inner_bounds_in = RectBounds(
             x=min_x, y=min_y, width=max_x - min_x, height=max_y - min_y
         )
-        self._mark_modified_and_redraw()
+        self._mark_modified_and_redraw("Wrap Border Around Layers")
         self._refresh_properties_panel()
 
     def rename_layer(self, layer_id: str, new_name: str) -> None:
@@ -1063,11 +1068,9 @@ class MainWindowLayersMixin:
         if layer.name == cleaned:
             return
         layer.name = cleaned
-        self._is_modified = True
-        self._update_window_title()
-        self.update_live_stash_meter()
-        self._refresh_place_block_coloring_bar()
+        self._mark_modified(f"Rename Layer: {cleaned}")
         self._refresh_layers_panel()
+        self._refresh_properties_panel()
 
     def reorder_layers(self, ordered_layer_ids: list[str]) -> None:
         """Reorder document layers according to bottom-to-top layer IDs."""
@@ -1078,5 +1081,5 @@ class MainWindowLayersMixin:
             return
         self._document.layers = [by_id[layer_id] for layer_id in ordered_layer_ids]
         sync_document_layout(self._document)
-        self._mark_modified_and_redraw()
+        self._mark_modified_and_redraw("Reorder Layers")
         self._refresh_layers_panel()
