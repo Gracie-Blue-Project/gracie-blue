@@ -162,10 +162,10 @@ def test_block_designer_reference_tracing_underlay_and_freehand(
     dialog.ref_opacity_slider.setValue(30)
     assert dialog.canvas.reference_opacity == pytest.approx(0.30)
 
-    # Freehand mode disables grid snapping for organic improv seams
-    assert dialog.canvas.snap_point((0.37, 0.61)) == (0.25, 0.5)
+    # Freehand mode disables magnetic grid snapping for organic improv seams
+    assert dialog.canvas.snap_point((0.26, 0.51)) == (0.25, 0.5)
     dialog.freehand_check.setChecked(True)
-    assert dialog.canvas.snap_point((0.37, 0.61)) == pytest.approx((0.37, 0.61))
+    assert dialog.canvas.snap_point((0.26, 0.51)) == pytest.approx((0.26, 0.51))
 
     # Clearing reference image resets controls
     dialog.clear_ref_btn.click()
