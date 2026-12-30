@@ -22,7 +22,7 @@ from gracie_blue.models import (
     BLOCK_GEOMETRY_LABELS,
     Block,
 )
-from gracie_blue.ui.designer_common import build_inspector_scroll
+from gracie_blue.ui.designer_common import DesignerPaletteWidget, build_inspector_scroll
 from gracie_blue.ui.properties_panel import CollapsibleSection
 from gracie_blue.ui.theme import StudioPalette
 
@@ -231,7 +231,7 @@ class BlockInspectorMixin:
         prev_layout.addWidget(self.repeat_preview, alignment=Qt.AlignmentFlag.AlignCenter)
         right_col.addWidget(self.preview_section)
 
-        # 2b. Slot Fabrics & Sketch Colors (dynamic 1..N slots)
+        # 2b. Slot Fabrics & Sketch Colors (dynamic 1..N roles, paint-first)
         self.slot_palette_section = CollapsibleSection("Slot Fabrics & Colors", expanded=True)
         self.slot_palette_section.set_dark_mode(self._dark_mode)
         sp_layout = QVBoxLayout(self.slot_palette_section.body)
@@ -239,37 +239,27 @@ class BlockInspectorMixin:
         sp_layout.setSpacing(4)
 
         sp_hint = QLabel(
-            "Assign any library fabric or ideal color to preview each block slot live."
+            "Paint any fabric to auto-create a role, or right-click a role to rename or merge."
         )
         sp_hint.setWordWrap(True)
         sp_hint.setStyleSheet(f"color: {palette.text_secondary}; font-size: 11px;")
         sp_layout.addWidget(sp_hint)
 
-        self._slot_row_buttons: dict[int, QPushButton] = {}
-        self._slot_rows_host = QWidget()
-        self._slot_rows_layout = QVBoxLayout(self._slot_rows_host)
-        self._slot_rows_layout.setContentsMargins(0, 0, 0, 0)
-        self._slot_rows_layout.setSpacing(4)
-        sp_layout.addWidget(self._slot_rows_host)
+        self.palette_widget = DesignerPaletteWidget(dark_mode=self._dark_mode, parent=self)
+        self.palette_widget.slot_selected.connect(self._set_active_slot)
+        self.palette_widget.pick_slot_fabric_requested.connect(self.pick_slot_fabric)
+        self.palette_widget.paint_any_fabric_requested.connect(self.paint_with_any_fabric)
+        self.palette_widget.add_role_requested.connect(lambda: self.add_color_slot())
+        self.palette_widget.rename_role_requested.connect(self.rename_color_slot)
+        self.palette_widget.match_closest_requested.connect(self._on_match_slot_fabric)
+        self.palette_widget.merge_slot_requested.connect(self.merge_color_slot)
+        self.palette_widget.reduce_slots_requested.connect(self.reduce_color_slots)
+        self.palette_widget.reset_slots_requested.connect(self._on_reset_slot_fabrics)
+        sp_layout.addWidget(self.palette_widget)
 
-        sp_actions = QHBoxLayout()
-        sp_actions.setSpacing(4)
-        self.btn_add_slot_inspector = QPushButton("+ Slot")
-        self.btn_add_slot_inspector.setToolTip("Add another block color slot (7, 8, 9…)")
-        self.btn_add_slot_inspector.clicked.connect(lambda: self.add_color_slot())
-        self.btn_match_slot_fabric = QPushButton("Match Closest…")
-        self.btn_match_slot_fabric.setToolTip(
-            "Find the closest real library or stash fabric for the active slot's color"
-        )
-        self.btn_match_slot_fabric.setEnabled(bool(self._library_fabrics))
-        self.btn_match_slot_fabric.clicked.connect(self._on_match_active_slot_fabric)
-        self.btn_reset_slots = QPushButton("Reset")
-        self.btn_reset_slots.setToolTip("Reset all color slots to default preview colors")
-        self.btn_reset_slots.clicked.connect(self._on_reset_slot_fabrics)
-        sp_actions.addWidget(self.btn_add_slot_inspector)
-        sp_actions.addWidget(self.btn_match_slot_fabric, 1)
-        sp_actions.addWidget(self.btn_reset_slots)
-        sp_layout.addLayout(sp_actions)
+        self._slot_row_buttons: dict[int, QPushButton] = self.palette_widget.row_buttons
+        self.btn_add_slot_inspector = self.palette_widget.btn_add_role
+        self.btn_reset_slots = self.palette_widget.btn_reset
         right_col.addWidget(self.slot_palette_section)
 
         # 3. Start From Existing Block (collapsed by default to keep inspector clean!)

@@ -3,7 +3,13 @@ from __future__ import annotations
 import json
 import sqlite3
 
-from gracie_blue.models.assets import AppliqueMotif, BezierAnchor, MotifPiece
+from gracie_blue.models.assets import (
+    AppliqueMotif,
+    BezierAnchor,
+    MotifPiece,
+    deserialize_slot_specs,
+    serialize_slot_specs,
+)
 
 
 def serialize_motif_piece(piece: MotifPiece) -> dict[str, object]:
@@ -90,6 +96,12 @@ class LibraryMotifsMixin:
             )
         except (ValueError, TypeError, KeyError, AttributeError, IndexError):
             pieces = []
+        keys = row.keys()
+        raw_specs = row["slot_specs_json"] if "slot_specs_json" in keys else "{}"
+        try:
+            slot_specs = deserialize_slot_specs(json.loads(str(raw_specs or "{}")))
+        except (json.JSONDecodeError, TypeError, ValueError):
+            slot_specs = {}
         return AppliqueMotif(
             source_library_id=int(row["id"]),
             name=str(row["name"]),
@@ -100,6 +112,7 @@ class LibraryMotifsMixin:
             tags=tags,
             is_builtin=bool(row["is_builtin"]),
             created_at=row["created_at"],
+            slot_specs=slot_specs,
         )
 
     def _next_unique_motif_name(self, desired: str) -> str:
@@ -125,13 +138,14 @@ class LibraryMotifsMixin:
         )
         pieces_json = json.dumps([serialize_motif_piece(p) for p in motif.pieces])
         tags_json = json.dumps(list(motif.tags))
+        slot_specs_json = json.dumps(serialize_slot_specs(motif.slot_specs))
         with self._conn:  # type: ignore[attr-defined]
             cur = self._conn.execute(  # type: ignore[attr-defined]
                 """
                 INSERT INTO applique_motifs (
                     name, default_width_in, default_height_in, symmetry_mode,
-                    tags_json, pieces_json, is_builtin
-                ) VALUES (?, ?, ?, ?, ?, ?, ?)
+                    tags_json, pieces_json, is_builtin, slot_specs_json
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     name,
@@ -141,6 +155,7 @@ class LibraryMotifsMixin:
                     tags_json,
                     pieces_json,
                     1 if motif.is_builtin else 0,
+                    slot_specs_json,
                 ),
             )
             motif_id = int(cur.lastrowid)
@@ -153,12 +168,14 @@ class LibraryMotifsMixin:
         """Update an existing AppliqueMotif row in place."""
         pieces_json = json.dumps([serialize_motif_piece(p) for p in motif.pieces])
         tags_json = json.dumps(list(motif.tags))
+        slot_specs_json = json.dumps(serialize_slot_specs(motif.slot_specs))
         with self._conn:  # type: ignore[attr-defined]
             self._conn.execute(  # type: ignore[attr-defined]
                 """
                 UPDATE applique_motifs
                 SET name = ?, default_width_in = ?, default_height_in = ?,
-                    symmetry_mode = ?, tags_json = ?, pieces_json = ?, is_builtin = ?
+                    symmetry_mode = ?, tags_json = ?, pieces_json = ?, is_builtin = ?,
+                    slot_specs_json = ?
                 WHERE id = ?
                 """,
                 (
@@ -169,6 +186,7 @@ class LibraryMotifsMixin:
                     tags_json,
                     pieces_json,
                     1 if motif.is_builtin else 0,
+                    slot_specs_json,
                     motif_id,
                 ),
             )

@@ -4,6 +4,7 @@ from PySide6.QtCore import QSize, Qt
 from PySide6.QtWidgets import (
     QDoubleSpinBox,
     QFormLayout,
+    QFrame,
     QPushButton,
     QSizePolicy,
     QStackedWidget,
@@ -97,7 +98,7 @@ def sync_form_row_enabled(
 
 
 class CollapsibleSection(QWidget):
-    """Collapsible inspector section with clickable ▾/▸ disclosure header."""
+    """Collapsible 4-sided framed card section with clickable ▾/▸ disclosure header."""
 
     def __init__(
         self,
@@ -111,32 +112,64 @@ class CollapsibleSection(QWidget):
         self._expanded = expanded
         self._summary = ""
 
+        self.card_frame = QFrame(self)
+        self.card_frame.setObjectName("CollapsibleCard")
+        self.card_frame.setProperty("collapsibleCard", True)
+
         self.toggle_button = QPushButton()
+        self.toggle_button.setObjectName("CollapsibleHeader")
+        self.toggle_button.setProperty("collapsibleHeader", True)
+        self.toggle_button.setProperty("expanded", expanded)
         self.toggle_button.setCheckable(True)
         self.toggle_button.setChecked(expanded)
         self.toggle_button.setFlat(True)
-        self.set_dark_mode(False)
+        self.toggle_button.setMinimumWidth(0)
+        self.toggle_button.setSizePolicy(
+            QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed
+        )
         self.toggle_button.toggled.connect(self.set_expanded)
 
         self.body = QWidget()
         self.body.setVisible(expanded)
 
+        card_layout = QVBoxLayout(self.card_frame)
+        card_layout.setContentsMargins(0, 0, 0, 0)
+        card_layout.setSpacing(0)
+        card_layout.addWidget(self.toggle_button)
+        card_layout.addWidget(self.body)
+
         outer = QVBoxLayout(self)
-        outer.setContentsMargins(0, 0, 0, 0)
-        outer.setSpacing(2)
-        outer.addWidget(self.toggle_button)
-        outer.addWidget(self.body)
+        outer.setContentsMargins(0, 0, 0, 4)
+        outer.setSpacing(0)
+        outer.addWidget(self.card_frame)
+        self.set_dark_mode(False)
         self._refresh_header()
 
     def set_dark_mode(self, dark_mode: bool) -> None:
         pal = get_studio_palette("dark" if dark_mode else "light")
+        self._dark_mode = bool(dark_mode)
+        self.card_frame.setStyleSheet(
+            f"#CollapsibleCard {{ background-color: {pal.surface_bg}; "
+            f"border: 1px solid {pal.border}; border-radius: 6px; }}"
+        )
+        self._apply_header_style()
+
+    def _apply_header_style(self) -> None:
+        pal = get_studio_palette("dark" if getattr(self, "_dark_mode", False) else "light")
+        if self._expanded:
+            bottom_rule = (
+                f"border-bottom: 1px solid {pal.border}; "
+                "border-bottom-left-radius: 0px; border-bottom-right-radius: 0px;"
+            )
+        else:
+            bottom_rule = "border-bottom: none;"
         self.toggle_button.setStyleSheet(
             "QPushButton, QPushButton:checked, QPushButton:pressed { "
             "text-align: left; font-weight: 600; padding: 5px 8px; "
             f"background-color: {pal.window_bg}; color: {pal.text_primary}; "
-            f"border: none; border-bottom: 1px solid {pal.border}; border-radius: 3px; }} "
-            f"QPushButton:hover {{ background-color: {pal.accent_soft}; "
-            f"color: {pal.text_primary}; }}"
+            f"border: none; border-radius: 5px; {bottom_rule} }} "
+            "QPushButton:hover, QPushButton:checked:hover { "
+            f"background-color: {pal.accent_soft}; color: {pal.text_primary}; }}"
         )
 
     def set_summary(self, summary: str) -> None:
@@ -152,9 +185,11 @@ class CollapsibleSection(QWidget):
     def set_expanded(self, expanded: bool) -> None:
         self._expanded = bool(expanded)
         self.body.setVisible(self._expanded)
+        self.toggle_button.setProperty("expanded", self._expanded)
         self.toggle_button.blockSignals(True)
         self.toggle_button.setChecked(self._expanded)
         self.toggle_button.blockSignals(False)
+        self._apply_header_style()
         self._refresh_header()
         self.updateGeometry()
         parent = self.parentWidget()

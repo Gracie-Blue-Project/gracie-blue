@@ -615,8 +615,14 @@ class FabricManagerDialog(FabricInspectorMixin, FabricManagerActionsMixin, QDial
         is_gallery = mode == FabricManagerMode.GALLERY
         is_map = mode == FabricManagerMode.COLOR_MAP
         is_compare = mode == FabricManagerMode.COMPARE
+        show_filters = is_gallery or mode == FabricManagerMode.STASH
         apply_visibility_map(
             (
+                (self.filter_combo, show_filters),
+                (self.mfr_combo, show_filters),
+                (self.collection_combo, show_filters),
+                (self.tag_combo, show_filters),
+                (self.sort_combo, show_filters),
                 (self.gallery_view_toggle, is_gallery),
                 (self.map_layout_combo, is_map),
                 (self.map_gray_btn, is_map or is_compare),

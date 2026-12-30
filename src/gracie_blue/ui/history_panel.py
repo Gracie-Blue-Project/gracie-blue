@@ -158,7 +158,10 @@ class HistoryPanelWidget(QWidget):
             "QPushButton, QPushButton:checked, QPushButton:pressed { "
             "text-align: left; font-weight: 600; padding: 4px 8px; "
             f"background-color: {pal.window_bg}; color: {pal.text_primary}; "
-            f"border: none; border-bottom: 1px solid {pal.border}; }}"
+            f"border: 1px solid {pal.border}; border-radius: 4px; }} "
+            "QPushButton:hover, QPushButton:checked:hover { "
+            f"background-color: {pal.accent_soft}; color: {pal.text_primary}; "
+            f"border: 1px solid {pal.accent}; }}"
         )
 
     def _refresh_icons(self) -> None:

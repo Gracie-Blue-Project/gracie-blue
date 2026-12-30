@@ -9,12 +9,14 @@ from PySide6.QtWidgets import (
     QApplication,
     QComboBox,
     QDockWidget,
+    QFrame,
     QLineEdit,
     QMainWindow,
     QPlainTextEdit,
     QTabBar,
     QTabWidget,
     QTextEdit,
+    QVBoxLayout,
     QWidget,
 )
 
@@ -218,7 +220,14 @@ class MainWindow(
                 | QDockWidget.DockWidgetFeature.DockWidgetClosable
             )
             dock.setMinimumWidth(min_w)
-            dock.setWidget(widget)
+            card = QFrame(dock)
+            card.setProperty("dockCard", True)
+            card_lay = QVBoxLayout(card)
+            card_lay.setContentsMargins(2, 2, 2, 2)
+            card_lay.setSpacing(0)
+            card_lay.addWidget(widget)
+            dock.setWidget(card)
+            dock.topLevelChanged.connect(lambda _f: self._sync_dock_chrome())
             return dock
 
         # Left sidebar independent tabbable asset panels (Blocks, FPP, Fabrics, Colors, Palettes)
@@ -261,6 +270,7 @@ class MainWindow(
         self.quilt_dock = _make_dock(
             "Quilt", "QuiltDock", self.properties_panel.quilt_panel, min_w=265
         )
+        self._build_compact_dock_switchers()
 
         self._apply_default_dock_layout("design")
 
@@ -845,3 +855,5 @@ class MainWindow(
             tb.setElideMode(Qt.TextElideMode.ElideNone)
             tb.setExpanding(True)
             tb.setUsesScrollButtons(True)
+            if self._workspace_preset == "compact" and tb.count() >= 4:
+                tb.setVisible(False)

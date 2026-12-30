@@ -495,6 +495,22 @@ class BlockDesignerState:
                 patch.color_slot = color_slot
         return True
 
+    def remap_color_slots(self, remap: dict[int, int]) -> bool:
+        """Undoably remap patch color slots using ``{old_slot: new_slot}``."""
+        if not remap:
+            return False
+        changed = any(
+            p.color_slot in remap and max(1, int(remap[p.color_slot])) != p.color_slot
+            for p in self.patches
+        )
+        if not changed:
+            return False
+        self._push_undo()
+        for patch in self.patches:
+            if patch.color_slot in remap:
+                patch.color_slot = max(1, int(remap[patch.color_slot]))
+        return True
+
     def load_from_block(self, block: Block, *, push_undo: bool = False) -> None:
         """Load an existing Block into the designer for editing, templating, or duplication."""
         if push_undo:

@@ -17,6 +17,7 @@ from PySide6.QtWidgets import (
 
 from gracie_blue.models import ColorPalette
 from gracie_blue.storage.library import LibraryRepository
+from gracie_blue.ui.designer_common import configure_compact_combo
 from gracie_blue.ui.palette_builder_dialog import render_palette_strip_icon
 
 
@@ -71,6 +72,7 @@ class SavedPalettesTabWidget(QWidget):
         self.search_edit.textChanged.connect(self._refresh_list)
 
         self.source_filter_combo = QComboBox()
+        configure_compact_combo(self.source_filter_combo, min_chars=7)
         self.source_filter_combo.addItem("All Sources", "all")
         self.source_filter_combo.addItem("Built-in", "builtin")
         self.source_filter_combo.addItem("Custom", "custom")
@@ -89,6 +91,7 @@ class SavedPalettesTabWidget(QWidget):
         map_row.setSpacing(4)
         map_row.addWidget(QLabel("Mapping:"))
         self.mapping_mode_combo = QComboBox()
+        configure_compact_combo(self.mapping_mode_combo, min_chars=10)
         self.mapping_mode_combo.setToolTip("How palette swatches replace existing quilt fabrics")
         self.mapping_mode_combo.addItem("Value-Matched (Preserve Contrast)", "value_matched")
         self.mapping_mode_combo.addItem("Slot / Appearance Order", "slot_order")

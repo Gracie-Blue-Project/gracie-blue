@@ -213,7 +213,7 @@ class StartScreenDialog(QDialog):
         title.setStyleSheet("font-size: 20px; font-weight: 700;")
         subtitle = QLabel("Quilt Design Studio")
         subtitle.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        subtitle.setStyleSheet("color: #6B7280; font-size: 12px;")
+        subtitle.setProperty("role", "muted")
         hero_box.addWidget(title)
         hero_box.addWidget(subtitle)
         hero_box.addStretch(1)
@@ -300,7 +300,8 @@ class StartScreenDialog(QDialog):
         )
         self.empty_recent_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
         configure_wrapping_label(self.empty_recent_label)
-        self.empty_recent_label.setStyleSheet("color: #6B7280; padding: 16px;")
+        self.empty_recent_label.setProperty("role", "muted")
+        self.empty_recent_label.setStyleSheet("padding: 16px;")
         self.empty_recent_label.setVisible(len(self._recent_files) == 0)
         self.recent_list.setVisible(len(self._recent_files) > 0)
 

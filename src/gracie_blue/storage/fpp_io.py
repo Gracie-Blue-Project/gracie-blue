@@ -6,7 +6,13 @@ import tempfile
 from pathlib import Path
 from typing import Any
 
-from gracie_blue.models import FPPPattern, FPPPiece, FPPSection
+from gracie_blue.models import (
+    FPPPattern,
+    FPPPiece,
+    FPPSection,
+    deserialize_slot_specs,
+    serialize_slot_specs,
+)
 from gracie_blue.models.layers import FussyCutTransform
 
 FPP_PACK_SCHEMA_VERSION = 1
@@ -37,7 +43,7 @@ def _deserialize_fussy_cut(data: Any) -> FussyCutTransform | None:
 
 
 def _serialize_fpp_pattern(pattern: FPPPattern) -> dict[str, Any]:
-    return {
+    out: dict[str, Any] = {
         "name": pattern.name,
         "width_in": pattern.width_in,
         "height_in": pattern.height_in,
@@ -71,6 +77,11 @@ def _serialize_fpp_pattern(pattern: FPPPattern) -> dict[str, Any]:
             for sec in pattern.sections
         ],
     }
+    if pattern.slot_specs:
+        serialized_specs = serialize_slot_specs(pattern.slot_specs)
+        if serialized_specs:
+            out["slot_specs"] = serialized_specs
+    return out
 
 
 def _deserialize_fpp_pattern(data: dict[str, Any]) -> FPPPattern:
@@ -124,6 +135,7 @@ def _deserialize_fpp_pattern(data: dict[str, Any]) -> FPPPattern:
             assembly_steps=steps,
             sections=sections,
             is_builtin=False,
+            slot_specs=deserialize_slot_specs(data.get("slot_specs")),
         )
     except (KeyError, TypeError, AttributeError, IndexError) as exc:
         raise ValueError(f"Invalid FPP pattern data: {exc}") from exc

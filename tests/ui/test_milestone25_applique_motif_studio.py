@@ -88,7 +88,7 @@ def test_motif_bezier_booleans_symmetry_and_underlap_trim() -> None:
 
 
 def test_library_v6_motif_pack_project_io_svg_and_applique_pdf(tmp_path: Path) -> None:
-    assert CURRENT_LIBRARY_SCHEMA_VERSION == 6
+    assert CURRENT_LIBRARY_SCHEMA_VERSION >= 6
     with LibraryRepository(":memory:") as repo:
         motifs = repo.list_motifs()
         assert len(motifs) == 6

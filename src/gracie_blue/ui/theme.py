@@ -14,9 +14,11 @@ CHECKMARK_SVG_PATH = ui_asset_path("checkmark.svg")
 CHEVRON_PATHS: dict[tuple[str, ThemeName], Path] = {
     ("up", "light"): ui_asset_path("chevron_up_light.svg"),
     ("down", "light"): ui_asset_path("chevron_down_light.svg"),
+    ("left", "light"): ui_asset_path("chevron_left_light.svg"),
     ("right", "light"): ui_asset_path("chevron_right_light.svg"),
     ("up", "dark"): ui_asset_path("chevron_up_dark.svg"),
     ("down", "dark"): ui_asset_path("chevron_down_dark.svg"),
+    ("left", "dark"): ui_asset_path("chevron_left_dark.svg"),
     ("right", "dark"): ui_asset_path("chevron_right_dark.svg"),
 }
 
@@ -139,6 +141,7 @@ def build_studio_stylesheet(theme: ThemeName) -> str:
     checkmark_url = CHECKMARK_SVG_PATH.as_posix()
     chev_up_url = CHEVRON_PATHS[("up", theme)].as_posix()
     chev_down_url = CHEVRON_PATHS[("down", theme)].as_posix()
+    chev_left_url = CHEVRON_PATHS[("left", theme)].as_posix()
     chev_right_url = CHEVRON_PATHS[("right", theme)].as_posix()
     chev_right_white_url = CHEVRON_PATHS[("right", "dark")].as_posix()
     spin_btn_bg = "#2E323B" if theme == "dark" else "#F3F4F6"
@@ -198,9 +201,8 @@ QMenu::separator {{
 
 QToolBar {{
     background-color: {p.window_bg};
-    border: none;
-    border-bottom: 1px solid {p.border};
-    spacing: 4px;
+    border: 1px solid {p.border};
+    spacing: 3px;
     padding: 3px;
 }}
 QToolBar::separator {{
@@ -209,17 +211,41 @@ QToolBar::separator {{
     height: 1px;
     margin: 4px;
 }}
+#CanvasStudiosToolBar {{
+    spacing: 1px;
+    padding: 2px 2px;
+}}
+#CanvasStudiosToolBar::separator {{
+    margin: 3px 2px;
+}}
+#CanvasStudiosToolBar QToolButton {{
+    padding: 2px 3px;
+    font-size: 11px;
+}}
 QToolButton {{
-    background-color: transparent;
+    background-color: {p.surface_bg};
     color: {p.text_primary};
-    border: 1px solid transparent;
+    border: 1px solid {p.border};
     border-radius: 5px;
-    padding: 4px 6px;
+    padding: 3px 6px;
 }}
 QToolButton[popupMode="1"] {{
     padding-right: 18px;
     background-color: {p.surface_bg};
     border: 1px solid {p.border};
+}}
+QToolButton[popupMode="2"] {{
+    padding: 3px 20px 3px 8px;
+    background-color: {p.surface_bg};
+    border: 1px solid {p.border};
+}}
+QToolButton[popupMode="2"]::menu-indicator {{
+    image: url("{chev_down_url}");
+    width: 9px;
+    height: 9px;
+    subcontrol-origin: padding;
+    subcontrol-position: right center;
+    right: 5px;
 }}
 QToolButton::menu-button {{
     border: none;
@@ -235,16 +261,18 @@ QToolButton::menu-arrow {{
 }}
 QToolButton:hover {{
     background-color: {p.accent_soft};
-    border-color: {p.border};
+    color: {p.text_primary};
+    border-color: {p.accent};
 }}
-QToolButton:checked {{
+QToolButton:checked, QToolButton:checked:hover {{
     background-color: {p.accent_soft};
+    color: {p.text_primary};
     border-color: {p.accent};
 }}
 QToolButton[iconOnly="true"] {{
-    padding: 3px;
-    min-width: 26px;
-    min-height: 26px;
+    padding: 2px;
+    min-width: 24px;
+    min-height: 24px;
 }}
 QToolButton[compactBar="true"] {{
     padding: 2px 16px 2px 5px;
@@ -252,63 +280,134 @@ QToolButton[compactBar="true"] {{
     max-height: 28px;
 }}
 
+QMainWindow::separator {{
+    width: 4px;
+    height: 4px;
+    background-color: {p.window_bg};
+}}
+QMainWindow::separator:hover {{
+    background-color: {p.accent_soft};
+}}
 QDockWidget {{
     color: {p.text_primary};
     titlebar-close-icon: none;
     titlebar-normal-icon: none;
 }}
 QDockWidget::title {{
-    background-color: {p.window_bg};
+    background-color: {p.surface_bg};
     color: {p.text_primary};
     padding: 4px 8px;
-    border-bottom: 1px solid {p.border};
+    border: 1px solid {p.border};
+    border-radius: 4px;
     font-size: 12px;
+    font-weight: 600;
+}}
+QFrame[dockCard="true"] {{
+    background-color: {p.surface_bg};
+    border: 1px solid {p.border};
+    border-radius: 6px;
+}}
+QFrame[compactPillTrack="true"] {{
+    background-color: {p.window_bg};
+    border: 1px solid {p.border};
+    border-radius: 6px;
+}}
+QPushButton[segPill="true"] {{
+    background-color: transparent;
+    color: {p.text_secondary};
+    border: 1px solid transparent;
+    border-radius: 4px;
+    padding: 3px 4px;
+    min-height: 18px;
+    font-size: 11px;
+    font-weight: 500;
+}}
+QPushButton[segPill="true"]:hover {{
+    background-color: {p.surface_bg};
+    color: {p.text_primary};
+    border: 1px solid {p.border};
+}}
+QPushButton[segPill="true"]:checked, QPushButton[segPill="true"]:checked:hover {{
+    background-color: {p.surface_bg};
+    color: {p.text_primary};
+    border: 1.5px solid {p.accent};
     font-weight: 600;
 }}
 QMainWindow > QTabBar::tab {{
     background-color: {p.window_bg};
     color: {p.text_secondary};
-    padding: 6px 12px;
+    padding: 5px 10px;
     font-size: 12px;
-    min-height: 20px;
+    min-height: 19px;
     border: 1px solid {p.border};
-    border-bottom: none;
-    border-top-left-radius: 4px;
-    border-top-right-radius: 4px;
-    margin-right: 1px;
+    border-radius: 5px;
+    margin: 2px 3px 3px 0px;
 }}
 QMainWindow > QTabBar::tab:hover {{
     color: {p.text_primary};
     background-color: {p.surface_bg};
+    border-color: {p.border_strong};
 }}
 QMainWindow > QTabBar::tab:selected {{
     background-color: {p.surface_bg};
     color: {p.text_primary};
     font-weight: 600;
-    border-top: 2px solid {p.accent};
+    border: 1.5px solid {p.accent};
 }}
 
 QTabWidget::pane {{
-    border: 1px solid {p.border};
+    border: 1px solid {p.border_strong};
     background-color: {p.surface_bg};
-    border-radius: 4px;
+    border-radius: 6px;
+    margin-top: 2px;
+}}
+QTabWidget > QStackedWidget > QWidget {{
+    background-color: {p.surface_bg};
 }}
 QTabBar::tab {{
     background-color: {p.window_bg};
     color: {p.text_secondary};
-    padding: 6px 14px;
+    padding: 5px 12px;
     font-size: 12px;
-    min-height: 20px;
+    min-height: 19px;
     border: 1px solid {p.border};
-    border-bottom: none;
-    border-top-left-radius: 4px;
-    border-top-right-radius: 4px;
-    margin-right: 2px;
+    border-radius: 5px;
+    margin: 2px 3px 3px 0px;
+}}
+QTabBar::tab:hover {{
+    color: {p.text_primary};
+    background-color: {p.surface_bg};
+    border-color: {p.border_strong};
 }}
 QTabBar::tab:selected {{
     background-color: {p.surface_bg};
     color: {p.text_primary};
     font-weight: 600;
+    border: 1.5px solid {p.accent};
+}}
+QTabBar::scroller {{
+    width: 44px;
+}}
+QTabBar QToolButton {{
+    background-color: {p.surface_bg};
+    border: 1px solid {p.border_strong};
+    border-radius: 4px;
+    margin: 2px 1px;
+    padding: 0px;
+}}
+QTabBar QToolButton:hover {{
+    background-color: {p.accent_soft};
+    border-color: {p.accent};
+}}
+QTabBar QToolButton::left-arrow {{
+    image: url("{chev_left_url}");
+    width: 10px;
+    height: 10px;
+}}
+QTabBar QToolButton::right-arrow {{
+    image: url("{chev_right_url}");
+    width: 10px;
+    height: 10px;
 }}
 
 QPushButton {{
@@ -320,9 +419,9 @@ QPushButton {{
     min-height: 20px;
 }}
 QPushButton[iconOnly="true"] {{
-    padding: 3px;
-    min-width: 26px;
-    min-height: 26px;
+    padding: 2px;
+    min-width: 0px;
+    min-height: 0px;
 }}
 QPushButton[compact="true"] {{
     padding: 2px 5px;
@@ -368,6 +467,11 @@ QPushButton:pressed, QPushButton:checked {{
     background-color: {p.accent};
     color: #FFFFFF;
     border-color: {p.accent};
+}}
+QPushButton:checked:hover {{
+    background-color: {p.accent_hover};
+    color: #FFFFFF;
+    border-color: {p.accent_hover};
 }}
 QPushButton[iconOnly="true"]:checked {{
     background-color: {p.accent_soft};
@@ -560,6 +664,43 @@ QHeaderView::section {{
     border-bottom: 1px solid {p.border};
     font-weight: 600;
 }}
+QHeaderView::section:last {{
+    border-right: none;
+}}
+QTableCornerButton::section {{
+    background-color: {p.window_bg};
+    border: none;
+    border-right: 1px solid {p.border};
+    border-bottom: 1px solid {p.border};
+}}
+QFrame[collapsibleCard="true"] {{
+    background-color: {p.surface_bg};
+    border: 1px solid {p.border};
+    border-radius: 6px;
+}}
+QPushButton[collapsibleHeader="true"],
+QPushButton[collapsibleHeader="true"]:checked,
+QPushButton[collapsibleHeader="true"]:pressed {{
+    text-align: left;
+    font-weight: 600;
+    padding: 5px 8px;
+    background-color: {p.window_bg};
+    color: {p.text_primary};
+    border: none;
+    border-radius: 5px;
+}}
+QPushButton[collapsibleHeader="true"][expanded="true"],
+QPushButton[collapsibleHeader="true"][expanded="true"]:checked,
+QPushButton[collapsibleHeader="true"][expanded="true"]:pressed {{
+    border-bottom: 1px solid {p.border};
+    border-bottom-left-radius: 0px;
+    border-bottom-right-radius: 0px;
+}}
+QPushButton[collapsibleHeader="true"]:hover,
+QPushButton[collapsibleHeader="true"]:checked:hover {{
+    background-color: {p.accent_soft};
+    color: {p.text_primary};
+}}
 
 QGroupBox {{
     border: 1px solid {p.border};
@@ -605,7 +746,16 @@ QSlider::sub-page:horizontal:disabled {{
 }}
 
 QSplitter::handle {{
-    background-color: {p.border};
+    background-color: {p.window_bg};
+}}
+QSplitter::handle:horizontal {{
+    width: 4px;
+}}
+QSplitter::handle:vertical {{
+    height: 4px;
+}}
+QSplitter::handle:hover {{
+    background-color: {p.accent_soft};
 }}
 
 QStatusBar {{
@@ -620,6 +770,11 @@ QStatusBar::item {{
 QScrollArea {{
     border: none;
     background-color: transparent;
+}}
+QScrollArea[framedTray="true"] {{
+    border: 1px solid {p.border};
+    border-radius: 6px;
+    background-color: {p.surface_bg};
 }}
 QScrollBar:vertical {{
     background: transparent;

@@ -45,7 +45,7 @@ class BatchImportFabricsDialog(QDialog):
     ) -> None:
         super().__init__(parent)
         self.setWindowTitle("Batch Import Fabrics")
-        self.setMinimumWidth(520)
+        self.setMinimumWidth(640)
 
         self.tabs = QTabWidget(self)
 

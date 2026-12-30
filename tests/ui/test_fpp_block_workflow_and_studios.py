@@ -383,6 +383,7 @@ def test_designers_studios_toolbar_and_theme_icons(window: MainWindow) -> None:
     expected_actions = (
         window.action_design_block,
         window.action_fpp_designer,
+        window.action_motif_designer,
         window.action_photo_to_quilt,
         window.action_stash_planner,
         window.action_hero_palette,

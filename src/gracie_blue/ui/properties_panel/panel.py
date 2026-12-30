@@ -165,6 +165,8 @@ class PropertiesPanelWidget(
         self.quilt_group = self.quilt_section.body
         quilt_form = QFormLayout(self.quilt_group)
         configure_compact_form(quilt_form)
+        quilt_form.setContentsMargins(4, 4, 4, 4)
+        quilt_form.setHorizontalSpacing(6)
         self.display_units_combo = QComboBox()
         configure_compact_combo(self.display_units_combo, min_chars=6)
         self.display_units_combo.addItem("Inches (in)", "in")
@@ -175,8 +177,8 @@ class PropertiesPanelWidget(
         self.quilt_height_spin = self._make_inch_spin(4.0, 300.0, 48.0)
         self.quilt_width_spin.setMinimumWidth(0)
         self.quilt_height_spin.setMinimumWidth(0)
-        self.quilt_width_spin.setMaximumWidth(82)
-        self.quilt_height_spin.setMaximumWidth(82)
+        self.quilt_width_spin.setMaximumWidth(72)
+        self.quilt_height_spin.setMaximumWidth(72)
         self.quilt_width_spin.valueChanged.connect(self._on_quilt_size_changed)
         self.quilt_height_spin.valueChanged.connect(self._on_quilt_size_changed)
         quilt_dim_row = QHBoxLayout()
@@ -400,7 +402,8 @@ class PropertiesPanelWidget(
     def _build_empty_page(self) -> None:
         empty = QLabel("Select a layer to edit its properties.")
         empty.setAlignment(Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignLeft)
-        empty.setStyleSheet("color: #6B7280; padding: 6px;")
+        empty.setProperty("role", "muted")
+        empty.setStyleSheet("padding: 6px;")
         self.type_stack.addWidget(empty)
 
     def _make_inch_spin(self, min_val: float, max_val: float, default: float) -> _LengthSpinBox:

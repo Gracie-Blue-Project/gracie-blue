@@ -27,6 +27,10 @@ from gracie_blue.models import (
     Block,
     Fabric,
 )
+from gracie_blue.operations.slot_roles import (
+    hydrate_slot_fabrics_from_specs,
+    slot_specs_from_fabrics,
+)
 from gracie_blue.ui.block_designer.canvas import BlockEditorCanvas
 from gracie_blue.ui.block_designer.dialog_actions import BlockDialogActionsMixin
 from gracie_blue.ui.block_designer.inspector import BlockInspectorMixin
@@ -50,7 +54,6 @@ from gracie_blue.ui.designer_common import (
     configure_compact_combo,
     fit_dialog_to_screen,
     is_text_input_focused,
-    make_default_slot_fabrics,
     make_icon_action_button,
     make_tool_rail_button,
     prompt_add_ruler_guide,
@@ -99,10 +102,14 @@ class BlockDesignerDialog(BlockInspectorMixin, BlockDialogActionsMixin, QDialog)
         if initial_block is not None:
             self.state.load_from_block(initial_block)
 
-        self._slot_count: int = max(
-            6, max((p.color_slot for p in self.state.patches), default=6)
+        used_slots = [p.color_slot for p in self.state.patches]
+        init_specs = initial_block.slot_specs if initial_block is not None else {}
+        self._slot_fabrics, self._slot_labels, self._slot_count = hydrate_slot_fabrics_from_specs(
+            init_specs,
+            used_slots,
+            self._library_fabrics,
+            min_slots=6,
         )
-        self._slot_fabrics: dict[int, Fabric] = make_default_slot_fabrics(self._slot_count)
 
         self.canvas = BlockEditorCanvas(
             self.state,
@@ -669,6 +676,9 @@ class BlockDesignerDialog(BlockInspectorMixin, BlockDialogActionsMixin, QDialog)
             BlockEditorTool.CONSTRUCTION,
         )
         show_stamp = tool == BlockEditorTool.STAMP_UNIT
+        if show_stamp:
+            show_grid = False
+            show_rect_combo = False
         show_slots = tool == BlockEditorTool.PAINT_SLOT
         show_sym = tool in (
             BlockEditorTool.DRAW_SEAM,
@@ -732,6 +742,7 @@ class BlockDesignerDialog(BlockInspectorMixin, BlockDialogActionsMixin, QDialog)
             f"Patches: {len(self.state.patches)}  •  Color Slots: {len(slots)}"
         )
         self._update_sewability_readout()
+        self._refresh_slot_palette_ui()
         can_save = bool(self.name_edit.text().strip()) and bool(self.state.patches)
         for btn in (self.save_btn, self.save_use_btn):
             btn.setEnabled(can_save)
@@ -786,4 +797,7 @@ class BlockDesignerDialog(BlockInspectorMixin, BlockDialogActionsMixin, QDialog)
             and blk.min_height_in > blk.suggested_height_in
         ):
             blk.min_height_in = blk.suggested_height_in
+        blk.slot_specs = slot_specs_from_fabrics(
+            blk.color_slots(), self._slot_fabrics, self._slot_labels
+        )
         return blk

@@ -21,6 +21,7 @@ from gracie_blue.operations import (
     cycle_slot_fabrics,
     extract_quilt_block_variants,
 )
+from gracie_blue.operations.slot_roles import smart_map_palette_to_slots
 from gracie_blue.storage import (
     export_blocks_pack,
     extract_blocks_from_project,
@@ -312,7 +313,6 @@ class MainWindowBlocksMixin:
     def _active_place_slot_fabrics(self, block: Block) -> dict[int, Fabric]:
         """Resolve the live ``slot -> Fabric`` recipe used when placing ``block``."""
         overrides = self._place_slot_overrides.get(block.name, {})
-        resolved: dict[int, Fabric] = {}
 
         primary = self.palette.selected_fabric()
         secondary = self.palette.secondary_fabric()
@@ -327,12 +327,12 @@ class MainWindowBlocksMixin:
             if fab not in ordered_candidates:
                 ordered_candidates.append(fab)
 
-        for idx, slot in enumerate(block.color_slots()):
-            if slot in overrides:
-                resolved[slot] = overrides[slot]
-            elif ordered_candidates:
-                resolved[slot] = ordered_candidates[idx % len(ordered_candidates)]
-        return resolved
+        return smart_map_palette_to_slots(
+            block.color_slots(),
+            block.slot_specs,
+            ordered_candidates,
+            overrides=overrides,
+        )
 
     def _refresh_place_block_coloring_bar(self) -> None:
         block = self.palette.active_placeable_block()

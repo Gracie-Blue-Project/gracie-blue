@@ -81,3 +81,6 @@ from gracie_blue.ui.designer_common.precision_controls import (
 from gracie_blue.ui.designer_common.precision_controls import (
     prompt_add_ruler_guide as prompt_add_ruler_guide,
 )
+from gracie_blue.ui.designer_common.slot_palette import (
+    DesignerPaletteWidget as DesignerPaletteWidget,
+)

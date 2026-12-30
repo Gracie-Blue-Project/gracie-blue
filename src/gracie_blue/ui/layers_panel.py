@@ -220,6 +220,7 @@ class LayersPanelWidget(QWidget):
         self.group_button.setProperty("compact", True)
         self.group_button.setProperty("compactBar", True)
         self.group_button.setFixedHeight(28)
+        self.group_button.setMaximumWidth(48)
         self.group_button.setToolTip("Group selected layers, or Ungroup the selected group")
         self.group_button.clicked.connect(self._on_group_button_clicked)
 

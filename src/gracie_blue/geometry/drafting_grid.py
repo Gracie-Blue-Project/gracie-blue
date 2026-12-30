@@ -867,6 +867,8 @@ def edge_detect_image_to_rgba(
     mag = np.hypot(gx, gy)
     peak = float(np.percentile(mag, 98.5))
     if peak <= 1e-4:
+        peak = float(np.max(mag))
+    if peak <= 1e-4:
         return None
     norm = np.clip((mag / peak) * max(0.25, float(strength)), 0.0, 1.0)
     alpha = np.where(norm > 0.22, (norm * 255.0), 0.0).astype(np.uint8)

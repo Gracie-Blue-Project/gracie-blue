@@ -160,6 +160,8 @@ class LibraryRepository(
             self._migrate_to_v5()
         if version < 6:
             self._migrate_to_v6()
+        if version < 7:
+            self._migrate_to_v7()
         self._ensure_block_size_columns()
         with self._conn:
             self._conn.execute(
@@ -392,6 +394,24 @@ class LibraryRepository(
                 )
                 """
             )
+            self._conn.execute("PRAGMA user_version = 6;")
+
+        self._run_migration_tx(_apply)
+
+    def _migrate_to_v7(self) -> None:
+        """Upgrade library.db to schema v7 (template slot_specs_json color role metadata)."""
+
+        def _apply() -> None:
+            for table in ("blocks", "fpp_patterns", "applique_motifs"):
+                existing_cols = {
+                    row["name"]
+                    for row in self._conn.execute(f"PRAGMA table_info({table})").fetchall()
+                }
+                if "slot_specs_json" not in existing_cols:
+                    self._conn.execute(
+                        f"ALTER TABLE {table} "
+                        "ADD COLUMN slot_specs_json TEXT NOT NULL DEFAULT '{}';"
+                    )
             self._conn.execute(f"PRAGMA user_version = {CURRENT_LIBRARY_SCHEMA_VERSION};")
 
         self._run_migration_tx(_apply)

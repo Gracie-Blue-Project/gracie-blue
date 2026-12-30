@@ -182,6 +182,14 @@ from gracie_blue.operations.sketch_matcher import (
     build_sketch_match_plan,
     format_fabric_shopping_list,
 )
+from gracie_blue.operations.slot_roles import (
+    hydrate_slot_fabrics_from_specs,
+    merge_slots_remap,
+    plan_slot_reduction,
+    resolve_or_create_slot_for_fabric,
+    slot_specs_from_fabrics,
+    smart_map_palette_to_slots,
+)
 from gracie_blue.operations.stash import (
     STASH_STATUS_LABELS,
     FabricStashComparison,
@@ -393,6 +401,12 @@ __all__ = [
     "find_sketch_fabrics_in_document",
     "format_length",
     "format_rotary_subcuts_text",
+    "hydrate_slot_fabrics_from_specs",
+    "merge_slots_remap",
+    "plan_slot_reduction",
+    "resolve_or_create_slot_for_fabric",
+    "slot_specs_from_fabrics",
+    "smart_map_palette_to_slots",
     "format_yardage_fraction",
     "generate_photo_fpp_pattern",
     "generate_photo_mosaic_quilt",

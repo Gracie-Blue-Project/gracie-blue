@@ -75,10 +75,11 @@ def is_text_input_focused(dialog: QWidget) -> bool:
 def build_tool_rail(palette: StudioPalette) -> tuple[QWidget, QVBoxLayout]:
     """Create the shared 46px vertical icon-first left tool rail."""
     tool_rail = QWidget()
+    tool_rail.setObjectName("StudioToolRail")
     tool_rail.setFixedWidth(46)
     tool_rail.setStyleSheet(
-        f"background-color: {palette.surface_bg}; "
-        f"border-right: 1px solid {palette.border};"
+        f"#StudioToolRail {{ background-color: {palette.surface_bg}; "
+        f"border-right: 1px solid {palette.border}; }}"
     )
     rail_layout = QVBoxLayout(tool_rail)
     rail_layout.setContentsMargins(6, 8, 6, 8)
@@ -130,9 +131,10 @@ def build_options_bar(
 ) -> tuple[QWidget, QHBoxLayout, QLabel]:
     """Create the top contextual options bar with the studio tool badge."""
     options_bar = QWidget()
+    options_bar.setObjectName("StudioOptionsBar")
     options_bar.setStyleSheet(
-        f"background-color: {palette.surface_bg}; "
-        f"border-bottom: 1px solid {palette.border};"
+        f"#StudioOptionsBar {{ background-color: {palette.surface_bg}; "
+        f"border-bottom: 1px solid {palette.border}; }}"
     )
     opt_layout = QHBoxLayout(options_bar)
     opt_layout.setContentsMargins(10, 5, 10, 5)
@@ -143,8 +145,9 @@ def build_options_bar(
     badge_bg = "#323742" if dark_mode else "#E2E8F0"
     badge_fg = "#F3F4F6" if dark_mode else "#1E293B"
     tool_badge.setStyleSheet(
-        f"font-weight: 600; padding: 3px 8px; border-radius: 3px; "
-        f"background-color: {badge_bg}; color: {badge_fg}; border: none;"
+        f"font-weight: 600; padding: 3px 8px; border-radius: 4px; "
+        f"background-color: {badge_bg}; color: {badge_fg}; "
+        f"border: 1px solid {palette.border};"
     )
     opt_layout.addWidget(tool_badge)
     return options_bar, opt_layout, tool_badge
@@ -157,16 +160,20 @@ def build_inspector_scroll(
 ) -> tuple[QScrollArea, QWidget, QVBoxLayout]:
     """Create the right scrollable inspector container with consistent studio styling."""
     inspector_scroll = QScrollArea()
+    inspector_scroll.setObjectName("StudioInspectorScroll")
     inspector_scroll.setWidgetResizable(True)
     inspector_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
     inspector_scroll.setMinimumWidth(min_width)
     inspector_scroll.setStyleSheet(
-        f"QScrollArea {{ background-color: {palette.surface_bg}; "
-        f"border: none; border-left: 1px solid {palette.border}; }}"
+        f"#StudioInspectorScroll {{ background-color: {palette.surface_bg}; "
+        f"border: 1px solid {palette.border}; border-radius: 6px; }}"
     )
 
     inspector_host = QWidget()
-    inspector_host.setStyleSheet(f"background-color: {palette.surface_bg};")
+    inspector_host.setObjectName("StudioInspectorHost")
+    inspector_host.setStyleSheet(
+        f"#StudioInspectorHost {{ background-color: {palette.surface_bg}; }}"
+    )
     right_layout = QVBoxLayout(inspector_host)
     right_layout.setContentsMargins(10, 8, 10, 10)
     right_layout.setSpacing(10)
@@ -266,9 +273,10 @@ def build_studio_footer(
 ) -> tuple[QWidget, QVBoxLayout, QLabel, QLabel]:
     """Create the shared studio footer containing status hint, zoom readout, and action row."""
     footer = QWidget()
+    footer.setObjectName("StudioFooter")
     footer.setStyleSheet(
-        f"background-color: {palette.surface_bg}; "
-        f"border-top: 1px solid {palette.border};"
+        f"#StudioFooter {{ background-color: {palette.surface_bg}; "
+        f"border-top: 1px solid {palette.border}; }}"
     )
     footer_layout = QVBoxLayout(footer)
     footer_layout.setContentsMargins(10, 6, 10, 8)
@@ -303,7 +311,11 @@ def style_slot_chip_button(
         f"QPushButton {{ background-color: {hex_col}; color: {text_color}; "
         f"padding: 0px; border: 1px solid {palette.border_strong}; "
         "border-radius: 3px; font-weight: 600; } "
-        f"QPushButton:checked {{ border: 2.5px solid {palette.accent}; }}"
+        f"QPushButton:hover {{ background-color: {hex_col}; color: {text_color}; "
+        f"border: 1.5px solid {palette.accent}; }} "
+        f"QPushButton:pressed, QPushButton:checked, QPushButton:checked:hover {{ "
+        f"background-color: {hex_col}; color: {text_color}; "
+        f"border: 2.5px solid {palette.accent}; }}"
     )
     prefix = f"{shortcut_hint} — " if shortcut_hint else ""
     btn.setToolTip(f"Slot {slot_num}: {label} ({prefix}right-click to pick fabric/color)")

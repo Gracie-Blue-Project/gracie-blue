@@ -5,7 +5,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass, field
 from typing import Literal
 
-from gracie_blue.models.assets import Point
+from gracie_blue.models.assets import Point, SlotSpec
 
 DEFAULT_SINGLE_GRID_LINE_COLOR: str = "#9AA3B0"
 LAYER_GRID_LINE_PALETTE: tuple[str, ...] = (
@@ -862,6 +862,7 @@ class FPPPattern:
     is_builtin: bool = False
     source_library_id: int | None = None
     created_at: str | None = None
+    slot_specs: dict[int, SlotSpec] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
         if not self.name or not self.name.strip():
@@ -871,6 +872,10 @@ class FPPPattern:
         sec_ids = [s.id for s in self.sections]
         if len(sec_ids) != len(set(sec_ids)):
             raise ValueError("FPPSection IDs within an FPPPattern must be unique.")
+        if self.slot_specs:
+            self.slot_specs = {
+                int(k): v for k, v in self.slot_specs.items() if int(k) >= 1
+            }
 
     @property
     def total_piece_count(self) -> int:

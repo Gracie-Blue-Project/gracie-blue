@@ -17,6 +17,7 @@ from PySide6.QtWidgets import (
 )
 
 from gracie_blue.ui.designer_common import (
+    DesignerPaletteWidget,
     build_inspector_scroll,
     configure_compact_combo,
     configure_wrapping_label,
@@ -225,6 +226,18 @@ class FPPInspectorMixin:
         fpp_paint_btns.addWidget(self.match_closest_fpp_btn, 1)
         fpp_paint_btns.addWidget(self.clear_fabric_override_btn)
         paint_layout.addLayout(fpp_paint_btns)
+
+        self.palette_widget = DesignerPaletteWidget(dark_mode=self._dark_mode, parent=self)
+        self.palette_widget.slot_selected.connect(self._select_slot_chip)
+        self.palette_widget.pick_slot_fabric_requested.connect(self.pick_slot_fabric)
+        self.palette_widget.paint_any_fabric_requested.connect(self.paint_with_any_fabric)
+        self.palette_widget.add_role_requested.connect(lambda: self.add_color_slot())
+        self.palette_widget.rename_role_requested.connect(self.rename_color_slot)
+        self.palette_widget.match_closest_requested.connect(self._on_match_slot_fabric)
+        self.palette_widget.merge_slot_requested.connect(self.merge_color_slot)
+        self.palette_widget.reduce_slots_requested.connect(self.reduce_color_slots)
+        self.palette_widget.reset_slots_requested.connect(self._on_reset_slots)
+        paint_layout.addWidget(self.palette_widget)
         right_layout.addWidget(self.paint_section)
 
         # 4. Reference Tracing Photo (collapsed until used; auto-expands when loaded!)

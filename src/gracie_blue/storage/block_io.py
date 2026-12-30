@@ -11,7 +11,13 @@ from pathlib import Path
 from typing import Any
 
 from gracie_blue.geometry.block_builder import polygon_signed_area
-from gracie_blue.models import Block, Patch, Point
+from gracie_blue.models import (
+    Block,
+    Patch,
+    Point,
+    deserialize_slot_specs,
+    serialize_slot_specs,
+)
 from gracie_blue.storage.project_io import load_project
 
 BLOCK_PACK_SCHEMA_VERSION = 1
@@ -564,6 +570,10 @@ def _block_to_pack_dict(block: Block) -> dict[str, Any]:
         pat_dict["is_builtin"] = block.fpp_pattern.is_builtin
         pat_dict["source_library_id"] = block.fpp_pattern.source_library_id
         out["fpp_pattern"] = pat_dict
+    if block.slot_specs:
+        serialized_specs = serialize_slot_specs(block.slot_specs)
+        if serialized_specs:
+            out["slot_specs"] = serialized_specs
     return out
 
 
@@ -616,6 +626,7 @@ def _block_from_pack_dict(data: dict[str, Any]) -> Block:
             min_height_in=float(raw_min_h) if raw_min_h is not None else None,
             patches=patches,
             fpp_pattern=fpp_pat,
+            slot_specs=deserialize_slot_specs(data.get("slot_specs")),
         )
     except (KeyError, TypeError, AttributeError, IndexError) as exc:
         raise ValueError(f"Invalid block pack data: {exc}") from exc

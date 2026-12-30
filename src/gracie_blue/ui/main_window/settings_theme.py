@@ -4,7 +4,7 @@ import base64
 import copy
 
 from PySide6.QtCore import QByteArray, Qt
-from PySide6.QtWidgets import QDockWidget, QInputDialog, QMessageBox, QTabBar
+from PySide6.QtWidgets import QDockWidget, QInputDialog, QMessageBox, QTabBar, QWidget
 
 from gracie_blue.models import (
     DisplayUnits,
@@ -75,6 +75,8 @@ class MainWindowSettingsMixin:
         self.history_panel.set_theme(resolved)
         self.tool_options.set_theme(resolved)
         self.properties_panel.set_theme(resolved)
+        if hasattr(self, "_refresh_stash_meter"):
+            self._refresh_stash_meter()
         self.action_theme_light.setChecked(resolved == "light")
         self.action_theme_dark.setChecked(resolved == "dark")
         self.preferences.theme = resolved
@@ -89,6 +91,7 @@ class MainWindowSettingsMixin:
                 action.setIcon(render_tool_icon(tool, dark_mode=dark_mode))
         self.action_design_block.setIcon(render_tool_icon("design_block", dark_mode=dark_mode))
         self.action_fpp_designer.setIcon(render_tool_icon("fpp_designer", dark_mode=dark_mode))
+        self.action_motif_designer.setIcon(render_tool_icon("motif_designer", dark_mode=dark_mode))
         self.action_fabric_manager.setIcon(render_tool_icon("fabric_manager", dark_mode=dark_mode))
         self.action_photo_to_quilt.setIcon(render_tool_icon("photo_quilt", dark_mode=dark_mode))
         self.action_stash_planner.setIcon(render_tool_icon("stash_planner", dark_mode=dark_mode))
@@ -107,13 +110,102 @@ class MainWindowSettingsMixin:
         self.action_zoom_out.setIcon(render_ui_icon("zoom_out", size=22, dark_mode=dark_mode))
         self.action_fit_view.setIcon(render_ui_icon("zoom_fit", size=22, dark_mode=dark_mode))
 
-    def _configure_dock_tab_bars(self) -> None:
-        """Ensure dock tab bars expand cleanly without eliding tab names."""
+    def _build_compact_dock_switchers(self) -> None:
+        """Create per-dock zero-scroll 2-row pill switchers shown in Compact workspace."""
+        from gracie_blue.ui.main_window.dock_switcher import CompactDockSwitcherBar
+
+        self._left_switcher_rows = (
+            (("Blocks", self.blocks_dock), ("FPP", self.fpp_dock), ("Motifs", self.motifs_dock)),
+            (
+                ("Fabrics", self.fabrics_dock),
+                ("Colors", self.colors_dock),
+                ("Palettes", self.palettes_dock),
+            ),
+        )
+        self._right_switcher_rows = (
+            (
+                ("Layers", self.layers_dock),
+                ("History", self.history_dock),
+                ("Inspector", self.properties_dock),
+            ),
+            (("Transform", self.transform_dock), ("Quilt", self.quilt_dock)),
+        )
+        self._compact_switchers: dict[str, CompactDockSwitcherBar] = {}
+        self._slim_titles: dict[str, QWidget] = {}
+        for dock in (
+            self.blocks_dock,
+            self.fpp_dock,
+            self.motifs_dock,
+            self.fabrics_dock,
+            self.colors_dock,
+            self.palettes_dock,
+        ):
+            sw = CompactDockSwitcherBar(self._left_switcher_rows, parent=dock)
+            sw.hide()
+            self._compact_switchers[dock.objectName()] = sw
+        for dock in (
+            self.layers_dock,
+            self.history_dock,
+            self.properties_dock,
+            self.transform_dock,
+            self.quilt_dock,
+        ):
+            sw = CompactDockSwitcherBar(self._right_switcher_rows, parent=dock)
+            sw.hide()
+            self._compact_switchers[dock.objectName()] = sw
+        # Keep representative references for tests & inspection
+        self.left_compact_switcher = self._compact_switchers[self.blocks_dock.objectName()]
+        self.right_compact_switcher = self._compact_switchers[self.layers_dock.objectName()]
+
+    def _sync_dock_chrome(self) -> None:
+        """Eliminate redundant title bars under tabs and show zero-scroll pills in Compact."""
+        if not hasattr(self, "_compact_switchers"):
+            return
+        is_compact = self._workspace_preset == "compact"
+        for dock in self._all_studio_docks().values():
+            key = dock.objectName()
+            switcher = self._compact_switchers.get(key)
+            if dock.isFloating():
+                if dock.titleBarWidget() is not None:
+                    dock.setTitleBarWidget(None)
+                if switcher is not None:
+                    switcher.hide()
+                continue
+            tabified = bool(self.tabifiedDockWidgets(dock))
+            if is_compact and tabified:
+                if switcher is not None and dock.titleBarWidget() is not switcher:
+                    dock.setTitleBarWidget(switcher)
+                if switcher is not None:
+                    switcher.show()
+                    switcher.sync_active_states()
+            elif tabified:
+                slim = self._slim_titles.get(key)
+                if slim is None:
+                    slim = QWidget(dock)
+                    slim.setFixedHeight(2)
+                    self._slim_titles[key] = slim
+                if dock.titleBarWidget() is not slim:
+                    dock.setTitleBarWidget(slim)
+                if switcher is not None:
+                    switcher.hide()
+            else:
+                if dock.titleBarWidget() is not None:
+                    dock.setTitleBarWidget(None)
+                if switcher is not None:
+                    switcher.hide()
+
         for tb in self.findChildren(QTabBar):
             if tb.parent() is self:
                 tb.setElideMode(Qt.TextElideMode.ElideNone)
                 tb.setExpanding(True)
                 tb.setUsesScrollButtons(True)
+                hide_bar = is_compact
+                tb.setMaximumHeight(0 if hide_bar else 16777215)
+                tb.setVisible(not hide_bar)
+
+    def _configure_dock_tab_bars(self) -> None:
+        """Ensure dock tab bars expand cleanly without eliding tab names."""
+        self._sync_dock_chrome()
 
     def _all_studio_docks(self) -> dict[str, QDockWidget]:
         return {
@@ -219,6 +311,9 @@ class MainWindowSettingsMixin:
         self.resizeDocks([self.blocks_dock, self.fabrics_dock], [270, 440], Qt.Orientation.Vertical)
         self.resizeDocks(
             [self.layers_dock, self.properties_dock], [240, 460], Qt.Orientation.Vertical
+        )
+        self.resizeDocks(
+            [self.blocks_dock, self.layers_dock], [262, 304], Qt.Orientation.Horizontal
         )
         self.blocks_dock.raise_()
         self.fabrics_dock.raise_()
@@ -400,6 +495,7 @@ class MainWindowSettingsMixin:
         self.action_toggle_rulers.setChecked(layout.show_rulers)
         self._workspace_preset = f"custom:{layout.name}"
         self._settings.setValue("ui/workspace", self._workspace_preset)
+        self._configure_dock_tab_bars()
         if hasattr(self, "workspace_menu"):
             self._rebuild_workspace_menu()
         self.statusBar().showMessage(f"Workspace: {layout.name}", 2500)

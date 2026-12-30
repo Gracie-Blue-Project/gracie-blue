@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import sqlite3
 
+from gracie_blue.models.assets import deserialize_slot_specs, serialize_slot_specs
 from gracie_blue.models.layers import FPPPattern, FPPPiece, FPPSection
 
 
@@ -89,6 +90,12 @@ class LibraryFPPMixin:
 
     @classmethod
     def _row_to_fpp_pattern(cls, row: sqlite3.Row) -> FPPPattern:
+        keys = row.keys()
+        raw_specs = row["slot_specs_json"] if "slot_specs_json" in keys else "{}"
+        try:
+            slot_specs = deserialize_slot_specs(json.loads(str(raw_specs or "{}")))
+        except (json.JSONDecodeError, TypeError, ValueError):
+            slot_specs = {}
         return FPPPattern(
             source_library_id=int(row["id"]),
             name=str(row["name"]),
@@ -98,17 +105,19 @@ class LibraryFPPMixin:
             notes=str(row["notes"] or ""),
             is_builtin=bool(row["is_builtin"]),
             created_at=row["created_at"],
+            slot_specs=slot_specs,
         )
 
     def add_fpp_pattern(self, pattern: FPPPattern) -> FPPPattern:
         sections_json = self._serialize_fpp_sections(pattern.sections)
+        slot_specs_json = json.dumps(serialize_slot_specs(pattern.slot_specs))
         with self._conn:
             cur = self._conn.execute(
                 """
                 INSERT INTO fpp_patterns (
-                    name, width_in, height_in, sections_json, notes, is_builtin
+                    name, width_in, height_in, sections_json, notes, is_builtin, slot_specs_json
                 )
-                VALUES (?, ?, ?, ?, ?, ?)
+                VALUES (?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     pattern.name.strip(),
@@ -117,6 +126,7 @@ class LibraryFPPMixin:
                     sections_json,
                     pattern.notes,
                     1 if pattern.is_builtin else 0,
+                    slot_specs_json,
                 ),
             )
             new_id = cur.lastrowid
@@ -127,11 +137,13 @@ class LibraryFPPMixin:
 
     def update_fpp_pattern(self, pattern_id: int, pattern: FPPPattern) -> FPPPattern:
         sections_json = self._serialize_fpp_sections(pattern.sections)
+        slot_specs_json = json.dumps(serialize_slot_specs(pattern.slot_specs))
         with self._conn:
             self._conn.execute(
                 """
                 UPDATE fpp_patterns
-                SET name = ?, width_in = ?, height_in = ?, sections_json = ?, notes = ?
+                SET name = ?, width_in = ?, height_in = ?, sections_json = ?, notes = ?,
+                    slot_specs_json = ?
                 WHERE id = ?
                 """,
                 (
@@ -140,6 +152,7 @@ class LibraryFPPMixin:
                     pattern.height_in,
                     sections_json,
                     pattern.notes,
+                    slot_specs_json,
                     pattern_id,
                 ),
             )

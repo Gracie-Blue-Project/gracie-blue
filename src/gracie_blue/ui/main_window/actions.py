@@ -570,7 +570,7 @@ class MainWindowActionsMixin:
 
         self.action_design_block = QAction("&Design New Block...", self)
         self.action_design_block.setIcon(render_tool_icon("design_block"))
-        self.action_design_block.setIconText("Block Designer")
+        self.action_design_block.setIconText("Blocks")
         self.action_design_block.setShortcut(QKeySequence("Ctrl+B"))
         self._set_action_help(
             self.action_design_block,
@@ -580,7 +580,7 @@ class MainWindowActionsMixin:
 
         self.action_fpp_designer = QAction("&FPP Designer Workshop…", self)
         self.action_fpp_designer.setIcon(render_tool_icon("fpp_designer"))
-        self.action_fpp_designer.setIconText("FPP Designer")
+        self.action_fpp_designer.setIconText("FPP")
         self.action_fpp_designer.setShortcut(QKeySequence("Ctrl+Alt+F"))
         self._set_action_help(
             self.action_fpp_designer,
@@ -653,9 +653,12 @@ class MainWindowActionsMixin:
         self.action_export_block_pack.triggered.connect(self._on_export_block_pack)
 
         self.action_motif_designer = QAction("Appliqué &Motif Designer...", self)
+        self.action_motif_designer.setIcon(render_tool_icon("motif_designer"))
+        self.action_motif_designer.setIconText("Motifs")
+        self.action_motif_designer.setShortcut(QKeySequence("Ctrl+Alt+M"))
         self._set_action_help(
             self.action_motif_designer,
-            "Open the dedicated Appliqué Motif Designer Workshop to craft layered Bezier motifs",
+            "Appliqué Motif Designer Workshop (Ctrl+Alt+M) — craft layered Bezier motifs",
         )
         self.action_motif_designer.triggered.connect(lambda: self.open_motif_designer())
 
@@ -689,7 +692,7 @@ class MainWindowActionsMixin:
 
         self.action_stash_planner = QAction("Smart Stash &Matcher && Planner...", self)
         self.action_stash_planner.setIcon(render_tool_icon("stash_planner"))
-        self.action_stash_planner.setIconText("Stash Planner")
+        self.action_stash_planner.setIconText("Stash")
         self.action_stash_planner.setShortcut(QKeySequence("Ctrl+Shift+M"))
         self._set_action_help(
             self.action_stash_planner,
@@ -720,7 +723,7 @@ class MainWindowActionsMixin:
 
         self.action_hero_palette = QAction("Extract Palette From &Hero Print...", self)
         self.action_hero_palette.setIcon(render_tool_icon("hero_palette"))
-        self.action_hero_palette.setIconText("Hero Palette")
+        self.action_hero_palette.setIconText("Hero")
         self._set_action_help(
             self.action_hero_palette,
             "Extract dominant colors from the selected fabric and suggest matching solids",
@@ -738,7 +741,7 @@ class MainWindowActionsMixin:
 
         self.action_photo_to_quilt = QAction("&Photo-to-Quilt Studio…", self)
         self.action_photo_to_quilt.setIcon(render_tool_icon("photo_quilt"))
-        self.action_photo_to_quilt.setIconText("Photo-to-Quilt")
+        self.action_photo_to_quilt.setIconText("Photo")
         self._set_action_help(
             self.action_photo_to_quilt,
             "Photo-to-Quilt Studio — convert a photo into a Mosaic/HST Quilt or FPP pattern",

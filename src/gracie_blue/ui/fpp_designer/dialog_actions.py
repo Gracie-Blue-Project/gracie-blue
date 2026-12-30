@@ -21,6 +21,11 @@ from gracie_blue.models import (
     is_sketch_fabric,
     make_sketch_fabric,
 )
+from gracie_blue.operations.slot_roles import (
+    merge_slots_remap,
+    plan_slot_reduction,
+    resolve_or_create_slot_for_fabric,
+)
 from gracie_blue.storage.pdf_import import render_pdf_page_to_png
 from gracie_blue.ui.designer_common import (
     MAX_QUICK_SLOT_CHIPS,
@@ -56,7 +61,11 @@ class FPPDialogActionsMixin:
             f"QPushButton {{ background-color: {hex_col}; color: #FFFFFF; "
             f"padding: 0px 2px; border: 1px solid {palette.border_strong}; "
             "border-radius: 3px; font-weight: 700; } "
-            f"QPushButton:checked {{ border: 2.5px solid {palette.text_primary}; }}"
+            f"QPushButton:hover {{ background-color: {hex_col}; color: #FFFFFF; "
+            f"border: 1.5px solid {palette.text_primary}; }} "
+            f"QPushButton:pressed, QPushButton:checked, QPushButton:checked:hover {{ "
+            f"background-color: {hex_col}; color: #FFFFFF; "
+            f"border: 2.5px solid {palette.text_primary}; }}"
         )
         cbtn.clicked.connect(lambda _c=False, s=sec: self._select_section_chip(s))
         return cbtn
@@ -239,6 +248,111 @@ class FPPDialogActionsMixin:
 
     def _on_add_slot_from_bar(self) -> None:
         self.add_color_slot(switch_tool=True)
+
+    def paint_with_any_fabric(self) -> int | None:
+        """Open picker and auto-reuse or create a color role for the chosen fabric/color."""
+        slot = int(self.slot_combo.currentData() or 1)
+        cur = self._active_fabric_override or self._slot_fabrics.get(slot)
+        dlg = FabricColorPickerDialog(
+            fabrics=self._fabrics,
+            current_fabric=cur,
+            current_color_hex=cur.color_hex if cur is not None else slot_default_color_hex(slot),
+            stash_ids=self._stash_ids,
+            title="Paint Any Fabric or Color (Auto-Role)",
+            dark_mode=self._dark_mode,
+            parent=self,
+        )
+        if dlg.exec() != QDialog.DialogCode.Accepted:
+            return None
+        chosen = dlg.selected_fabric()
+        if chosen is None:
+            return None
+        slot_num, created = resolve_or_create_slot_for_fabric(self._slot_fabrics, chosen)
+        if not is_sketch_fabric(chosen):
+            self._fabrics_by_name[chosen.name] = chosen
+        if slot_num > self._slot_count:
+            self._slot_count = slot_num
+            self._rebuild_slot_controls(active_slot=slot_num)
+        self._select_slot_chip(slot_num)
+        self.canvas.rebuild()
+        verb = "Created" if created else "Reused"
+        self.hint_label.setText(f"{verb} Slot {slot_num}: {chosen.name}")
+        return slot_num
+
+    def rename_color_slot(self, slot: int, label: str) -> None:
+        s = max(1, int(slot))
+        cleaned = label.strip()
+        if cleaned:
+            self._slot_labels[s] = cleaned
+        else:
+            self._slot_labels.pop(s, None)
+        self._sync_paint_ui()
+
+    def merge_color_slot(self, source_slot: int, target_slot: int) -> bool:
+        remap = merge_slots_remap([source_slot], target_slot)
+        if not remap:
+            return False
+        changed = self._state.remap_color_slots(remap, clear_fabric_override=True)
+        self._select_slot_chip(max(1, int(target_slot)))
+        self.canvas.rebuild()
+        self._sync_ui_from_state()
+        self.hint_label.setText(f"Merged Slot {source_slot} into Slot {target_slot}.")
+        return changed
+
+    def reduce_color_slots(self, target_count: int) -> dict[int, int]:
+        used = sorted({p.color_slot for p in self._state.pieces})
+        slot_hexes = {
+            s: (
+                self._slot_fabrics[s].color_hex
+                if s in self._slot_fabrics
+                else slot_default_color_hex(s)
+            )
+            for s in used
+        }
+        remap = plan_slot_reduction(used, slot_hexes, target_count)
+        if not remap:
+            return {}
+        self._state.remap_color_slots(remap, clear_fabric_override=True)
+        cur = int(self.slot_combo.currentData() or 1)
+        if cur in remap:
+            self._select_slot_chip(remap[cur])
+        self.canvas.rebuild()
+        self._sync_ui_from_state()
+        remaining_count = len({p.color_slot for p in self._state.pieces})
+        self.hint_label.setText(
+            f"Reduced {len(used)} color roles down to {remaining_count}."
+        )
+        return remap
+
+    def _on_match_slot_fabric(self, slot: int) -> None:
+        cur = self._slot_fabrics.get(slot)
+        if cur is None or not self._fabrics:
+            return
+        dlg = MatchClosestFabricsDialog(
+            target_color_hex=cur.color_hex,
+            target_label=f"Slot {slot}: {cur.name}",
+            library_fabrics=self._fabrics,
+            stash_ids=self._stash_ids,
+            exclude_name=None if is_sketch_fabric(cur) else cur.name,
+            accept_button_text=f"Assign to Slot {slot}",
+            dark_mode=self._dark_mode,
+            parent=self,
+        )
+        if dlg.exec() == QDialog.DialogCode.Accepted:
+            matched = dlg.selected_fabric()
+            if matched is not None:
+                self.set_slot_fabric(slot, matched)
+
+    def _on_reset_slots(self) -> None:
+        self._slot_labels.clear()
+        self._active_fabric_override = None
+        for s_num in range(1, self._slot_count + 1):
+            self._slot_fabrics[s_num] = make_sketch_fabric(
+                slot_default_color_hex(s_num),
+                slot_default_name(s_num),
+            )
+        self.canvas.rebuild()
+        self._sync_paint_ui()
 
     def _on_quick_slot_combo_changed(self) -> None:
         slot = int(self.quick_slot_combo.currentData() or 1)

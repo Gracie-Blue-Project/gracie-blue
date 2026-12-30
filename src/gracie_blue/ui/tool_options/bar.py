@@ -4,6 +4,7 @@ from PySide6.QtCore import QSize, Signal
 from PySide6.QtWidgets import (
     QHBoxLayout,
     QLabel,
+    QMenu,
     QPushButton,
     QStackedWidget,
     QWidget,
@@ -20,13 +21,29 @@ from gracie_blue.ui.icons import (
     render_fpp_pattern_icon,
     render_ui_icon,
 )
-from gracie_blue.ui.theme import ThemeName
+from gracie_blue.ui.theme import ThemeName, get_studio_palette
 from gracie_blue.ui.tool_options.common import (
     TOOL_TITLES,
     FreeformDrawMode,
     RotateClickAction,
 )
 from gracie_blue.ui.tool_options.pages import ToolOptionsPagesMixin
+
+
+class _ActivePageStackedWidget(QStackedWidget):
+    """QStackedWidget whose sizeHint tracks only the currently active tool page."""
+
+    def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.currentChanged.connect(lambda _idx: self.updateGeometry())
+
+    def sizeHint(self) -> QSize:
+        cur = self.currentWidget()
+        return cur.sizeHint() if cur is not None else super().sizeHint()
+
+    def minimumSizeHint(self) -> QSize:
+        cur = self.currentWidget()
+        return cur.minimumSizeHint() if cur is not None else super().minimumSizeHint()
 
 
 class ToolOptionsBar(ToolOptionsPagesMixin, QWidget):
@@ -86,7 +103,7 @@ class ToolOptionsBar(ToolOptionsPagesMixin, QWidget):
         self._apply_badge_style()
         root.addWidget(self.tool_badge)
 
-        self.stack = QStackedWidget(self)
+        self.stack = _ActivePageStackedWidget(self)
         root.addWidget(self.stack, 1)
 
         self._build_place_page()
@@ -118,16 +135,13 @@ class ToolOptionsBar(ToolOptionsPagesMixin, QWidget):
         self._refresh_icons()
 
     def _apply_badge_style(self) -> None:
-        if self._dark_mode:
-            self.tool_badge.setStyleSheet(
-                "font-weight: 600; padding: 3px 8px; border-radius: 3px; "
-                "background-color: #323742; color: #F3F4F6;"
-            )
-        else:
-            self.tool_badge.setStyleSheet(
-                "font-weight: 600; padding: 3px 8px; border-radius: 3px; "
-                "background-color: #E5E7EB; color: #111827;"
-            )
+        pal = get_studio_palette("dark" if self._dark_mode else "light")
+        badge_bg = "#323742" if self._dark_mode else "#E2E8F0"
+        self.tool_badge.setStyleSheet(
+            f"font-weight: 600; padding: 3px 8px; border-radius: 4px; "
+            f"background-color: {badge_bg}; color: {pal.text_primary}; "
+            f"border: 1px solid {pal.border};"
+        )
 
     def _refresh_icons(self) -> None:
         dm = self._dark_mode
@@ -324,26 +338,57 @@ class ToolOptionsBar(ToolOptionsPagesMixin, QWidget):
         slot_fabrics: dict[int, Fabric],
         variants: list[QuiltBlockVariant],
     ) -> None:
-        """Update Place Block slot chips, Cycle button, and auto-detected Quilt Variants."""
-        slots = block.color_slots()[: len(self.place_slot_buttons)] if block is not None else []
-        self._active_place_slot_count = len(slots)
+        """Update Place Block slot chips, overflow menu, Cycle button, and Quilt Variants."""
+        all_slots = block.color_slots() if block is not None else []
+        inline_limit = len(self.place_slot_buttons)
+        inline_slots = all_slots[:inline_limit]
+        overflow_slots = all_slots[inline_limit:]
+        self._active_place_slot_count = len(all_slots)
         self._active_place_variant_count = len(variants)
+        specs = block.slot_specs if block is not None else {}
 
         for idx, sbtn in enumerate(self.place_slot_buttons):
-            if idx < len(slots):
-                slot_num = slots[idx]
+            if idx < len(inline_slots):
+                slot_num = inline_slots[idx]
                 sbtn.setProperty("colorSlot", slot_num)
+                spec = specs.get(slot_num)
+                role_prefix = f"{spec.label} — " if (spec is not None and spec.label) else ""
                 fab = slot_fabrics.get(slot_num)
                 if fab is not None:
                     sbtn.setIcon(render_fabric_icon(fab, 18))
                     sbtn.setToolTip(
-                        f"Slot {slot_num}: {fab.name} ({fab.color_hex}) — click to pick "
-                        "any Library Fabric or Sketch Color"
+                        f"Slot {slot_num}: {role_prefix}{fab.name} ({fab.color_hex}) — click to "
+                        "pick any Library Fabric or Sketch Color"
                     )
                 else:
-                    sbtn.setToolTip(f"Slot {slot_num} — click to pick fabric or sketch color")
+                    sbtn.setToolTip(
+                        f"Slot {slot_num}: {role_prefix}click to pick fabric or sketch color"
+                    )
             else:
                 sbtn.setProperty("colorSlot", None)
+
+        if overflow_slots:
+            menu = QMenu(self.place_more_slots_button)
+            for slot_num in overflow_slots:
+                spec = specs.get(slot_num)
+                role_lbl = spec.label if (spec is not None and spec.label) else ""
+                fab = slot_fabrics.get(slot_num)
+                fab_lbl = fab.name if fab is not None else "Unassigned"
+                title = (
+                    f"Slot {slot_num} · {role_lbl}: {fab_lbl}"
+                    if role_lbl
+                    else f"Slot {slot_num}: {fab_lbl}"
+                ).replace("&", "&&")
+                act = menu.addAction(title)
+                if fab is not None:
+                    act.setIcon(render_fabric_icon(fab, 16))
+                act.triggered.connect(
+                    lambda _c=False, s=slot_num: self.place_slot_pick_requested.emit(s)
+                )
+            self.place_more_slots_button.setText(f"+{len(overflow_slots)} ▾")
+            self.place_more_slots_button.setMenu(menu)
+        else:
+            self.place_more_slots_button.setMenu(None)
 
         self._syncing = True
         try:
@@ -352,7 +397,7 @@ class ToolOptionsBar(ToolOptionsPagesMixin, QWidget):
                 self.place_variants_combo.addItem(f"Quilt Variants ({len(variants)})", None)
                 active_sig = tuple(
                     (s, slot_fabrics[s].name, slot_fabrics[s].color_hex.upper())
-                    for s in slots
+                    for s in all_slots
                     if s in slot_fabrics
                 )
                 matched_idx = 0
@@ -361,7 +406,7 @@ class ToolOptionsBar(ToolOptionsPagesMixin, QWidget):
                     self.place_variants_combo.addItem(ico, variant.label, variant.slot_fabrics)
                     v_sig = tuple(
                         (s, variant.slot_fabrics[s].name, variant.slot_fabrics[s].color_hex.upper())
-                        for s in slots
+                        for s in all_slots
                         if s in variant.slot_fabrics
                     )
                     if v_sig == active_sig and matched_idx == 0:
@@ -373,9 +418,13 @@ class ToolOptionsBar(ToolOptionsPagesMixin, QWidget):
 
     def _sync_place_coloring_visibility(self) -> None:
         show_block_colors = (not self._fabric_grid_mode) and self._active_place_slot_count > 0
+        inline_limit = len(self.place_slot_buttons)
         self.place_colors_label.setVisible(show_block_colors)
         for idx, sbtn in enumerate(self.place_slot_buttons):
             sbtn.setVisible(show_block_colors and idx < self._active_place_slot_count)
+        self.place_more_slots_button.setVisible(
+            show_block_colors and self._active_place_slot_count > inline_limit
+        )
         self.place_cycle_slots_button.setVisible(
             show_block_colors and self._active_place_slot_count >= 2
         )

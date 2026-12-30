@@ -137,6 +137,80 @@ class Fabric:
 
 
 @dataclass
+class SlotSpec:
+    """Optional template-level metadata describing a color/fabric role slot."""
+
+    label: str = ""
+    default_hex: str = ""
+    default_fabric_name: str = ""
+
+    def __post_init__(self) -> None:
+        self.label = str(self.label).strip()
+        self.default_fabric_name = str(self.default_fabric_name).strip()
+        raw_hex = str(self.default_hex).strip()
+        if not raw_hex:
+            self.default_hex = ""
+        else:
+            cleaned = raw_hex.lstrip("#")
+            if len(cleaned) == 3:
+                cleaned = "".join(ch * 2 for ch in cleaned)
+            if len(cleaned) != 6:
+                raise ValueError(f"Invalid SlotSpec hex color: {raw_hex!r}")
+            try:
+                int(cleaned, 16)
+            except ValueError as exc:
+                raise ValueError(f"Invalid SlotSpec hex color: {raw_hex!r}") from exc
+            self.default_hex = f"#{cleaned.upper()}"
+
+
+def serialize_slot_specs(specs: dict[int, SlotSpec]) -> dict[str, dict[str, str]]:
+    """Serialize template slot specs to a compact JSON-friendly mapping."""
+    out: dict[str, dict[str, str]] = {}
+    for slot_num in sorted(specs):
+        s = int(slot_num)
+        if s < 1:
+            continue
+        spec = specs[slot_num]
+        entry: dict[str, str] = {}
+        if spec.label:
+            entry["label"] = spec.label
+        if spec.default_hex:
+            entry["default_hex"] = spec.default_hex
+        if spec.default_fabric_name:
+            entry["default_fabric_name"] = spec.default_fabric_name
+        if entry:
+            out[str(s)] = entry
+    return out
+
+
+def deserialize_slot_specs(raw: object) -> dict[int, SlotSpec]:
+    """Tolerantly deserialize template slot specs from JSON/dict input."""
+    if not isinstance(raw, dict):
+        return {}
+    out: dict[int, SlotSpec] = {}
+    for k, v in raw.items():
+        if not isinstance(v, dict):
+            continue
+        try:
+            slot_num = int(k)
+        except (TypeError, ValueError):
+            continue
+        if slot_num < 1:
+            continue
+        try:
+            spec = SlotSpec(
+                label=str(v.get("label", "") or ""),
+                default_hex=str(v.get("default_hex", "") or ""),
+                default_fabric_name=str(v.get("default_fabric_name", "") or ""),
+            )
+        except ValueError:
+            continue
+        if spec.label or spec.default_hex or spec.default_fabric_name:
+            out[slot_num] = spec
+    return out
+
+
+@dataclass
 class Patch:
     patch_index: int
     points: list[Point]
@@ -182,6 +256,7 @@ class Block:
     suggested_height_in: float | None = None
     min_height_in: float | None = None
     fpp_pattern: FPPPattern | None = None
+    slot_specs: dict[int, SlotSpec] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
         if not self.name or not self.name.strip():
@@ -207,6 +282,10 @@ class Block:
             self.min_height_in = float(self.min_height_in)
             if self.min_height_in <= 0:
                 raise ValueError("min_height_in must be positive.")
+        if self.slot_specs:
+            self.slot_specs = {
+                int(k): v for k, v in self.slot_specs.items() if int(k) >= 1
+            }
 
     @property
     def is_fpp(self) -> bool:
@@ -535,6 +614,7 @@ class AppliqueMotif:
     is_builtin: bool = False
     source_library_id: int | None = None
     created_at: str | None = None
+    slot_specs: dict[int, SlotSpec] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
         self.name = self.name.strip()
@@ -554,6 +634,10 @@ class AppliqueMotif:
                 seen_tags.add(ct.lower())
                 cleaned_tags.append(ct)
         self.tags = cleaned_tags
+        if self.slot_specs:
+            self.slot_specs = {
+                int(k): v for k, v in self.slot_specs.items() if int(k) >= 1
+            }
 
     def color_slots(self) -> list[int]:
         """Return sorted distinct color slot indices referenced by this motif."""

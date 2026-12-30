@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from PySide6.QtCore import QSize, Qt, Signal
 from PySide6.QtWidgets import (
+    QGridLayout,
     QHBoxLayout,
     QLabel,
     QLineEdit,
@@ -37,7 +38,8 @@ class MotifsTabWidget(QWidget):
         header_row = QHBoxLayout()
         header_row.setContentsMargins(0, 0, 0, 0)
         header_row.setSpacing(4)
-        self.header_label = QLabel("Appliqué Motifs")
+        self.header_label = QLabel("Motifs")
+        self.header_label.setMinimumWidth(0)
         self.header_label.setStyleSheet("font-weight: 600;")
 
         self.design_btn = QPushButton("+ Design…")
@@ -69,27 +71,32 @@ class MotifsTabWidget(QWidget):
         self.motif_list.itemDoubleClicked.connect(lambda _item: self._on_stamp_clicked())
         root.addWidget(self.motif_list, 1)
 
-        footer_row = QHBoxLayout()
-        footer_row.setContentsMargins(0, 0, 0, 0)
-        footer_row.setSpacing(4)
+        footer_grid = QGridLayout()
+        footer_grid.setContentsMargins(0, 0, 0, 0)
+        footer_grid.setHorizontalSpacing(4)
+        footer_grid.setVerticalSpacing(4)
         self.edit_btn = QPushButton("Edit")
         self.edit_btn.setProperty("compact", True)
+        self.edit_btn.setMinimumWidth(0)
         self.edit_btn.clicked.connect(self._on_edit_clicked)
         self.delete_btn = QPushButton("Delete")
+        self.delete_btn.setToolTip("Delete selected motif")
         self.delete_btn.setProperty("compact", True)
+        self.delete_btn.setMinimumWidth(0)
         self.delete_btn.clicked.connect(self._on_delete_clicked)
         self.import_btn = QPushButton("Import")
         self.import_btn.setProperty("compact", True)
+        self.import_btn.setMinimumWidth(0)
         self.import_btn.clicked.connect(self.import_pack_requested.emit)
         self.export_btn = QPushButton("Export")
         self.export_btn.setProperty("compact", True)
+        self.export_btn.setMinimumWidth(0)
         self.export_btn.clicked.connect(self.export_pack_requested.emit)
-        footer_row.addWidget(self.edit_btn)
-        footer_row.addWidget(self.delete_btn)
-        footer_row.addStretch(1)
-        footer_row.addWidget(self.import_btn)
-        footer_row.addWidget(self.export_btn)
-        root.addLayout(footer_row)
+        footer_grid.addWidget(self.edit_btn, 0, 0)
+        footer_grid.addWidget(self.delete_btn, 0, 1)
+        footer_grid.addWidget(self.import_btn, 1, 0)
+        footer_grid.addWidget(self.export_btn, 1, 1)
+        root.addLayout(footer_grid)
 
     def set_motifs(self, motifs: list[AppliqueMotif]) -> None:
         self._motifs = list(motifs)

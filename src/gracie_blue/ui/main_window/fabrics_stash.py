@@ -222,10 +222,13 @@ class MainWindowFabricsStashMixin:
         self.value_distribution_bar.set_distribution(
             compute_quilt_value_distribution(self._document, report=report)
         )
+        is_dark = getattr(self, "_theme", "light") == "dark"
         if not report.entries:
             self.stash_meter_button.setText("Stash: —")
+            border_col = "#505666" if is_dark else "#D6D3CD"
             self.stash_meter_button.setStyleSheet(
-                "QPushButton { padding: 1px 8px; border-radius: 3px; font-weight: 600; }"
+                f"QPushButton {{ padding: 1px 8px; border-radius: 4px; font-weight: 600; "
+                f"border: 1px solid {border_col}; }}"
             )
             return
 
@@ -235,19 +238,31 @@ class MainWindowFabricsStashMixin:
         short = sum(1 for item in comp.items if item.status == "short")
 
         if covered == total:
-            bg, fg = "#DCFCE7", "#166534"
+            bg, fg, bdr = (
+                ("#14532D", "#BBF7D0", "#22C55E")
+                if is_dark
+                else ("#DCFCE7", "#166534", "#86EFAC")
+            )
             label = f"Stash: {covered}/{total} covered"
         elif covered > 0 or short > 0:
-            bg, fg = "#FEF3C7", "#92400E"
+            bg, fg, bdr = (
+                ("#78350F", "#FDE68A", "#F59E0B")
+                if is_dark
+                else ("#FEF3C7", "#92400E", "#FCD34D")
+            )
             label = f"Stash: {covered}/{total} covered"
         else:
-            bg, fg = "#FEE2E2", "#991B1B"
+            bg, fg, bdr = (
+                ("#7F1D1D", "#FECACA", "#EF4444")
+                if is_dark
+                else ("#FEE2E2", "#991B1B", "#FCA5A5")
+            )
             label = f"Stash: 0/{total} covered"
 
         self.stash_meter_button.setText(label)
         self.stash_meter_button.setStyleSheet(
-            f"QPushButton {{ background-color: {bg}; color: {fg}; border: none; "
-            "padding: 2px 8px; border-radius: 3px; font-weight: 600; }"
+            f"QPushButton {{ background-color: {bg}; color: {fg}; "
+            f"border: 1px solid {bdr}; padding: 1px 8px; border-radius: 4px; font-weight: 600; }}"
         )
 
     def _on_quick_stash_add(

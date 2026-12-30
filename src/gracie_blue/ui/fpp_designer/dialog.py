@@ -28,6 +28,10 @@ from gracie_blue.models import (
     FPPPattern,
     is_sketch_fabric,
 )
+from gracie_blue.operations.slot_roles import (
+    hydrate_slot_fabrics_from_specs,
+    slot_specs_from_fabrics,
+)
 from gracie_blue.ui.designer_common import (
     MAX_QUICK_SLOT_CHIPS,
     DraftingGridPicker,
@@ -42,7 +46,6 @@ from gracie_blue.ui.designer_common import (
     configure_compact_combo,
     fit_dialog_to_screen,
     is_text_input_focused,
-    make_default_slot_fabrics,
     make_icon_action_button,
     make_tool_rail_button,
     slot_default_color_hex,
@@ -101,10 +104,14 @@ class FPPDesignerDialog(FPPInspectorMixin, FPPDialogActionsMixin, QDialog):
         else:
             self._state = FPPDesignerState()
 
-        self._slot_count: int = max(
-            6, max((p.color_slot for p in self._state.pieces), default=6)
+        used_slots = [p.color_slot for p in self._state.pieces]
+        init_specs = initial_pattern.slot_specs if initial_pattern is not None else {}
+        self._slot_fabrics, self._slot_labels, self._slot_count = hydrate_slot_fabrics_from_specs(
+            init_specs,
+            used_slots,
+            self._fabrics,
+            min_slots=6,
         )
-        self._slot_fabrics: dict[int, Fabric] = make_default_slot_fabrics(self._slot_count)
 
         self._available_sections: list[str] = sorted(
             {"A", "B", "C", "D", "E", "F"} | set(self._state.section_labels()),
@@ -695,6 +702,17 @@ class FPPDesignerDialog(FPPInspectorMixin, FPPDialogActionsMixin, QDialog):
             else ""
         )
         self.canvas.set_active_paint(slot, fab_name)
+        usage: dict[int, int] = {}
+        for piece in self._state.pieces:
+            usage[piece.color_slot] = usage.get(piece.color_slot, 0) + 1
+        self.palette_widget.refresh(
+            self._slot_count,
+            slot,
+            self._slot_fabrics,
+            self._slot_labels,
+            usage,
+            has_library=bool(self._fabrics),
+        )
 
     @property
     def designer_state(self) -> FPPDesignerState:
@@ -717,7 +735,11 @@ class FPPDesignerDialog(FPPInspectorMixin, FPPDialogActionsMixin, QDialog):
         self._state.width_in = self.width_spin.value()
         self._state.height_in = self.height_spin.value()
         self._state.notes = self.notes_edit.text().strip()
-        return self._state.to_pattern()
+        pat = self._state.to_pattern()
+        pat.slot_specs = slot_specs_from_fabrics(
+            pat.color_slots(), self._slot_fabrics, self._slot_labels
+        )
+        return pat
 
     def set_tool(self, tool: FPPEditorTool) -> None:
         self.canvas.set_tool(tool)
@@ -814,6 +836,7 @@ class FPPDesignerDialog(FPPInspectorMixin, FPPDialogActionsMixin, QDialog):
 
     def _sync_ui_from_state(self) -> None:
         self._sync_available_sections()
+        self._sync_paint_ui()
         self.undo_btn.setEnabled(self._state.can_undo)
         self.redo_btn.setEnabled(self._state.can_redo)
         validations = self._state.validate_all_sections()

@@ -15,10 +15,13 @@ from gracie_blue.models.assets import (
     MotifPiece,
     Patch,
     Point,
+    SlotSpec,
     block_boundary_polygon,
+    deserialize_slot_specs,
     is_sketch_fabric,
     make_sketch_fabric,
     normalize_hex_color,
+    serialize_slot_specs,
 )
 from gracie_blue.models.document import (
     CANVAS_BACKGROUND_MODES,
@@ -194,6 +197,7 @@ __all__ = [
     "QuiltingStitchStyle",
     "RectBounds",
     "ReferenceLayer",
+    "SlotSpec",
     "StashCutKind",
     "StashItem",
     "StashTransaction",
@@ -203,9 +207,11 @@ __all__ = [
     "block_boundary_polygon",
     "border_patch_override_key",
     "cutting_strip_key",
+    "deserialize_slot_specs",
     "is_sketch_fabric",
     "make_sketch_fabric",
     "normalize_hex_color",
     "resolve_grid_line_color",
+    "serialize_slot_specs",
     "should_show_grid_color_badge",
 ]

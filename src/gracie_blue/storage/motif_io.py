@@ -5,7 +5,11 @@ import os
 import tempfile
 from pathlib import Path
 
-from gracie_blue.models.assets import AppliqueMotif
+from gracie_blue.models.assets import (
+    AppliqueMotif,
+    deserialize_slot_specs,
+    serialize_slot_specs,
+)
 from gracie_blue.storage.library.motifs import (
     deserialize_motif_piece,
     serialize_motif_piece,
@@ -33,6 +37,11 @@ def export_motif_pack(motifs: list[AppliqueMotif], path: Path | str) -> Path:
                         "symmetry_mode": m.symmetry_mode,
                         "tags": list(m.tags),
                         "pieces": [serialize_motif_piece(p) for p in m.pieces],
+                        **(
+                            {"slot_specs": serialize_slot_specs(m.slot_specs)}
+                            if m.slot_specs and serialize_slot_specs(m.slot_specs)
+                            else {}
+                        ),
                     }
                     for m in motifs
                 ],
@@ -104,6 +113,7 @@ def import_motif_pack(path: Path | str) -> list[AppliqueMotif]:
                     symmetry_mode=str(item.get("symmetry_mode", "none")),
                     tags=[str(t) for t in raw_tags],
                     is_builtin=False,
+                    slot_specs=deserialize_slot_specs(item.get("slot_specs")),
                 )
             )
     except (KeyError, TypeError, AttributeError, IndexError) as exc:

@@ -5,7 +5,8 @@ from pathlib import Path
 from PySide6.QtWidgets import QFileDialog, QMessageBox
 
 from gracie_blue.geometry.applique_motif import stamp_motif_to_freeform_polygons
-from gracie_blue.models import AppliqueMotif, Fabric, FreeformPolygon
+from gracie_blue.models import AppliqueMotif, Fabric, FreeformPolygon, make_sketch_fabric
+from gracie_blue.operations.slot_roles import smart_map_palette_to_slots
 from gracie_blue.storage import export_motif_pack, import_motif_pack
 from gracie_blue.ui.motif_designer import AppliqueMotifDesignerDialog
 
@@ -21,7 +22,11 @@ class MainWindowMotifsMixin:
     def open_motif_designer(self, motif_id: int | None = None) -> AppliqueMotif | None:
         """Open the dedicated Appliqué Motif Designer Workshop dialog."""
         existing = self._library_repo.get_motif(motif_id) if motif_id is not None else None
-        dlg = AppliqueMotifDesignerDialog(initial_motif=existing, parent=self)
+        dlg = AppliqueMotifDesignerDialog(
+            initial_motif=existing,
+            fabrics=self._library_repo.list_fabrics(),
+            parent=self,
+        )
         if dlg.exec() != dlg.DialogCode.Accepted:
             return None
         draft = dlg.result_motif()
@@ -31,6 +36,7 @@ class MainWindowMotifsMixin:
         if (
             existing is not None
             and not existing.is_builtin
+            and not dlg.save_as_new
             and existing.source_library_id is not None
         ):
             saved = self._library_repo.update_motif(existing.source_library_id, draft)
@@ -39,12 +45,38 @@ class MainWindowMotifsMixin:
         self.refresh_applique_motifs()
         self.palette.motifs_tab.select_motif_by_name(saved.name)
         self.statusBar().showMessage(f"Saved appliqué motif '{saved.name}'", 3000)
+        if dlg.stamp_after_save and saved.source_library_id is not None:
+            self.stamp_motif_to_active_canvas(saved.source_library_id)
         return saved
 
     def _default_motif_slot_fabrics(self, motif: AppliqueMotif) -> dict[int, str]:
         slots = motif.color_slots()
         if not slots:
             return {}
+        if motif.slot_specs:
+            lib_by_name = {
+                f.name.strip().lower(): f for f in self._library_repo.list_fabrics()
+            }
+            mapping: dict[int, str] = {}
+            for slot in slots:
+                spec = motif.slot_specs.get(slot)
+                if spec is None:
+                    continue
+                matched = (
+                    lib_by_name.get(spec.default_fabric_name.strip().lower())
+                    if spec.default_fabric_name
+                    else None
+                )
+                if matched is not None:
+                    mapping[slot] = self._ensure_document_fabric_key(matched)
+                elif spec.default_hex:
+                    fab = make_sketch_fabric(
+                        spec.default_hex, spec.label or f"Slot {slot}"
+                    )
+                    mapping[slot] = self._ensure_document_fabric_key(fab)
+            if len(mapping) == len(slots):
+                return mapping
+
         candidates: list[Fabric] = []
         sel_fab = self.palette.selected_fabric()
         if sel_fab is not None:
@@ -58,12 +90,11 @@ class MainWindowMotifsMixin:
                     candidates.append(lib_fab)
                 if len(candidates) >= max(slots):
                     break
-        mapping: dict[int, str] = {}
-        for idx, slot in enumerate(slots):
-            if candidates:
-                fab = candidates[idx % len(candidates)]
-                mapping[slot] = self._ensure_document_fabric_key(fab)
-        return mapping
+        resolved = smart_map_palette_to_slots(slots, motif.slot_specs, candidates)
+        return {
+            slot: self._ensure_document_fabric_key(fab)
+            for slot, fab in resolved.items()
+        }
 
     def stamp_motif_to_active_canvas(
         self,

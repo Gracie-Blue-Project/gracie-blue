@@ -10,7 +10,13 @@ import zipfile
 from pathlib import Path
 from typing import Any
 
-from gracie_blue.models.assets import Block, Fabric, Patch
+from gracie_blue.models.assets import (
+    Block,
+    Fabric,
+    Patch,
+    deserialize_slot_specs,
+    serialize_slot_specs,
+)
 from gracie_blue.models.document import (
     CURRENT_SCHEMA_VERSION,
     CanvasBackgroundSpec,
@@ -165,6 +171,10 @@ def _serialize_block(block: Block) -> dict[str, Any]:
         pat_dict["is_builtin"] = block.fpp_pattern.is_builtin
         pat_dict["source_library_id"] = block.fpp_pattern.source_library_id
         out["fpp_pattern"] = pat_dict
+    if block.slot_specs:
+        serialized_specs = serialize_slot_specs(block.slot_specs)
+        if serialized_specs:
+            out["slot_specs"] = serialized_specs
     return out
 
 
@@ -199,6 +209,7 @@ def _deserialize_block(data: dict[str, Any]) -> Block:
         min_height_in=float(raw_min_h) if raw_min_h is not None else None,
         patches=[_deserialize_patch(patch) for patch in raw_patches],
         fpp_pattern=fpp_pat,
+        slot_specs=deserialize_slot_specs(data.get("slot_specs")),
     )
 
 

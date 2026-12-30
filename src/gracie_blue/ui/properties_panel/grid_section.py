@@ -14,6 +14,7 @@ from PySide6.QtWidgets import (
     QLabel,
     QLineEdit,
     QPushButton,
+    QSizePolicy,
     QSpinBox,
     QVBoxLayout,
     QWidget,
@@ -53,7 +54,8 @@ class GridSectionMixin:
         form.setContentsMargins(6, 6, 6, 6)
         self._grid_form = form
 
-        self.grid_fit_canvas_check = QCheckBox("Fit to Quilt Canvas (Constrained)")
+        self.grid_fit_canvas_check = QCheckBox("Fit to Quilt Canvas")
+        self.grid_fit_canvas_check.setMinimumWidth(0)
         self.grid_fit_canvas_check.setChecked(True)
         self.grid_fit_canvas_check.setToolTip(
             "Keep this grid anchored and sized to the quilt body automatically. "
@@ -61,6 +63,10 @@ class GridSectionMixin:
         )
 
         self.grid_type_combo = QComboBox()
+        self.grid_type_combo.setMinimumContentsLength(8)
+        self.grid_type_combo.setSizeAdjustPolicy(
+            QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon
+        )
         for label, gtype in GRID_TYPE_LABELS:
             self.grid_type_combo.addItem(label, gtype)
 
@@ -99,13 +105,19 @@ class GridSectionMixin:
         grid_color_layout.setContentsMargins(0, 0, 0, 0)
         grid_color_layout.setSpacing(4)
         self.grid_line_color_btn = QPushButton("Auto")
+        self.grid_line_color_btn.setMinimumWidth(0)
+        self.grid_line_color_btn.setSizePolicy(
+            QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed
+        )
         self.grid_line_color_btn.setToolTip(
             "Choose a custom color for this grid layer's guide lines "
             "(defaults to distinct automatic colors when 2+ grid layers exist)"
         )
         self.grid_line_color_btn.clicked.connect(self._on_pick_grid_line_color)
         self.grid_line_color_auto_btn = QPushButton("Auto")
-        self.grid_line_color_auto_btn.setFixedWidth(48)
+        self.grid_line_color_auto_btn.setProperty("compact", True)
+        self.grid_line_color_auto_btn.setMinimumWidth(0)
+        self.grid_line_color_auto_btn.setFixedWidth(44)
         self.grid_line_color_auto_btn.setToolTip(
             "Reset to automatic per-layer grid line color"
         )
@@ -113,7 +125,8 @@ class GridSectionMixin:
         grid_color_layout.addWidget(self.grid_line_color_btn, 1)
         grid_color_layout.addWidget(self.grid_line_color_auto_btn)
 
-        self.fit_grid_units_btn = QPushButton("Fit Whole Units Inside Borders")
+        self.fit_grid_units_btn = QPushButton("Fit Units to Borders")
+        self.fit_grid_units_btn.setMinimumWidth(0)
         self.fit_grid_units_btn.setToolTip(
             "Adjust columns/rows (Square) or piece size (Hex/Triangle/Diamond/On-Point) so whole "
             "units fit evenly inside the quilt body with minimal cropped edge pieces"

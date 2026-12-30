@@ -807,6 +807,28 @@ class FPPDesignerState:
             return False
         return self.merge_section_into(src, best_target)
 
+    def remap_color_slots(
+        self, remap: dict[int, int], *, clear_fabric_override: bool = False
+    ) -> bool:
+        """Undoably remap piece color slots using ``{old_slot: new_slot}``."""
+        if not remap:
+            return False
+        changed = any(
+            p.color_slot in remap and max(1, int(remap[p.color_slot])) != p.color_slot
+            for p in self.pieces
+        )
+        if not changed:
+            return False
+        self._push_undo()
+        for piece in self.pieces:
+            if piece.color_slot in remap:
+                target = max(1, int(remap[piece.color_slot]))
+                if target != piece.color_slot:
+                    piece.color_slot = target
+                    if clear_fabric_override:
+                        piece.fabric_name = ""
+        return True
+
     def to_pattern(self) -> FPPPattern:
         sections: list[FPPSection] = []
         for idx, lbl in enumerate(self.section_labels(), start=1):

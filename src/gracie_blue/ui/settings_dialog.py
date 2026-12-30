@@ -145,7 +145,7 @@ class SettingsDialog(QDialog):
     ) -> None:
         super().__init__(parent)
         self.setWindowTitle("Settings — Gracie Blue")
-        self.setMinimumSize(520, 420)
+        self.setMinimumSize(580, 440)
 
         self.tabs = QTabWidget(self)
         self._build_general_tab()

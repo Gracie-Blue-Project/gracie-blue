@@ -78,6 +78,7 @@ UI_ICON_NAMES: tuple[str, ...] = (
     "paint_slot",
     "erase",
     "add_layer",
+    "edit_nodes",
 )
 
 
@@ -133,7 +134,11 @@ def render_block_icon(
                 offset_y=oy,
             )
         else:
-            brush = QBrush(slot_preview_color(patch.color_slot))
+            spec = block.slot_specs.get(patch.color_slot)
+            if spec is not None and spec.default_hex:
+                brush = QBrush(QColor(spec.default_hex))
+            else:
+                brush = QBrush(slot_preview_color(patch.color_slot))
         painter.setBrush(brush)
         painter.drawPolygon(polygon)
 
@@ -622,6 +627,40 @@ def render_tool_icon(
         badge = QRectF(s * 0.56, s * 0.58, s * 0.28, s * 0.26)
         painter.setBrush(QBrush(QColor("#7A9A7E")))
         painter.drawRoundedRect(badge, 2.0, 2.0)
+    elif tool_name == "motif_designer":
+        # Stylized appliqué leaf/petal silhouette with curved stem & accent dot
+        stem = QPainterPath()
+        stem.moveTo(s * 0.22, s * 0.84)
+        stem.quadTo(s * 0.36, s * 0.62, s * 0.54, s * 0.52)
+        stem_pen = QPen(fg, max(1.6, s * 0.085))
+        stem_pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+        painter.setPen(stem_pen)
+        painter.setBrush(Qt.BrushStyle.NoBrush)
+        painter.drawPath(stem)
+
+        leaf = QPainterPath()
+        leaf.moveTo(s * 0.26, s * 0.72)
+        leaf.cubicTo(s * 0.22, s * 0.34, s * 0.54, s * 0.16, s * 0.82, s * 0.18)
+        leaf.cubicTo(s * 0.84, s * 0.48, s * 0.64, s * 0.76, s * 0.26, s * 0.72)
+        leaf.closeSubpath()
+        painter.setPen(QPen(fg, max(1.3, s * 0.075)))
+        painter.setBrush(
+            QBrush(QColor(accent_color.red(), accent_color.green(), accent_color.blue(), 195))
+        )
+        painter.drawPath(leaf)
+
+        # Delicate inner vein
+        vein = QPainterPath()
+        vein.moveTo(s * 0.34, s * 0.66)
+        vein.quadTo(s * 0.54, s * 0.46, s * 0.74, s * 0.26)
+        painter.setPen(QPen(QColor(fg.red(), fg.green(), fg.blue(), 160), max(1.0, s * 0.045)))
+        painter.setBrush(Qt.BrushStyle.NoBrush)
+        painter.drawPath(vein)
+
+        # Small blossom accent dot
+        painter.setPen(QPen(fg, max(1.0, s * 0.055)))
+        painter.setBrush(QBrush(QColor("#F4A261")))
+        painter.drawEllipse(QPointF(s * 0.28, s * 0.32), s * 0.11, s * 0.11)
 
     painter.end()
     return QIcon(pixmap)
@@ -1137,6 +1176,38 @@ def _render_ui_pixmap(
         )
         painter.setBrush(QBrush(accent))
         painter.drawPolygon(tri)
+    elif name == "edit_nodes":
+        # Smooth Bezier curve with tangent handle lines, square anchor nodes, round handles
+        p0 = QPointF(s * 0.18, s * 0.74)
+        c1 = QPointF(s * 0.24, s * 0.22)
+        c2 = QPointF(s * 0.76, s * 0.22)
+        p3 = QPointF(s * 0.82, s * 0.74)
+        hpen = QPen(QColor(fg.red(), fg.green(), fg.blue(), 165), max(1.0, s * 0.055))
+        painter.setPen(hpen)
+        painter.drawLine(p0, c1)
+        painter.drawLine(p3, c2)
+
+        curve = QPainterPath(p0)
+        curve.cubicTo(c1, c2, p3)
+        cpen = QPen(accent, max(1.7, s * 0.095))
+        cpen.setCapStyle(Qt.PenCapStyle.RoundCap)
+        painter.setPen(cpen)
+        painter.setBrush(Qt.BrushStyle.NoBrush)
+        painter.drawPath(curve)
+
+        # Round tangent control points
+        painter.setPen(QPen(fg, max(1.0, s * 0.055)))
+        painter.setBrush(QBrush(accent))
+        hr = max(1.8, s * 0.085)
+        painter.drawEllipse(c1, hr, hr)
+        painter.drawEllipse(c2, hr, hr)
+
+        # Square anchor nodes
+        ns = max(3.6, s * 0.18)
+        painter.setBrush(QBrush(QColor("#FFFFFF")))
+        painter.setPen(QPen(fg, max(1.1, s * 0.065)))
+        painter.drawRect(QRectF(p0.x() - ns / 2.0, p0.y() - ns / 2.0, ns, ns))
+        painter.drawRect(QRectF(p3.x() - ns / 2.0, p3.y() - ns / 2.0, ns, ns))
 
     painter.end()
     return pixmap
@@ -1182,7 +1253,11 @@ def render_motif_icon(motif: AppliqueMotif, size: int = 44) -> QIcon:
         pts = piece_polygon_points(piece, samples_per_segment=8)
         if len(pts) < 3:
             continue
-        hex_col = ALL_SLOT_COLORS[(max(1, piece.color_slot) - 1) % len(ALL_SLOT_COLORS)]
+        spec = motif.slot_specs.get(piece.color_slot)
+        if spec is not None and spec.default_hex:
+            hex_col = spec.default_hex
+        else:
+            hex_col = ALL_SLOT_COLORS[(max(1, piece.color_slot) - 1) % len(ALL_SLOT_COLORS)]
         painter.setBrush(QBrush(QColor(hex_col)))
         if piece.holes:
             path = QPainterPath()

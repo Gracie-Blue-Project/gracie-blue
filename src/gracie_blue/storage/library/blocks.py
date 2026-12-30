@@ -3,7 +3,12 @@ from __future__ import annotations
 import json
 import sqlite3
 
-from gracie_blue.models.assets import Block, Patch
+from gracie_blue.models.assets import (
+    Block,
+    Patch,
+    deserialize_slot_specs,
+    serialize_slot_specs,
+)
 
 
 class LibraryBlocksMixin:
@@ -49,6 +54,11 @@ class LibraryBlocksMixin:
         min_s = row["min_size_in"] if "min_size_in" in keys else None
         sugg_h = row["suggested_height_in"] if "suggested_height_in" in keys else None
         min_h = row["min_height_in"] if "min_height_in" in keys else None
+        raw_specs = row["slot_specs_json"] if "slot_specs_json" in keys else "{}"
+        try:
+            slot_specs = deserialize_slot_specs(json.loads(str(raw_specs or "{}")))
+        except (json.JSONDecodeError, TypeError, ValueError):
+            slot_specs = {}
         return Block(
             source_library_id=block_id,
             name=row["name"],
@@ -62,17 +72,20 @@ class LibraryBlocksMixin:
             suggested_height_in=float(sugg_h) if sugg_h is not None else None,
             min_height_in=float(min_h) if min_h is not None else None,
             patches=self._load_patches_for_block(block_id),
+            slot_specs=slot_specs,
         )
 
     def add_block(self, block: Block) -> Block:
+        slot_specs_json = json.dumps(serialize_slot_specs(block.slot_specs))
         with self._conn:
             cursor = self._conn.execute(
                 """
                 INSERT INTO blocks (
                     name, geometry_family, grid_cols, grid_rows, is_builtin,
-                    suggested_size_in, min_size_in, suggested_height_in, min_height_in
+                    suggested_size_in, min_size_in, suggested_height_in, min_height_in,
+                    slot_specs_json
                 )
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     block.name,
@@ -84,6 +97,7 @@ class LibraryBlocksMixin:
                     block.min_size_in,
                     block.suggested_height_in,
                     block.min_height_in,
+                    slot_specs_json,
                 ),
             )
             block_id = cursor.lastrowid
@@ -138,13 +152,14 @@ class LibraryBlocksMixin:
     def update_block(self, block: Block) -> Block:
         if block.source_library_id is None:
             raise ValueError("Cannot update block without source_library_id.")
+        slot_specs_json = json.dumps(serialize_slot_specs(block.slot_specs))
         with self._conn:
             cursor = self._conn.execute(
                 """
                 UPDATE blocks
                 SET name = ?, geometry_family = ?, grid_cols = ?, grid_rows = ?, is_builtin = ?,
                     suggested_size_in = ?, min_size_in = ?,
-                    suggested_height_in = ?, min_height_in = ?
+                    suggested_height_in = ?, min_height_in = ?, slot_specs_json = ?
                 WHERE id = ?
                 """,
                 (
@@ -157,6 +172,7 @@ class LibraryBlocksMixin:
                     block.min_size_in,
                     block.suggested_height_in,
                     block.min_height_in,
+                    slot_specs_json,
                     block.source_library_id,
                 ),
             )

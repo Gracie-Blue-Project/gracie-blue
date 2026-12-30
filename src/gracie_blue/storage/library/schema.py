@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-CURRENT_LIBRARY_SCHEMA_VERSION = 6
+CURRENT_LIBRARY_SCHEMA_VERSION = 7
 
 SCHEMA_SQL = """
 PRAGMA foreign_keys = ON;
@@ -30,6 +30,7 @@ CREATE TABLE IF NOT EXISTS blocks (
     min_size_in         REAL,
     suggested_height_in REAL,
     min_height_in       REAL,
+    slot_specs_json     TEXT NOT NULL DEFAULT '{}',
     created_at          TEXT NOT NULL DEFAULT (datetime('now'))
 );
 

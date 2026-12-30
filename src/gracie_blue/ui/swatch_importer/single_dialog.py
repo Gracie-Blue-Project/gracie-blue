@@ -109,7 +109,7 @@ class SwatchImportDialog(QDialog):
         self.color_button.setFixedWidth(96)
         self.color_button.clicked.connect(self._on_pick_color)
         self.color_meta_label = QLabel()
-        self.color_meta_label.setStyleSheet("color: #4B5563;")
+        self.color_meta_label.setProperty("role", "muted")
         color_row = QHBoxLayout()
         color_row.addWidget(self.color_button)
         color_row.addWidget(self.color_meta_label, 1)

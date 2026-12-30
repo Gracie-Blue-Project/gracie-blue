@@ -49,12 +49,20 @@ class ToolOptionsPagesMixin:
             sbtn = QPushButton("")
             sbtn.setProperty("iconOnly", True)
             sbtn.setFixedSize(26, 26)
+            sbtn.setMinimumSize(26, 26)
             sbtn.setIconSize(QSize(18, 18))
             sbtn.setVisible(False)
             sbtn.clicked.connect(
                 lambda _c=False, b=sbtn: self._on_place_slot_button_clicked(b)
             )
             self.place_slot_buttons.append(sbtn)
+
+        self.place_more_slots_button = QPushButton("+0 ▾")
+        self.place_more_slots_button.setProperty("compact", True)
+        self.place_more_slots_button.setToolTip(
+            "Edit additional color slots beyond the first 6"
+        )
+        self.place_more_slots_button.setVisible(False)
 
         self.place_cycle_slots_button = self._make_icon_button(
             "Cycle / Invert Slot Colors — rotate slot fabrics (1→2→3) for alternating blocks"
@@ -211,7 +219,7 @@ class ToolOptionsPagesMixin:
         self.place_fabric_combo.setToolTip("Choose the fabric swatch to paint onto cells")
         self.place_fabric_combo.currentIndexChanged.connect(self._on_place_fabric_combo_changed)
         self.place_fabric_tip = QLabel("Click or drag across cells to paint fabric")
-        self.place_fabric_tip.setStyleSheet("color: #6B7280;")
+        self.place_fabric_tip.setProperty("role", "muted")
 
         self.fill_empty_button = QPushButton("Fill Empty Cells")
         self.fill_empty_button.setToolTip(
@@ -224,6 +232,7 @@ class ToolOptionsPagesMixin:
         layout.addWidget(self.place_colors_label)
         for sbtn in self.place_slot_buttons:
             layout.addWidget(sbtn)
+        layout.addWidget(self.place_more_slots_button)
         layout.addWidget(self.place_cycle_slots_button)
         layout.addWidget(self.place_variants_combo)
         layout.addWidget(self.place_rot_label)
@@ -293,7 +302,7 @@ class ToolOptionsPagesMixin:
             self.rotate_action_combo.addItem(label, action)
 
         tip = QLabel("Tip: Right-click always flips; Shift reverses direction")
-        tip.setStyleSheet("color: #6B7280;")
+        tip.setProperty("role", "muted")
 
         layout.addWidget(QLabel("Click Action:"))
         layout.addWidget(self.rotate_action_combo)
@@ -364,7 +373,7 @@ class ToolOptionsPagesMixin:
         )
         self.clear_all_cells_button.clicked.connect(self.clear_layer_cells_requested.emit)
         tip = QLabel("Click individual cells to remove placed blocks")
-        tip.setStyleSheet("color: #6B7280;")
+        tip.setProperty("role", "muted")
 
         layout.addWidget(self.clear_all_cells_button)
         layout.addWidget(tip)
@@ -598,7 +607,7 @@ class ToolOptionsPagesMixin:
         self.eyedropper_sample_block_check = QCheckBox("Also sample block")
         self.eyedropper_sample_block_check.setChecked(True)
         tip = QLabel("Click any patch to sample its fabric (Tip: Alt+Click works from any tool)")
-        tip.setStyleSheet("color: #6B7280;")
+        tip.setProperty("role", "muted")
 
         layout.addWidget(self.eyedropper_sample_block_check)
         layout.addWidget(tip)
@@ -616,7 +625,7 @@ class ToolOptionsPagesMixin:
         self.pan_fit_button.setToolTip("Center and scale the entire quilt (Ctrl+0)")
         self.pan_fit_button.clicked.connect(self.fit_view_requested.emit)
         tip = QLabel("Drag canvas to pan  •  Scroll wheel to zoom  •  Space pans from any tool")
-        tip.setStyleSheet("color: #6B7280;")
+        tip.setProperty("role", "muted")
 
         layout.addWidget(self.pan_fit_button)
         layout.addWidget(tip)

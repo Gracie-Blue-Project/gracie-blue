@@ -35,6 +35,7 @@ from gracie_blue.models import (
     FPPPattern,
 )
 from gracie_blue.storage.library import LibraryRepository
+from gracie_blue.ui.designer_common import configure_compact_combo
 from gracie_blue.ui.icons import (
     render_ui_icon,
 )
@@ -232,6 +233,7 @@ class AssetPaletteWidget(PaletteFilterMixin, PaletteActionsMixin, QWidget):
         block_controls_row.setSpacing(4)
 
         self.block_filter_combo = QComboBox()
+        configure_compact_combo(self.block_filter_combo, min_chars=7)
         self.block_filter_combo.setToolTip(
             "Filter blocks by type (Custom, Curved, Stars, or Simple)"
         )
@@ -246,6 +248,7 @@ class AssetPaletteWidget(PaletteFilterMixin, PaletteActionsMixin, QWidget):
         self.block_filter_combo.currentIndexChanged.connect(self._apply_block_filter)
 
         self.block_sort_combo = QComboBox()
+        configure_compact_combo(self.block_sort_combo, min_chars=7)
         self.block_sort_combo.setToolTip(
             "Sort visible blocks by name, patch count, or custom first"
         )
@@ -333,6 +336,7 @@ class AssetPaletteWidget(PaletteFilterMixin, PaletteActionsMixin, QWidget):
         fpp_controls_row.setSpacing(4)
 
         self.fpp_filter_combo = QComboBox()
+        configure_compact_combo(self.fpp_filter_combo, min_chars=7)
         self.fpp_filter_combo.setToolTip(
             "Filter FPP patterns by custom status or section count"
         )
@@ -343,6 +347,7 @@ class AssetPaletteWidget(PaletteFilterMixin, PaletteActionsMixin, QWidget):
         self.fpp_filter_combo.currentIndexChanged.connect(self._apply_fpp_filter)
 
         self.fpp_sort_combo = QComboBox()
+        configure_compact_combo(self.fpp_sort_combo, min_chars=7)
         self.fpp_sort_combo.setToolTip(
             "Sort visible FPP patterns by name, piece count, or custom first"
         )
@@ -447,6 +452,7 @@ class AssetPaletteWidget(PaletteFilterMixin, PaletteActionsMixin, QWidget):
         filter_row.setSpacing(4)
 
         self.fabric_filter_combo = QComboBox()
+        configure_compact_combo(self.fabric_filter_combo, min_chars=7)
         self.fabric_filter_combo.setToolTip(
             "Filter fabrics by stash status, favorites, quilt usage, or fabric type"
         )
@@ -462,6 +468,7 @@ class AssetPaletteWidget(PaletteFilterMixin, PaletteActionsMixin, QWidget):
         self.fabric_filter_combo.currentIndexChanged.connect(self._apply_fabric_filters)
 
         self.fabric_sort_combo = QComboBox()
+        configure_compact_combo(self.fabric_sort_combo, min_chars=7)
         self.fabric_sort_combo.setToolTip("Sort visible fabrics by name, color hue, or brightness")
         self.fabric_sort_combo.addItem("Sort: Default", "id")
         self.fabric_sort_combo.addItem("Sort: Name", "name")
@@ -479,11 +486,13 @@ class AssetPaletteWidget(PaletteFilterMixin, PaletteActionsMixin, QWidget):
         meta_filter_row.setSpacing(4)
 
         self.fabric_mfr_combo = QComboBox()
+        configure_compact_combo(self.fabric_mfr_combo, min_chars=7)
         self.fabric_mfr_combo.setToolTip("Filter fabrics by manufacturer or brand")
         self.fabric_mfr_combo.addItem("All Brands", "")
         self.fabric_mfr_combo.currentIndexChanged.connect(self._apply_fabric_filters)
 
         self.fabric_tag_combo = QComboBox()
+        configure_compact_combo(self.fabric_tag_combo, min_chars=7)
         self.fabric_tag_combo.setToolTip("Filter fabrics by tag")
         self.fabric_tag_combo.addItem("All Tags", "")
         self.fabric_tag_combo.currentIndexChanged.connect(self._apply_fabric_filters)

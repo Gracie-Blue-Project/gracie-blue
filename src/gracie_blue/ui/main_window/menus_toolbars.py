@@ -396,7 +396,7 @@ class MainWindowMenusMixin:
         self.tools_toolbar.setMovable(True)
         self.tools_toolbar.setFloatable(True)
         self.tools_toolbar.setAllowedAreas(Qt.ToolBarArea.AllToolBarAreas)
-        self.tools_toolbar.setIconSize(QSize(24, 24))
+        self.tools_toolbar.setIconSize(QSize(20, 20))
         self.tools_toolbar.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonIconOnly)
         self.tools_toolbar.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self.tools_toolbar.customContextMenuRequested.connect(
@@ -431,7 +431,7 @@ class MainWindowMenusMixin:
         self.studios_toolbar.setMovable(True)
         self.studios_toolbar.setFloatable(True)
         self.studios_toolbar.setAllowedAreas(Qt.ToolBarArea.AllToolBarAreas)
-        self.studios_toolbar.setIconSize(QSize(18, 18))
+        self.studios_toolbar.setIconSize(QSize(16, 16))
         self.studios_toolbar.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
         self.studios_toolbar.orientationChanged.connect(
             self._on_studios_toolbar_orientation_changed
@@ -442,6 +442,7 @@ class MainWindowMenusMixin:
         )
         self.studios_toolbar.addAction(self.action_design_block)
         self.studios_toolbar.addAction(self.action_fpp_designer)
+        self.studios_toolbar.addAction(self.action_motif_designer)
         self.studios_toolbar.addAction(self.action_fabric_manager)
         self.studios_toolbar.addAction(self.action_photo_to_quilt)
         self.studios_toolbar.addSeparator()

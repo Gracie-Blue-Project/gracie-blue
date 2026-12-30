@@ -166,7 +166,7 @@ class ColorwayComparisonWidget(QWidget):
 
         self.scroll = QScrollArea()
         self.scroll.setWidgetResizable(True)
-        self.scroll.setFrameShape(QFrame.Shape.NoFrame)
+        self.scroll.setProperty("framedTray", True)
         self._grid_container = QWidget()
         self._grid_layout = QGridLayout(self._grid_container)
         self._grid_layout.setContentsMargins(4, 4, 4, 4)
@@ -242,7 +242,10 @@ class ColorwaysDialog(QDialog):
         )
 
         self.setWindowTitle(f"Colorways Studio — {document.name}")
-        self.setMinimumSize(780, 560)
+        from gracie_blue.ui.designer_common import fit_dialog_to_screen
+
+        fit_dialog_to_screen(self, 920, 620)
+        self.setMinimumSize(780, 540)
 
         self.tabs = QTabWidget()
 
@@ -281,7 +284,7 @@ class ColorwaysDialog(QDialog):
 
         action_row = QHBoxLayout()
         self.apply_btn = QPushButton("Apply Selected")
-        self.apply_btn.setProperty("role", "primary")
+        self.apply_btn.setProperty("primary", True)
         self.apply_btn.clicked.connect(self._on_apply_selected)
         self.toggle_btn = QPushButton("A/B Toggle Next")
         self.toggle_btn.clicked.connect(self.toggle_next)
@@ -335,7 +338,7 @@ class ColorwaysDialog(QDialog):
         self.generate_from_palette_btn.clicked.connect(
             lambda: self.generate_colorway_from_selected_palette(apply_immediately=False)
         )
-        self.generate_and_apply_btn = QPushButton("Generate & Apply")
+        self.generate_and_apply_btn = QPushButton("Generate && Apply")
         self.generate_and_apply_btn.clicked.connect(
             lambda: self.generate_colorway_from_selected_palette(apply_immediately=True)
         )
