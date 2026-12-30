@@ -264,36 +264,39 @@ def _resolve_fpp_sections(
                 )
         elif isinstance(layer, BorderLayer) and layer.border_spec.fill_mode == "pieced":
             spec = layer.border_spec
-            active_widths = [
-                w
-                for w in (
-                    spec.widths_in.top,
-                    spec.widths_in.right,
-                    spec.widths_in.bottom,
-                    spec.widths_in.left,
+            num_rows = max(1, int(spec.pieced_rows))
+            tb_widths = [w for w in (spec.widths_in.top, spec.widths_in.bottom) if w > 0]
+            lr_widths = [w for w in (spec.widths_in.left, spec.widths_in.right) if w > 0]
+            tb_band = (tb_widths[0] / num_rows) if tb_widths else None
+            lr_band = (lr_widths[0] / num_rows) if lr_widths else None
+            distinct_bands: list[float] = []
+            for b in (tb_band, lr_band):
+                if b is not None and all(abs(b - prev) > 1e-3 for prev in distinct_bands):
+                    distinct_bands.append(b)
+            if not distinct_bands:
+                distinct_bands = [spec.pieced_unit_length_in]
+            for bh in distinct_bands:
+                _record_block(
+                    layer,
+                    spec.pieced_block_key,
+                    spec.pieced_unit_length_in,
+                    bh,
+                    spec.pieced_slot_fabrics,
                 )
-                if w > 0
-            ]
-            bh = active_widths[0] if active_widths else spec.pieced_unit_length_in
-            _record_block(
-                layer,
-                spec.pieced_block_key,
-                spec.pieced_unit_length_in,
-                bh,
-                spec.pieced_slot_fabrics,
-            )
-            _record_block(
-                layer,
-                spec.pieced_center_block_key,
-                spec.pieced_unit_length_in,
-                bh,
-                spec.pieced_slot_fabrics,
-            )
+                _record_block(
+                    layer,
+                    spec.pieced_center_block_key,
+                    spec.pieced_unit_length_in,
+                    bh,
+                    spec.pieced_slot_fabrics,
+                )
+            cw_corner = lr_band if lr_band is not None else distinct_bands[0]
+            ch_corner = tb_band if tb_band is not None else distinct_bands[0]
             _record_block(
                 layer,
                 spec.cornerstone_block_key,
-                bh,
-                bh,
+                cw_corner,
+                ch_corner,
                 spec.pieced_slot_fabrics,
             )
 
@@ -330,9 +333,11 @@ def build_fpp_assembly_instructions(
     # Compute each section's physical bounding box and centroid for spatial row grouping
     sec_meta: list[tuple[FPPSection, float, float, float, float]] = []
     for sec in sections:
+        quad = sec.section_quad_in()
         if sec.pieces:
-            xs = [sec.x_in + u * sec.width_in for p in sec.pieces for (u, _v) in p.points]
-            ys = [sec.y_in + v * sec.height_in for p in sec.pieces for (_u, v) in p.points]
+            world_pts = [pt for p in sec.pieces for pt in map_patch_to_cell(p.points, quad)]
+            xs = [pt[0] for pt in world_pts]
+            ys = [pt[1] for pt in world_pts]
             min_x, max_x = min(xs), max(xs)
             min_y, max_y = min(ys), max(ys)
             cx = (min_x + max_x) * 0.5
@@ -340,9 +345,12 @@ def build_fpp_assembly_instructions(
             sw = max(0.25, max_x - min_x)
             sh = max(0.25, max_y - min_y)
         else:
-            cx = sec.x_in + sec.width_in * 0.5
-            cy = sec.y_in + sec.height_in * 0.5
-            sw, sh = sec.width_in, sec.height_in
+            xs = [pt[0] for pt in quad]
+            ys = [pt[1] for pt in quad]
+            cx = (min(xs) + max(xs)) * 0.5
+            cy = (min(ys) + max(ys)) * 0.5
+            sw = max(0.25, max(xs) - min(xs))
+            sh = max(0.25, max(ys) - min(ys))
         sec_meta.append((sec, cx, cy, sw, sh))
 
     # Cluster sections into horizontal rows by centroid Y (within 35% of median section height)
@@ -491,18 +499,20 @@ def _paint_fpp_assembly_guide_pages(
     content_h = (page_h_in - 2.0 * margin_in) * dpi
     pages_written = 1
 
-    # Compute combined world bounding box across all sections
+    # Compute combined world bounding box across all sections (honoring rotation_deg)
     world_xs: list[float] = []
     world_ys: list[float] = []
     for sec in sections:
+        quad = sec.section_quad_in()
         if sec.pieces:
             for p in sec.pieces:
-                for u, v in p.points:
-                    world_xs.append(sec.x_in + u * sec.width_in)
-                    world_ys.append(sec.y_in + v * sec.height_in)
+                for wx, wy in map_patch_to_cell(p.points, quad):
+                    world_xs.append(wx)
+                    world_ys.append(wy)
         else:
-            world_xs.extend([sec.x_in, sec.x_in + sec.width_in])
-            world_ys.extend([sec.y_in, sec.y_in + sec.height_in])
+            for wx, wy in quad:
+                world_xs.append(wx)
+                world_ys.append(wy)
     min_wx, max_wx = (min(world_xs), max(world_xs)) if world_xs else (0.0, 12.0)
     min_wy, max_wy = (min(world_ys), max(world_ys)) if world_ys else (0.0, 12.0)
     total_w_in = max(1.0, max_wx - min_wx)
@@ -579,15 +589,16 @@ def _paint_fpp_assembly_guide_pages(
     show_piece_labels = len(sections) <= 8
     for s_idx, sec in enumerate(sections):
         acc = QColor(sec_accents[s_idx % len(sec_accents)])
+        quad = sec.section_quad_in()
         sec_xs: list[float] = []
         sec_ys: list[float] = []
         for piece in sorted(sec.pieces, key=lambda x: x.piece_number):
             pts_px = [
                 QPointF(
-                    ox + (sec.x_in + u * sec.width_in - min_wx) * key_scale,
-                    oy + (sec.y_in + v * sec.height_in - min_wy) * key_scale,
+                    ox + (wx - min_wx) * key_scale,
+                    oy + (wy - min_wy) * key_scale,
                 )
-                for (u, v) in piece.points
+                for (wx, wy) in map_patch_to_cell(piece.points, quad)
             ]
             sec_xs.extend(p.x() for p in pts_px)
             sec_ys.extend(p.y() for p in pts_px)
@@ -757,7 +768,9 @@ def export_fpp_pattern_pdf(
         raise ValueError("FPPPattern has no sections to export.")
 
     if QGuiApplication.instance() is None:
-        QGuiApplication([])
+        from gracie_blue.storage.export._render import _ensure_gui_app
+
+        _ensure_gui_app()
 
     target = Path(path)
     target.parent.mkdir(parents=True, exist_ok=True)
@@ -839,20 +852,11 @@ def export_fpp_pattern_pdf(
                     writer.newPage()
                     total_pages += 1
                     sec_page += 1
-                    tile_rect = _draw_tile_chrome(
-                        painter,
-                        dpi=dpi,
-                        margin_in=margin_in,
-                        header_in=header_in,
-                        tile_w_in=tile_w,
-                        tile_h_in=tile_h,
-                        title=f"{pattern.name} — Section {tmpl.section_label} ({mirror_tag})",
-                        subtitle=(
-                            f"Tile R{row + 1}C{col + 1} (Sheet {sec_page}/{sec_total}) | "
-                            f'SA: {tmpl.seam_allowance_in:.2f}" (dashed) | '
-                            f"Print at 100% / Actual Size"
-                        ),
-                        draw_scale_check=(sec_page == 1),
+                    tile_rect = QRectF(
+                        margin_in * dpi,
+                        (margin_in + header_in) * dpi,
+                        tile_w * dpi,
+                        tile_h * dpi,
                     )
                     painter.save()
                     painter.setClipRect(tile_rect)
@@ -868,6 +872,26 @@ def export_fpp_pattern_pdf(
                         include_color_fills=include_color_fills,
                     )
                     painter.restore()
+                    _draw_tile_chrome(
+                        painter,
+                        dpi=dpi,
+                        margin_in=margin_in,
+                        header_in=header_in,
+                        tile_w_in=tile_w,
+                        tile_h_in=tile_h,
+                        title=f"{pattern.name} — Section {tmpl.section_label} ({mirror_tag})",
+                        subtitle=(
+                            f"Tile R{row + 1}C{col + 1} (Sheet {sec_page}/{sec_total}) | "
+                            f'SA: {tmpl.seam_allowance_in:.2f}" (dashed) | '
+                            f"Print at 100% / Actual Size"
+                        ),
+                        draw_scale_check=(sec_page == 1),
+                        overlap_in=overlap_in,
+                        tile_row=row,
+                        tile_col=col,
+                        tile_rows=rows,
+                        tile_cols=cols,
+                    )
     finally:
         painter.end()
 

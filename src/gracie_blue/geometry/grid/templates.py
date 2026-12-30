@@ -36,7 +36,21 @@ def _offset_simple_polygon(polygon: list[Point], offset_in: float) -> list[Point
     pts = list(polygon)
     if polygon_signed_area(pts) < 0.0:
         pts.reverse()
+    # Filter duplicate/zero-length consecutive vertices BEFORE building edges so indices match
+    dedup: list[Point] = []
+    for pt in pts:
+        if not dedup or math.hypot(pt[0] - dedup[-1][0], pt[1] - dedup[-1][1]) > 1e-9:
+            dedup.append(pt)
+    if (
+        len(dedup) > 1
+        and math.hypot(dedup[0][0] - dedup[-1][0], dedup[0][1] - dedup[-1][1]) <= 1e-9
+    ):
+        dedup.pop()
+    pts = dedup
     n = len(pts)
+    if n < 3:
+        return list(polygon)
+
     lines: list[tuple[Point, Point]] = []
     for i in range(n):
         a = pts[i]
@@ -44,8 +58,6 @@ def _offset_simple_polygon(polygon: list[Point], offset_in: float) -> list[Point
         dx = b[0] - a[0]
         dy = b[1] - a[1]
         length = math.hypot(dx, dy)
-        if length <= 1e-9:
-            continue
         nx, ny = dy / length, -dx / length
         lines.append(
             (

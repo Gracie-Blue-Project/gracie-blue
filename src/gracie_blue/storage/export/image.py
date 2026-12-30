@@ -48,6 +48,24 @@ def build_quilt_svg(
         ),
         f"  <title>{escape(doc.name)}</title>",
     ]
+    if doc.quilting_overlay.enabled:
+        from gracie_blue.geometry.quilting import build_quilting_paths
+
+        q_paths = build_quilting_paths(doc.width_in, doc.height_in, doc.quilting_overlay)
+        if q_paths:
+            q_color = QColor(doc.quilting_overlay.thread_color_hex)
+            q_hex = q_color.name().upper() if q_color.isValid() else "#FFFFFF"
+            q_op = max(0.0, min(1.0, float(doc.quilting_overlay.opacity)))
+            lines.append(
+                f'  <g id="quilting-overlay" fill="none" stroke="{q_hex}" '
+                f'stroke-width="0.03" stroke-dasharray="0.18 0.14" opacity="{q_op:.3f}">'
+            )
+            for poly in q_paths:
+                if len(poly) >= 2:
+                    pts_str = " ".join(f"{x:.4f},{y:.4f}" for x, y in poly)
+                    lines.append(f'    <polyline points="{pts_str}" />')
+            lines.append("  </g>")
+
     if outer_sil is not None and len(outer_sil) >= 3:
         sil_pts_str = " ".join(f"{x:.4f},{y:.4f}" for x, y in outer_sil)
         lines.extend(
@@ -74,6 +92,12 @@ def build_quilt_svg(
             f'data-type="{escape(group.layer_type)}" '
             f'opacity="{group.opacity:.3f}">'
         )
+        is_bg = group.layer_type == "background"
+        stroke_attr = (
+            'stroke="none"'
+            if is_bg
+            else 'stroke="#24272B" stroke-width="0.035" stroke-linejoin="miter"'
+        )
         for rpoly in group.polygons:
             fill_hex = _fabric_hex(rpoly.fabric)
             if rpoly.holes:
@@ -88,13 +112,13 @@ def build_quilt_svg(
                 d_attr = " ".join(subpaths)
                 lines.append(
                     f'    <path d="{d_attr}" fill-rule="evenodd" fill="{fill_hex}" '
-                    f'stroke="#24272B" stroke-width="0.035" stroke-linejoin="miter" />'
+                    f"{stroke_attr} />"
                 )
             else:
                 pts_str = " ".join(f"{x:.4f},{y:.4f}" for x, y in rpoly.points)
                 lines.append(
                     f'    <polygon points="{pts_str}" fill="{fill_hex}" '
-                    f'stroke="#24272B" stroke-width="0.035" stroke-linejoin="miter" />'
+                    f"{stroke_attr} />"
                 )
             if rpoly.label and rpoly.label_pos is not None:
                 lx, ly = rpoly.label_pos
@@ -111,6 +135,24 @@ def build_quilt_svg(
                 f'stroke-width="0.025" stroke-dasharray="0.12 0.12" />'
             )
         lines.append("  </g>")
+
+    if doc.quilting_overlay.enabled:
+        from gracie_blue.geometry.quilting import build_quilting_paths
+
+        q_paths = build_quilting_paths(doc.width_in, doc.height_in, doc.quilting_overlay)
+        if q_paths:
+            q_color = QColor(doc.quilting_overlay.thread_color_hex)
+            q_hex = q_color.name().upper() if q_color.isValid() else "#FFFFFF"
+            q_op = max(0.0, min(1.0, float(doc.quilting_overlay.opacity)))
+            lines.append(
+                f'  <g id="quilting-overlay" fill="none" stroke="{q_hex}" '
+                f'stroke-width="0.03" stroke-dasharray="0.18 0.14" opacity="{q_op:.3f}">'
+            )
+            for poly in q_paths:
+                if len(poly) >= 2:
+                    pts_str = " ".join(f"{x:.4f},{y:.4f}" for x, y in poly)
+                    lines.append(f'    <polyline points="{pts_str}" />')
+            lines.append("  </g>")
 
     if outer_sil is not None and len(outer_sil) >= 3:
         sil_pts_str = " ".join(f"{x:.4f},{y:.4f}" for x, y in outer_sil)
@@ -161,6 +203,9 @@ def export_quilt_png(
     px_w = max(1, round(doc.width_in * dpi))
     px_h = max(1, round(doc.height_in * dpi))
     image = QImage(px_w, px_h, QImage.Format.Format_ARGB32)
+    dpm = round(dpi / 0.0254)
+    image.setDotsPerMeterX(dpm)
+    image.setDotsPerMeterY(dpm)
     has_shaped = document_outer_silhouette_in(doc) is not None
     image.fill(Qt.GlobalColor.transparent if has_shaped else QColor("#FCFCFA"))
 
@@ -181,6 +226,7 @@ def export_quilt_png(
             groups,
             scale_px_per_in=float(dpi),
             seam_line_px=max(1.0, dpi / 80.0),
+            include_quilting_overlay=True,
         )
     finally:
         painter.end()

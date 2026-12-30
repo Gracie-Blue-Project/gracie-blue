@@ -9,8 +9,10 @@ from PySide6.QtWidgets import (
     QDialog,
     QHBoxLayout,
     QLabel,
+    QMenu,
     QPushButton,
     QSizePolicy,
+    QToolButton,
     QVBoxLayout,
     QWidget,
 )
@@ -28,6 +30,9 @@ from gracie_blue.models import (
 )
 from gracie_blue.ui.designer_common import (
     MAX_QUICK_SLOT_CHIPS,
+    DraftingGridPicker,
+    PrecisionHudLabel,
+    SnapOptionsPopoverButton,
     apply_visibility_map,
     bind_standard_studio_shortcuts,
     build_options_bar,
@@ -150,6 +155,30 @@ class FPPDesignerDialog(FPPInspectorMixin, FPPDialogActionsMixin, QDialog):
             self.tool_group,
             lambda: self.set_tool(FPPEditorTool.EDIT_VERTICES),
         )
+        self.btn_offset = make_tool_rail_button(
+            render_tool_icon("measure", size=18, dark_mode=self._dark_mode),
+            FPP_TOOL_HINTS[FPPEditorTool.OFFSET_SEAM],
+            self.tool_group,
+            lambda: self.set_tool(FPPEditorTool.OFFSET_SEAM),
+        )
+        self.btn_split_section = make_tool_rail_button(
+            render_tool_icon("seams", size=18, dark_mode=self._dark_mode),
+            FPP_TOOL_HINTS[FPPEditorTool.SPLIT_SECTION],
+            self.tool_group,
+            lambda: self.set_tool(FPPEditorTool.SPLIT_SECTION),
+        )
+        self.btn_order_pieces = make_tool_rail_button(
+            render_ui_icon("list_view", size=18, dark_mode=self._dark_mode),
+            FPP_TOOL_HINTS[FPPEditorTool.ORDER_PIECES],
+            self.tool_group,
+            lambda: self.set_tool(FPPEditorTool.ORDER_PIECES),
+        )
+        self.btn_construction = make_tool_rail_button(
+            render_ui_icon("draw_curve", size=18, dark_mode=self._dark_mode),
+            FPP_TOOL_HINTS[FPPEditorTool.CONSTRUCTION],
+            self.tool_group,
+            lambda: self.set_tool(FPPEditorTool.CONSTRUCTION),
+        )
         self.btn_photo = make_tool_rail_button(
             render_tool_icon("select_cells", size=18, dark_mode=self._dark_mode),
             FPP_TOOL_HINTS[FPPEditorTool.POSITION_PHOTO],
@@ -161,11 +190,15 @@ class FPPDesignerDialog(FPPInspectorMixin, FPPDialogActionsMixin, QDialog):
 
         for btn in (
             self.btn_split,
+            self.btn_offset,
+            self.btn_split_section,
             self.btn_section,
+            self.btn_order_pieces,
             self.btn_paint,
             self.btn_merge,
             self.btn_eyedropper,
             self.btn_vertices,
+            self.btn_construction,
             self.btn_photo,
         ):
             rail_layout.addWidget(btn)
@@ -183,6 +216,7 @@ class FPPDesignerDialog(FPPInspectorMixin, FPPDialogActionsMixin, QDialog):
         self.canvas.ref_transform_changed.connect(self._sync_ref_controls)
         self.canvas.zoom_changed.connect(self._on_zoom_changed)
         self.canvas.piece_sampled.connect(self._on_piece_sampled)
+        self.canvas.hud_updated.connect(self._on_hud_updated)
 
         # ---- Top Context-Sensitive Options Bar ----
         options_bar, opt_layout, self.tool_badge = build_options_bar(
@@ -192,21 +226,22 @@ class FPPDesignerDialog(FPPInspectorMixin, FPPDialogActionsMixin, QDialog):
             dark_mode=self._dark_mode,
         )
 
-        # Contextual: Split Line controls
-        self.snap_check = QCheckBox("Snap")
-        self.snap_check.setStyleSheet("border: none;")
-        self.snap_check.setChecked(True)
-        self.snap_check.setToolTip("Snap cut lines to existing vertices, edges, and grid")
-        self.snap_check.toggled.connect(self._on_snap_toggled)
+        # Contextual: Split Line / precision drafting controls
+        self.snap_btn = SnapOptionsPopoverButton(self.canvas._snap_settings, self)
+        self.snap_btn.settings_changed.connect(self._on_snap_settings_changed)
+        self.snap_check = self.snap_btn._actions["enabled"]
+
+        self.grid_picker = DraftingGridPicker(self.canvas._grid_spec, self)
+        self.grid_picker.grid_spec_changed.connect(self._on_grid_spec_changed)
 
         self.grid_combo = QComboBox()
-        configure_compact_combo(self.grid_combo, min_chars=6)
-        for lbl, divs in (("Grid Off", 0), ("4×4", 4), ("8×8", 8), ("12×12", 12), ("16×16", 16)):
+        configure_compact_combo(self.grid_combo, min_chars=5)
+        for lbl, divs in (("Off", 0), ("4×4", 4), ("8×8", 8), ("12×12", 12), ("16×16", 16)):
             self.grid_combo.addItem(lbl, divs)
         self.grid_combo.setCurrentIndex(2)
         self.grid_combo.currentIndexChanged.connect(self._on_grid_changed)
 
-        self.auto_extend_check = QCheckBox("Auto-Extend")
+        self.auto_extend_check = QCheckBox("Extend")
         self.auto_extend_check.setStyleSheet("border: none;")
         self.auto_extend_check.setToolTip(
             "Extend short Split Line drags wall-to-wall across touched pieces without spilling over"
@@ -221,6 +256,8 @@ class FPPDesignerDialog(FPPInspectorMixin, FPPDialogActionsMixin, QDialog):
             ("Mirror H", SymmetryMode.MIRROR_H),
             ("Mirror V", SymmetryMode.MIRROR_V),
             ("4-Way", SymmetryMode.MIRROR_4),
+            ("Rotate 4", SymmetryMode.ROTATE_4),
+            ("8-Way Oct", SymmetryMode.OCTAGONAL_8),
         ):
             self.symmetry_combo.addItem(sym_lbl, sym_mode)
         self.symmetry_combo.currentIndexChanged.connect(self._on_symmetry_changed)
@@ -304,7 +341,8 @@ class FPPDesignerDialog(FPPInspectorMixin, FPPDialogActionsMixin, QDialog):
         self._quick_reset_photo_btn.setToolTip("Reset photo to unmodified native 100% scale")
         self._quick_reset_photo_btn.clicked.connect(self.canvas.reset_reference_photo_transform)
 
-        opt_layout.addWidget(self.snap_check)
+        opt_layout.addWidget(self.snap_btn)
+        opt_layout.addWidget(self.grid_picker)
         opt_layout.addWidget(self.grid_combo)
         opt_layout.addWidget(self.auto_extend_check)
         opt_layout.addWidget(self.symmetry_combo)
@@ -339,32 +377,46 @@ class FPPDesignerDialog(FPPInspectorMixin, FPPDialogActionsMixin, QDialog):
         )
         self.clear_btn.clicked.connect(self._on_clear_canvas)
 
-        self.show_numbers_check = QCheckBox("Numbers")
-        self.show_numbers_check.setStyleSheet("border: none;")
+        # Compact 'View ▾' popover keeps the toolbar crisp & fits 1280x720 at all DPI scales
+        self.view_menu_btn = QToolButton(self)
+        self.view_menu_btn.setText("View")
+        self.view_menu_btn.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
+        self.view_menu_btn.setToolTip(
+            "Display overlays, ruler guides, construction lines & Sobel photo edges"
+        )
+        view_menu = QMenu(self.view_menu_btn)
+
+        self.show_numbers_check = view_menu.addAction("Show Piece Numbers")
+        self.show_numbers_check.setCheckable(True)
         self.show_numbers_check.setChecked(True)
-        self.show_numbers_check.setToolTip("Show or hide section/piece numbers (A1, A2…) on canvas")
         self.show_numbers_check.toggled.connect(self.canvas.set_show_numbers)
 
-        self.wireframe_check = QCheckBox("Wireframe")
-        self.wireframe_check.setStyleSheet("border: none;")
-        self.wireframe_check.setToolTip(
-            "Outline-only mode — make piece fills transparent so tracing photos stay crisp"
-        )
+        self.wireframe_check = view_menu.addAction("Wireframe Outline")
+        self.wireframe_check.setCheckable(True)
         self.wireframe_check.toggled.connect(self.canvas.set_wireframe_mode)
 
-        self.sa_overlay_check = QCheckBox('¼" SA')
-        self.sa_overlay_check.setStyleSheet("border: none;")
-        self.sa_overlay_check.setToolTip(
-            'Preview 1/4" seam-allowance dashed cut lines around each section'
-        )
+        self.sa_overlay_check = view_menu.addAction('¼" Seam Allowance')
+        self.sa_overlay_check.setCheckable(True)
         self.sa_overlay_check.toggled.connect(self.canvas.set_show_seam_allowance)
 
-        self.mirror_preview_check = QCheckBox("Mirror")
-        self.mirror_preview_check.setStyleSheet("border: none;")
-        self.mirror_preview_check.setToolTip(
-            "Preview pattern horizontally mirrored (paper-printing reverse side)"
-        )
+        self.mirror_preview_check = view_menu.addAction("Mirrored Paper Preview")
+        self.mirror_preview_check.setCheckable(True)
         self.mirror_preview_check.toggled.connect(self.canvas.set_mirrored_preview)
+
+        view_menu.addSeparator()
+        self.ref_edges_action = view_menu.addAction("Photo Edges (Sobel)")
+        self.ref_edges_action.setCheckable(True)
+        self.ref_edges_action.setEnabled(False)
+        self.ref_edges_action.toggled.connect(self.canvas.set_reference_edge_detect)
+
+        view_menu.addSeparator()
+        act_add_h = view_menu.addAction("Add Horizontal Guide…")
+        act_add_h.triggered.connect(lambda: self._on_add_ruler_guide("h"))
+        act_add_v = view_menu.addAction("Add Vertical Guide…")
+        act_add_v.triggered.connect(lambda: self._on_add_ruler_guide("v"))
+        act_clr_g = view_menu.addAction("Clear Guides && Construction")
+        act_clr_g.triggered.connect(self.canvas.clear_guides_and_constructions)
+        self.view_menu_btn.setMenu(view_menu)
 
         self.btn_zoom_out = make_icon_action_button(
             "zoom_out", "Zoom Out (Ctrl+-) — zoom out the FPP canvas", dark_mode=self._dark_mode
@@ -386,10 +438,7 @@ class FPPDesignerDialog(FPPInspectorMixin, FPPDialogActionsMixin, QDialog):
         opt_layout.addWidget(self.redo_btn)
         opt_layout.addWidget(self.clear_btn)
         opt_layout.addWidget(_make_vsep(palette.border))
-        opt_layout.addWidget(self.show_numbers_check)
-        opt_layout.addWidget(self.wireframe_check)
-        opt_layout.addWidget(self.sa_overlay_check)
-        opt_layout.addWidget(self.mirror_preview_check)
+        opt_layout.addWidget(self.view_menu_btn)
         opt_layout.addWidget(_make_vsep(palette.border))
         opt_layout.addWidget(self.btn_zoom_out)
         opt_layout.addWidget(self.btn_zoom_fit)
@@ -419,6 +468,8 @@ class FPPDesignerDialog(FPPInspectorMixin, FPPDialogActionsMixin, QDialog):
         )
         self.export_pdf_btn.clicked.connect(self._on_export_fpp_pdf)
         btn_row.addWidget(self.export_pdf_btn)
+        self.hud_label = PrecisionHudLabel(self)
+        btn_row.addWidget(self.hud_label)
         btn_row.addStretch(1)
 
         self.save_btn = QPushButton(
@@ -491,6 +542,26 @@ class FPPDesignerDialog(FPPInspectorMixin, FPPDialogActionsMixin, QDialog):
             activated=lambda: self._guarded_tool(FPPEditorTool.EDIT_VERTICES),
         )
         QShortcut(
+            QKeySequence("O"),
+            self,
+            activated=lambda: self._guarded_tool(FPPEditorTool.OFFSET_SEAM),
+        )
+        QShortcut(
+            QKeySequence("B"),
+            self,
+            activated=lambda: self._guarded_tool(FPPEditorTool.SPLIT_SECTION),
+        )
+        QShortcut(
+            QKeySequence("N"),
+            self,
+            activated=lambda: self._guarded_tool(FPPEditorTool.ORDER_PIECES),
+        )
+        QShortcut(
+            QKeySequence("G"),
+            self,
+            activated=lambda: self._guarded_tool(FPPEditorTool.CONSTRUCTION),
+        )
+        QShortcut(
             QKeySequence("H"),
             self,
             activated=self._shortcut_toggle_ref_photo,
@@ -546,15 +617,25 @@ class FPPDesignerDialog(FPPInspectorMixin, FPPDialogActionsMixin, QDialog):
     def _update_contextual_options(self, tool: FPPEditorTool) -> None:
         self.tool_badge.setText(FPP_TOOL_TITLES[tool])
         show_split = tool == FPPEditorTool.SPLIT_LINE
-        show_sec = tool == FPPEditorTool.ASSIGN_SECTION
+        show_precision = tool in (
+            FPPEditorTool.SPLIT_LINE,
+            FPPEditorTool.OFFSET_SEAM,
+            FPPEditorTool.EDIT_VERTICES,
+            FPPEditorTool.CONSTRUCTION,
+        )
+        show_sec = tool in (FPPEditorTool.ASSIGN_SECTION, FPPEditorTool.ORDER_PIECES)
         show_paint = tool == FPPEditorTool.PAINT_FABRIC
         show_merge = tool == FPPEditorTool.MERGE_PIECES
         show_photo = tool == FPPEditorTool.POSITION_PHOTO
 
         apply_visibility_map(
             (
-                (self.snap_check, show_split),
-                (self.grid_combo, show_split),
+                (self.snap_btn, show_precision),
+                (self.grid_picker, show_precision),
+                (
+                    self.grid_combo,
+                    show_precision and self.canvas._grid_spec.mode == "rectangular",
+                ),
                 (self.auto_extend_check, show_split),
                 (self.symmetry_combo, show_split),
                 (self._lbl_quick_sec, show_sec),
@@ -642,11 +723,15 @@ class FPPDesignerDialog(FPPInspectorMixin, FPPDialogActionsMixin, QDialog):
         self.canvas.set_tool(tool)
         btn_map = {
             FPPEditorTool.SPLIT_LINE: self.btn_split,
+            FPPEditorTool.OFFSET_SEAM: self.btn_offset,
+            FPPEditorTool.SPLIT_SECTION: self.btn_split_section,
             FPPEditorTool.ASSIGN_SECTION: self.btn_section,
+            FPPEditorTool.ORDER_PIECES: self.btn_order_pieces,
             FPPEditorTool.PAINT_FABRIC: self.btn_paint,
             FPPEditorTool.MERGE_PIECES: self.btn_merge,
             FPPEditorTool.EYEDROPPER: self.btn_eyedropper,
             FPPEditorTool.EDIT_VERTICES: self.btn_vertices,
+            FPPEditorTool.CONSTRUCTION: self.btn_construction,
             FPPEditorTool.POSITION_PHOTO: self.btn_photo,
         }
         btn_map[tool].setChecked(True)
@@ -666,6 +751,7 @@ class FPPDesignerDialog(FPPInspectorMixin, FPPDialogActionsMixin, QDialog):
         self._quick_reset_photo_btn.setEnabled(editable)
         self.clear_ref_btn.setEnabled(has_img)
         self.ref_visible_check.setEnabled(has_img)
+        self.ref_edges_action.setEnabled(has_img)
         for w in (
             self.ref_scale_spin,
             self.ref_rot_spin,

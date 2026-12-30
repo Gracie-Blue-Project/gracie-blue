@@ -31,7 +31,21 @@ def offset_polygon_outward(polygon: list[Point], offset_in: float) -> list[Point
     if polygon_signed_area(pts) < 0:
         pts.reverse()
 
+    # Filter duplicate/zero-length consecutive vertices BEFORE building edges so indices match
+    dedup: list[Point] = []
+    for pt in pts:
+        if not dedup or math.hypot(pt[0] - dedup[-1][0], pt[1] - dedup[-1][1]) > 1e-9:
+            dedup.append(pt)
+    if (
+        len(dedup) > 1
+        and math.hypot(dedup[0][0] - dedup[-1][0], dedup[0][1] - dedup[-1][1]) <= 1e-9
+    ):
+        dedup.pop()
+    pts = dedup
     n = len(pts)
+    if n < 3:
+        return list(polygon)
+
     offset_lines: list[tuple[Point, Point]] = []
     for i in range(n):
         a = pts[i]
@@ -39,8 +53,6 @@ def offset_polygon_outward(polygon: list[Point], offset_in: float) -> list[Point
         dx = b[0] - a[0]
         dy = b[1] - a[1]
         length = math.hypot(dx, dy)
-        if length <= 1e-9:
-            continue
         # Outward unit normal for clockwise polygon in Y-down coordinates: (dy, -dx) / len
         nx = dy / length
         ny = -dx / length
@@ -276,7 +288,44 @@ def build_fpp_template(
         w = max(0.25, max_x - min_x)
         h = max(0.25, max_y - min_y)
         shifted_raw = [(sa + pt[0] - min_x, sa + pt[1] - min_y) for pt in raw_pts]
-        hull = convex_hull_polygon(shifted_raw)
+        # Prefer exact union of piece polygons so non-convex L/U sections preserve notches
+        hull = []
+        try:
+            from shapely.geometry import Polygon as ShapelyPolygon
+            from shapely.ops import unary_union
+
+            piece_polys = []
+            for piece in section.pieces:
+                p_pts = [
+                    (
+                        sa + (((1.0 - u) if mirror else u) * full_w) - min_x,
+                        sa + (v * full_h) - min_y,
+                    )
+                    for (u, v) in piece.points
+                ]
+                if len(p_pts) >= 3:
+                    sp = ShapelyPolygon(p_pts)
+                    if not sp.is_valid:
+                        sp = sp.buffer(0)
+                    if not sp.is_empty and sp.area > 1e-6:
+                        piece_polys.append(sp)
+            if piece_polys:
+                merged = unary_union(piece_polys).buffer(0).simplify(1e-4, preserve_topology=True)
+                hull_geom = merged.convex_hull
+                if (
+                    merged.geom_type == "Polygon"
+                    and not merged.is_empty
+                    and (hull_geom.area - merged.area) > max(1e-3, merged.area * 1e-3)
+                ):
+                    coords = list(merged.exterior.coords)
+                    if len(coords) > 1 and coords[0] == coords[-1]:
+                        coords = coords[:-1]
+                    if len(coords) >= 3:
+                        hull = [(float(x), float(y)) for x, y in coords]
+        except Exception:
+            hull = []
+        if len(hull) < 3:
+            hull = convex_hull_polygon(shifted_raw)
     else:
         min_x = 0.0
         min_y = 0.0

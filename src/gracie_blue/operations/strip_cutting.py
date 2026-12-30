@@ -8,12 +8,19 @@ from dataclasses import dataclass, field
 
 from gracie_blue.geometry import StripGrid, create_grid_geometry
 from gracie_blue.models import GridLayer, QuiltDocument, RectBounds, StripCutMode
+from gracie_blue.operations.recolor import resolve_patch_fabric
 
 
 def _round_eighth_yard(yards: float) -> float:
     if yards <= 0.0:
         return 0.0
     return math.ceil(yards * 8.0 - 1e-9) / 8.0
+
+
+def _round_up_eighth_inch(inches: float) -> float:
+    if inches <= 0.0:
+        return 0.0
+    return max(0.125, math.ceil(inches * 8.0 - 1e-9) / 8.0)
 
 
 def _pack_lengths_into_wof_strips(
@@ -61,6 +68,7 @@ class StripCutGroup:
     wof_strips_needed: int = 0
     jelly_roll_strips_equiv: int = 0
     yardage_yd: float = 0.0
+    cut_mode: StripCutMode = "pieced_wof"
 
 
 @dataclass(frozen=True)
@@ -80,6 +88,7 @@ def compute_strip_cut_plan(
     doc: QuiltDocument,
     *,
     wof_in: float = 42.0,
+    usable_wof_trim_in: float = 2.0,
     seam_allowance_in: float | None = None,
     include_hidden: bool = False,
 ) -> list[FabricStripCutPlan]:
@@ -88,6 +97,7 @@ def compute_strip_cut_plan(
         0.0,
         float(seam_allowance_in if seam_allowance_in is not None else doc.seam_allowance_in),
     )
+    trim = max(0.0, float(usable_wof_trim_in))
     canvas_bounds = RectBounds(0.0, 0.0, doc.width_in, doc.height_in)
 
     # Map: fabric_id -> (cut_width_rounded, cut_mode) -> (finished_width, list[cut_length_in])
@@ -108,12 +118,33 @@ def compute_strip_cut_plan(
             placement = layer.cells.get(cell_key)
             if placement is None:
                 continue
-            fab_id = placement.patch_overrides.get(0) or placement.slot_fabrics.get(1)
+            block = doc.blocks.get(placement.block_key)
+            if block is not None and len(block.patches) > 1:
+                # Multi-patch block on a strip grid: count patches using block patch lookup
+                fin_w, fin_l = geom.cell_dimensions_in(cell_key)
+                for patch in block.patches:
+                    fab_id = resolve_patch_fabric(doc, layer, cell_key, patch.patch_index)
+                    if not fab_id or fab_id not in doc.fabrics:
+                        continue
+                    xs = [p[0] for p in patch.points]
+                    ys = [p[1] for p in patch.points]
+                    pw = fin_w * max(1e-3, max(ys) - min(ys))
+                    pl = fin_l * max(1e-3, max(xs) - min(xs))
+                    cut_w = _round_up_eighth_inch(pw + 2.0 * sa)
+                    cut_l = _round_up_eighth_inch(pl + 2.0 * sa)
+                    b_key = (cut_w, cmode)
+                    entry = buckets[fab_id].get(b_key)
+                    if entry is None:
+                        buckets[fab_id][b_key] = (round(pw, 3), [cut_l])
+                    else:
+                        entry[1].append(cut_l)
+                continue
+            fab_id = resolve_patch_fabric(doc, layer, cell_key, 0)
             if not fab_id or fab_id not in doc.fabrics:
                 continue
             fin_w, fin_l = geom.cell_dimensions_in(cell_key)
-            cut_w = round((fin_w + 2.0 * sa) * 8.0) / 8.0
-            cut_l = round((fin_l + 2.0 * sa) * 8.0) / 8.0
+            cut_w = _round_up_eighth_inch(fin_w + 2.0 * sa)
+            cut_l = _round_up_eighth_inch(fin_l + 2.0 * sa)
             b_key = (cut_w, cmode)
             entry = buckets[fab_id].get(b_key)
             if entry is None:
@@ -122,10 +153,10 @@ def compute_strip_cut_plan(
                 entry[1].append(cut_l)
 
     plans: list[FabricStripCutPlan] = []
-    usable_wof = max(12.0, float(wof_in) - 1.0)
+    usable_wof = max(12.0, float(wof_in) - trim)
     for fab_id in sorted(buckets.keys(), key=lambda fid: doc.fabrics[fid].name.lower()):
         fab = doc.fabrics[fab_id]
-        fab_usable = max(12.0, float(fab.width_in if fab.width_in > 0 else wof_in) - 1.0)
+        fab_usable = max(12.0, float(fab.width_in if fab.width_in > 0 else wof_in) - trim)
         eff_wof = min(usable_wof, fab_usable) if wof_in != 42.0 else fab_usable
 
         groups: list[StripCutGroup] = []
@@ -133,12 +164,19 @@ def compute_strip_cut_plan(
         for cut_w, cmode in sorted(buckets[fab_id].keys()):
             fin_w, lengths = buckets[fab_id][(cut_w, cmode)]
             if cmode == "continuous":
-                per_w = max(1, int(eff_wof // cut_w))
-                s_lengths = sorted(lengths, reverse=True)
-                linear_in = sum(
-                    max(s_lengths[i : i + per_w]) for i in range(0, len(s_lengths), per_w)
-                )
-                wof_strips = math.ceil(len(s_lengths) / per_w)
+                if cut_w > eff_wof:
+                    # Requires multi-panel piecing across width
+                    panels = 1 + math.ceil((cut_w - eff_wof) / max(1.0, eff_wof - 2.0 * sa))
+                    linear_in = sum(lengths) * panels
+                    wof_strips = 0
+                else:
+                    per_w = max(1, int(eff_wof // cut_w))
+                    s_lengths = sorted(lengths, reverse=True)
+                    linear_in = sum(
+                        max(s_lengths[i : i + per_w]) for i in range(0, len(s_lengths), per_w)
+                    )
+                    # Bolt runs are lengthwise cuts, not cross-cut WOF strips
+                    wof_strips = 0
                 jr_equiv = 0
                 raw_yd = linear_in / 36.0
             else:
@@ -158,6 +196,7 @@ def compute_strip_cut_plan(
                     wof_strips_needed=wof_strips,
                     jelly_roll_strips_equiv=jr_equiv,
                     yardage_yd=_round_eighth_yard(raw_yd),
+                    cut_mode=cmode,
                 )
             )
         plans.append(

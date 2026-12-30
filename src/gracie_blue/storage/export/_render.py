@@ -340,6 +340,16 @@ def _poly_to_qpolygon(points: list[Point], scale: float) -> QPolygonF:
     return QPolygonF([QPointF(x * scale, y * scale) for x, y in points])
 
 
+def _ensure_gui_app() -> None:
+    if QGuiApplication.instance() is None:
+        try:
+            from PySide6.QtWidgets import QApplication
+
+            QApplication([])
+        except Exception:
+            QGuiApplication([])
+
+
 def _paint_quilt_groups(
     painter: QPainter,
     doc: QuiltDocument,
@@ -347,6 +357,7 @@ def _paint_quilt_groups(
     *,
     scale_px_per_in: float,
     seam_line_px: float = 1.0,
+    include_quilting_overlay: bool = False,
 ) -> None:
     """Paint the full quilt document onto a QPainter in inch-scaled pixel coordinates."""
     quilt_rect = QRectF(
@@ -377,7 +388,8 @@ def _paint_quilt_groups(
     for group in groups:
         painter.save()
         painter.setOpacity(group.opacity)
-        painter.setPen(seam_pen)
+        is_bg_group = group.layer_type == "background"
+        painter.setPen(Qt.PenStyle.NoPen if is_bg_group else seam_pen)
 
         for rpoly in group.polygons:
             qpoly = _poly_to_qpolygon(rpoly.points, scale_px_per_in)
@@ -432,6 +444,26 @@ def _paint_quilt_groups(
 
         painter.restore()
 
+    if include_quilting_overlay and doc.quilting_overlay.enabled:
+        from gracie_blue.geometry.quilting import build_quilting_paths
+
+        q_paths = build_quilting_paths(doc.width_in, doc.height_in, doc.quilting_overlay)
+        if q_paths:
+            q_col = QColor(doc.quilting_overlay.thread_color_hex)
+            if not q_col.isValid():
+                q_col = QColor("#FFFFFF")
+            q_col.setAlphaF(doc.quilting_overlay.opacity)
+            painter.setBrush(Qt.BrushStyle.NoBrush)
+            painter.setPen(QPen(q_col, max(0.6, seam_line_px * 0.8), Qt.PenStyle.DashLine))
+            for poly in q_paths:
+                for i in range(len(poly) - 1):
+                    painter.drawLine(
+                        QPointF(poly[i][0] * scale_px_per_in, poly[i][1] * scale_px_per_in),
+                        QPointF(
+                            poly[i + 1][0] * scale_px_per_in, poly[i + 1][1] * scale_px_per_in
+                        ),
+                    )
+
     painter.restore()
 
     border_pen = QPen(QColor("#4B5563"), max(1.0, seam_line_px * 1.2))
@@ -474,6 +506,22 @@ def compute_tile_grid(
     return (cols, rows, tile_w, tile_h, step_x, step_y)
 
 
+def _tile_rect_px(
+    *,
+    dpi: float,
+    margin_in: float,
+    header_in: float,
+    tile_w_in: float,
+    tile_h_in: float,
+) -> QRectF:
+    return QRectF(
+        margin_in * dpi,
+        (margin_in + header_in) * dpi,
+        tile_w_in * dpi,
+        tile_h_in * dpi,
+    )
+
+
 def _draw_tile_chrome(
     painter: QPainter,
     *,
@@ -485,8 +533,13 @@ def _draw_tile_chrome(
     title: str,
     subtitle: str,
     draw_scale_check: bool,
+    overlap_in: float = 0.0,
+    tile_row: int = 0,
+    tile_col: int = 0,
+    tile_rows: int = 1,
+    tile_cols: int = 1,
 ) -> QRectF:
-    """Draw page header, tile border, registration crosshairs, and optional 1\" scale box."""
+    """Draw header, tile border, overlap alignment ticks, crosshairs & 1\" scale box."""
     left_px = margin_in * dpi
     top_px = (margin_in + header_in) * dpi
     w_px = tile_w_in * dpi
@@ -525,6 +578,29 @@ def _draw_tile_chrome(
     painter.setBrush(Qt.BrushStyle.NoBrush)
     painter.drawRect(tile_rect)
 
+    # Interior overlap trim/alignment marks at exact overlap_in inset on shared edges
+    if overlap_in > 1e-4 and (tile_rows > 1 or tile_cols > 1):
+        ov_px = overlap_in * dpi
+        ov_pen = QPen(QColor("#DC2626"), max(1.0, dpi * 0.007), Qt.PenStyle.DashLine)
+        painter.setPen(ov_pen)
+        tick = 0.18 * dpi
+        if tile_col > 0:
+            x_l = left_px + ov_px
+            painter.drawLine(QPointF(x_l, top_px), QPointF(x_l, top_px + tick))
+            painter.drawLine(QPointF(x_l, top_px + h_px - tick), QPointF(x_l, top_px + h_px))
+        if tile_col < tile_cols - 1:
+            x_r = left_px + w_px - ov_px
+            painter.drawLine(QPointF(x_r, top_px), QPointF(x_r, top_px + tick))
+            painter.drawLine(QPointF(x_r, top_px + h_px - tick), QPointF(x_r, top_px + h_px))
+        if tile_row > 0:
+            y_t = top_px + ov_px
+            painter.drawLine(QPointF(left_px, y_t), QPointF(left_px + tick, y_t))
+            painter.drawLine(QPointF(left_px + w_px - tick, y_t), QPointF(left_px + w_px, y_t))
+        if tile_row < tile_rows - 1:
+            y_b = top_px + h_px - ov_px
+            painter.drawLine(QPointF(left_px, y_b), QPointF(left_px + tick, y_b))
+            painter.drawLine(QPointF(left_px + w_px - tick, y_b), QPointF(left_px + w_px, y_b))
+
     # Registration crosshairs at all 4 corners for taping tiles together
     cross_pen = QPen(QColor("#374151"), max(1.2, dpi * 0.008))
     painter.setPen(cross_pen)
@@ -538,13 +614,13 @@ def _draw_tile_chrome(
         painter.drawLine(QPointF(cx - arm, cy), QPointF(cx + arm, cy))
         painter.drawLine(QPointF(cx, cy - arm), QPointF(cx, cy + arm))
 
-    # 1" x 1" Scale Verification Box on first page (placed inside top-right corner of tile)
+    # 1" x 1" Scale Verification Box drawn with opaque white backdrop so content never hides it
     if draw_scale_check:
         box_size = 1.0 * dpi
         bx = left_px + w_px - box_size - 0.15 * dpi
         by = top_px + 0.15 * dpi
         scale_rect = QRectF(bx, by, box_size, box_size)
-        painter.fillRect(scale_rect, QColor(255, 255, 255, 220))
+        painter.fillRect(scale_rect, QColor(255, 255, 255, 255))
         painter.setPen(QPen(QColor("#111827"), max(1.5, dpi * 0.01)))
         painter.drawRect(scale_rect)
         if has_gui:

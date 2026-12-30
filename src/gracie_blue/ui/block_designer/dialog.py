@@ -9,8 +9,10 @@ from PySide6.QtWidgets import (
     QDialog,
     QHBoxLayout,
     QLabel,
+    QMenu,
     QPushButton,
     QSizePolicy,
+    QToolButton,
     QVBoxLayout,
     QWidget,
 )
@@ -36,6 +38,9 @@ from gracie_blue.ui.block_designer.tools import (
 )
 from gracie_blue.ui.designer_common import (
     MAX_QUICK_SLOT_CHIPS,
+    DraftingGridPicker,
+    PrecisionHudLabel,
+    SnapOptionsPopoverButton,
     apply_visibility_map,
     bind_standard_studio_shortcuts,
     build_options_bar,
@@ -48,6 +53,7 @@ from gracie_blue.ui.designer_common import (
     make_default_slot_fabrics,
     make_icon_action_button,
     make_tool_rail_button,
+    prompt_add_ruler_guide,
 )
 from gracie_blue.ui.icons import render_tool_icon, render_ui_icon
 from gracie_blue.ui.theme import get_studio_palette
@@ -151,6 +157,24 @@ class BlockDesignerDialog(BlockInspectorMixin, BlockDialogActionsMixin, QDialog)
             self._tool_group,
             lambda: self.set_tool(BlockEditorTool.ERASE_SEAM),
         )
+        self.btn_vertices = make_tool_rail_button(
+            render_ui_icon("edit", size=18, dark_mode=self._dark_mode),
+            TOOL_HINTS[BlockEditorTool.EDIT_VERTICES],
+            self._tool_group,
+            lambda: self.set_tool(BlockEditorTool.EDIT_VERTICES),
+        )
+        self.btn_offset = make_tool_rail_button(
+            render_tool_icon("select_cells", size=18, dark_mode=self._dark_mode),
+            TOOL_HINTS[BlockEditorTool.OFFSET_SEAM],
+            self._tool_group,
+            lambda: self.set_tool(BlockEditorTool.OFFSET_SEAM),
+        )
+        self.btn_construction = make_tool_rail_button(
+            render_ui_icon("add_layer", size=18, dark_mode=self._dark_mode),
+            TOOL_HINTS[BlockEditorTool.CONSTRUCTION],
+            self._tool_group,
+            lambda: self.set_tool(BlockEditorTool.CONSTRUCTION),
+        )
         self.btn_draw.setChecked(True)
 
         for btn in (
@@ -160,6 +184,9 @@ class BlockDesignerDialog(BlockInspectorMixin, BlockDialogActionsMixin, QDialog)
             self.btn_paint,
             self.btn_eyedropper,
             self.btn_erase,
+            self.btn_vertices,
+            self.btn_offset,
+            self.btn_construction,
         ):
             rail_layout.addWidget(btn)
         rail_layout.addStretch(1)
@@ -203,15 +230,73 @@ class BlockDesignerDialog(BlockInspectorMixin, BlockDialogActionsMixin, QDialog)
         )
         self.grid_combo.currentIndexChanged.connect(self._on_grid_changed)
 
-        self.half_step_check = QCheckBox("Half-Step")
-        self.half_step_check.setStyleSheet("border: none;")
-        self.half_step_check.setToolTip("Add midpoint snap dots between every grid intersection")
-        self.half_step_check.toggled.connect(self._on_half_step_toggled)
+        self.grid_mode_picker = DraftingGridPicker(self.canvas.grid_spec, self)
+        self.grid_mode_picker.grid_spec_changed.connect(self._on_grid_mode_spec_changed)
 
-        self.freehand_check = QCheckBox("Freehand")
+        self.snap_popover_btn = SnapOptionsPopoverButton(self.canvas.snap_settings, self)
+        self.snap_popover_btn.settings_changed.connect(self.canvas.set_snap_settings)
+
+        self.auto_extend_check = QCheckBox("Extend")
+        self.auto_extend_check.setStyleSheet("border: none;")
+        self.auto_extend_check.setToolTip(
+            "Auto-Extend short seam drags wall-to-wall across the block boundary"
+        )
+        self.auto_extend_check.toggled.connect(self.canvas.set_auto_extend)
+        self.auto_extend_check.hide()
+
+        self.sew_overlay_check = QCheckBox("Sew")
+        self.sew_overlay_check.setStyleSheet("border: none;")
+        self.sew_overlay_check.setToolTip(
+            "Highlight tiny or sharply angled patches at the block's finished size"
+        )
+        self.sew_overlay_check.toggled.connect(self.canvas.set_sewability_overlay)
+        self.sew_overlay_check.hide()
+
+        self.guides_btn = QToolButton(self)
+        self.guides_btn.setText("Draft")
+        self.guides_btn.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
+        self.guides_btn.setToolTip("Drafting toggles, ruler guides & construction lines")
+        g_menu = QMenu(self.guides_btn)
+        act_ext = g_menu.addAction("Auto-Extend Seams")
+        act_ext.setCheckable(True)
+        act_ext.toggled.connect(self.auto_extend_check.setChecked)
+        self.auto_extend_check.toggled.connect(act_ext.setChecked)
+        act_sew = g_menu.addAction("Sewability Warning Overlay")
+        act_sew.setCheckable(True)
+        act_sew.toggled.connect(self.sew_overlay_check.setChecked)
+        self.sew_overlay_check.toggled.connect(act_sew.setChecked)
+        act_half = g_menu.addAction("Half-Step Grid Dots")
+        act_half.setCheckable(True)
+        act_half.toggled.connect(lambda chk: self.half_step_check.setChecked(chk))
+        act_free = g_menu.addAction("Freehand (No Snap)")
+        act_free.setCheckable(True)
+        act_free.toggled.connect(lambda chk: self.freehand_check.setChecked(chk))
+        g_menu.addSeparator()
+        g_menu.addAction("Add Horizontal Guide…").triggered.connect(
+            lambda: self._add_guide_prompt("h")
+        )
+        g_menu.addAction("Add Vertical Guide…").triggered.connect(
+            lambda: self._add_guide_prompt("v")
+        )
+        g_menu.addSeparator()
+        g_menu.addAction("Clear Guides & Construction").triggered.connect(
+            self.canvas.clear_guides_and_constructions
+        )
+        self.guides_btn.setMenu(g_menu)
+
+        self.half_step_check = QCheckBox("½")
+        self.half_step_check.setStyleSheet("border: none;")
+        self.half_step_check.setToolTip("Add half-step midpoint snap dots between grid lines")
+        self.half_step_check.toggled.connect(self._on_half_step_toggled)
+        self.half_step_check.toggled.connect(act_half.setChecked)
+        self.half_step_check.hide()
+
+        self.freehand_check = QCheckBox("Free")
         self.freehand_check.setStyleSheet("border: none;")
         self.freehand_check.setToolTip("Disable grid snapping to trace organic/improv shapes")
         self.freehand_check.toggled.connect(self._on_freehand_toggled)
+        self.freehand_check.toggled.connect(act_free.setChecked)
+        self.freehand_check.hide()
 
         self._lbl_unit = QLabel("Unit:")
         self._lbl_unit.setStyleSheet("border: none;")
@@ -223,6 +308,9 @@ class BlockDesignerDialog(BlockInspectorMixin, BlockDialogActionsMixin, QDialog)
             ("Quarter-Square Triangle (QST)", SubUnitKind.QST),
             ("Flying Geese", SubUnitKind.FLYING_GEESE),
             ("Half Split", SubUnitKind.HALF_SPLIT),
+            ("Square in a Square", SubUnitKind.SQUARE_IN_SQUARE),
+            ("Hourglass", SubUnitKind.HOURGLASS),
+            ("Strip Set (4 Bars)", SubUnitKind.STRIP_SET),
             ("Curved: Drunkard's Path", SubUnitKind.DRUNKARDS_PATH),
             ("Curved: Orange Peel / Melon", SubUnitKind.ORANGE_PEEL),
             ("Curved: Arch / Clamshell", SubUnitKind.ARCH),
@@ -327,9 +415,10 @@ class BlockDesignerDialog(BlockInspectorMixin, BlockDialogActionsMixin, QDialog)
         opt_layout.addWidget(self.btn_add_slot)
         opt_layout.addWidget(self.btn_pick_slot_fabric)
         opt_layout.addWidget(self._lbl_grid)
+        opt_layout.addWidget(self.grid_mode_picker)
         opt_layout.addWidget(self.grid_combo)
-        opt_layout.addWidget(self.half_step_check)
-        opt_layout.addWidget(self.freehand_check)
+        opt_layout.addWidget(self.snap_popover_btn)
+        opt_layout.addWidget(self.guides_btn)
         opt_layout.addWidget(self._lbl_sym)
         opt_layout.addWidget(self.symmetry_combo)
         opt_layout.addWidget(self._erase_inline_label)
@@ -412,6 +501,8 @@ class BlockDesignerDialog(BlockInspectorMixin, BlockDialogActionsMixin, QDialog)
         footer, footer_layout, self.hint_label, self.zoom_label = build_studio_footer(
             palette, initial_hint=TOOL_HINTS[BlockEditorTool.DRAW_SEAM]
         )
+        self.precision_hud = PrecisionHudLabel(footer)
+        footer_layout.insertWidget(1, self.precision_hud)
 
         btn_row = QHBoxLayout()
         btn_row.addStretch(1)
@@ -471,6 +562,17 @@ class BlockDesignerDialog(BlockInspectorMixin, BlockDialogActionsMixin, QDialog)
             activated=lambda: self._select_tool_btn(self.btn_eyedropper),
         )
         QShortcut(QKeySequence("E"), self, activated=lambda: self._select_tool_btn(self.btn_erase))
+        QShortcut(
+            QKeySequence("V"), self, activated=lambda: self._select_tool_btn(self.btn_vertices)
+        )
+        QShortcut(
+            QKeySequence("O"), self, activated=lambda: self._select_tool_btn(self.btn_offset)
+        )
+        QShortcut(
+            QKeySequence("G"),
+            self,
+            activated=lambda: self._select_tool_btn(self.btn_construction),
+        )
         QShortcut(QKeySequence("H"), self, activated=self._shortcut_toggle_ref_hidden)
         QShortcut(QKeySequence("R"), self, activated=self._on_cycle_stamp_rotation)
         for slot_num in range(1, 10):
@@ -485,6 +587,7 @@ class BlockDesignerDialog(BlockInspectorMixin, BlockDialogActionsMixin, QDialog)
         self.canvas.stamp_rotation_changed.connect(self._sync_stamp_rot_combo)
         self.canvas.zoom_changed.connect(self._on_zoom_changed)
         self.canvas.slot_sampled.connect(self._on_slot_sampled)
+        self.canvas.hud_updated.connect(self._on_hud_updated)
         self.name_edit.textChanged.connect(self._sync_ui)
 
         self._rebuild_slot_controls(active_slot=1)
@@ -523,26 +626,66 @@ class BlockDesignerDialog(BlockInspectorMixin, BlockDialogActionsMixin, QDialog)
     def _on_zoom_changed(self, factor: float) -> None:
         self.zoom_label.setText(f"Zoom: {round(factor * 100.0)}%")
 
+    def _on_hud_updated(
+        self, pt_norm: object, snap_kind: str, anchor_norm: object, numeric_hint: str
+    ) -> None:
+        self.precision_hud.update_readout(
+            pt_norm,  # type: ignore[arg-type]
+            width_in=self.canvas.block_width_in,
+            height_in=self.canvas.block_height_in,
+            snap_kind=snap_kind,
+            anchor_norm=anchor_norm,  # type: ignore[arg-type]
+            numeric_hint=numeric_hint,
+        )
+
+    def _on_grid_mode_spec_changed(self, spec: object) -> None:
+        self.canvas.set_grid_spec(spec)  # type: ignore[arg-type]
+        self._update_contextual_options(self.canvas.tool)
+
+    def _add_guide_prompt(self, orientation: str) -> None:
+        guide = prompt_add_ruler_guide(
+            self,
+            width_in=self.canvas.block_width_in,
+            height_in=self.canvas.block_height_in,
+            orientation=orientation,
+        )
+        if guide is not None:
+            self.canvas.add_ruler_guide(guide)
+
     def _update_contextual_options(self, tool: BlockEditorTool) -> None:
         self.tool_badge.setText(BLOCK_TOOL_TITLES[tool])
         show_grid = tool in (
             BlockEditorTool.DRAW_SEAM,
             BlockEditorTool.DRAW_CURVE,
             BlockEditorTool.STAMP_UNIT,
+            BlockEditorTool.EDIT_VERTICES,
+            BlockEditorTool.CONSTRUCTION,
         )
-        show_snap_opts = tool in (BlockEditorTool.DRAW_SEAM, BlockEditorTool.DRAW_CURVE)
+        show_rect_combo = show_grid and self.canvas.grid_spec.mode == "rectangular"
+        show_snap_opts = tool in (
+            BlockEditorTool.DRAW_SEAM,
+            BlockEditorTool.DRAW_CURVE,
+            BlockEditorTool.EDIT_VERTICES,
+            BlockEditorTool.CONSTRUCTION,
+        )
         show_stamp = tool == BlockEditorTool.STAMP_UNIT
         show_slots = tool == BlockEditorTool.PAINT_SLOT
-        show_sym = tool not in (BlockEditorTool.ERASE_SEAM, BlockEditorTool.EYEDROPPER)
+        show_sym = tool in (
+            BlockEditorTool.DRAW_SEAM,
+            BlockEditorTool.DRAW_CURVE,
+            BlockEditorTool.STAMP_UNIT,
+            BlockEditorTool.OFFSET_SEAM,
+        )
         show_erase_hint = tool == BlockEditorTool.ERASE_SEAM
         show_eye_hint = tool == BlockEditorTool.EYEDROPPER
 
         apply_visibility_map(
             (
                 (self._lbl_grid, show_grid),
-                (self.grid_combo, show_grid),
-                (self.half_step_check, show_snap_opts),
-                (self.freehand_check, show_snap_opts),
+                (self.grid_mode_picker, show_grid),
+                (self.grid_combo, show_rect_combo),
+                (self.snap_popover_btn, show_snap_opts),
+                (self.guides_btn, show_snap_opts or tool == BlockEditorTool.OFFSET_SEAM),
                 (self._lbl_unit, show_stamp),
                 (self.subunit_combo, show_stamp),
                 (self.stamp_rot_combo, show_stamp),
@@ -571,6 +714,9 @@ class BlockDesignerDialog(BlockInspectorMixin, BlockDialogActionsMixin, QDialog)
             BlockEditorTool.PAINT_SLOT: self.btn_paint,
             BlockEditorTool.EYEDROPPER: self.btn_eyedropper,
             BlockEditorTool.ERASE_SEAM: self.btn_erase,
+            BlockEditorTool.EDIT_VERTICES: self.btn_vertices,
+            BlockEditorTool.OFFSET_SEAM: self.btn_offset,
+            BlockEditorTool.CONSTRUCTION: self.btn_construction,
         }
         target_btn = btn_map.get(tool)
         if target_btn is not None and not target_btn.isChecked():

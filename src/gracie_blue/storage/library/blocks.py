@@ -23,15 +23,24 @@ class LibraryBlocksMixin:
             """,
             (block_id,),
         ).fetchall()
-        return [
-            Patch(
-                patch_index=int(row["patch_index"]),
-                shape_type=row["shape_type"],
-                points=[(float(pt[0]), float(pt[1])) for pt in json.loads(row["points_json"])],
-                color_slot=int(row["color_slot"]),
-            )
-            for row in rows
-        ]
+        patches: list[Patch] = []
+        for row in rows:
+            try:
+                raw_pts = json.loads(row["points_json"])
+                if not isinstance(raw_pts, list):
+                    continue
+                pts = [(float(pt[0]), float(pt[1])) for pt in raw_pts]
+                patches.append(
+                    Patch(
+                        patch_index=int(row["patch_index"]),
+                        shape_type=row["shape_type"],
+                        points=pts,
+                        color_slot=int(row["color_slot"]),
+                    )
+                )
+            except (ValueError, TypeError, KeyError, IndexError):
+                continue
+        return patches
 
     def _row_to_block(self, row: sqlite3.Row) -> Block:
         block_id = int(row["id"])

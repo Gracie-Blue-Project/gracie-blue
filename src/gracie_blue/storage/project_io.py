@@ -4,6 +4,7 @@ import copy
 import hashlib
 import json
 import os
+import re
 import tempfile
 import zipfile
 from pathlib import Path
@@ -29,7 +30,6 @@ from gracie_blue.models.layers import (
     FPPSection,
     FreeformLayer,
     FreeformPolygon,
-    FussyCutTransform,
     GridLayer,
     GridSpec,
     Layer,
@@ -39,8 +39,17 @@ from gracie_blue.models.layers import (
 )
 from gracie_blue.storage.fpp_io import (
     _deserialize_fpp_pattern,
+    _deserialize_fussy_cut,
     _serialize_fpp_pattern,
+    _serialize_fussy_cut,
 )
+
+_MAX_ZIP_MEMBER_BYTES = 50 * 1024 * 1024
+
+
+def _safe_arc_component(raw: str) -> str:
+    cleaned = re.sub(r"[^0-9A-Za-z._-]+", "_", str(raw).strip()).strip("._")
+    return cleaned or "asset"
 
 
 def _serialize_fabric(fabric: Fabric) -> dict[str, Any]:
@@ -51,15 +60,38 @@ def _serialize_fabric(fabric: Fabric) -> dict[str, Any]:
         "image_path": fabric.image_path,
         "swatch_scale_in": fabric.swatch_scale_in,
         "width_in": fabric.width_in,
+        "fabric_type": fabric.fabric_type,
     }
     if fabric.manufacturer is not None:
         data["manufacturer"] = fabric.manufacturer
     if fabric.notes is not None:
         data["notes"] = fabric.notes
+    if fabric.collection is not None:
+        data["collection"] = fabric.collection
+    if fabric.swatch_hash is not None:
+        data["swatch_hash"] = fabric.swatch_hash
+    if fabric.thumb_path is not None:
+        data["thumb_path"] = fabric.thumb_path
+    if fabric.color_hue is not None:
+        data["color_hue"] = fabric.color_hue
+    if fabric.color_value is not None:
+        data["color_value"] = fabric.color_value
+    if fabric.is_favorite:
+        data["is_favorite"] = True
+    if fabric.tags:
+        data["tags"] = list(fabric.tags)
     return data
 
 
 def _deserialize_fabric(data: dict[str, Any]) -> Fabric:
+    if not isinstance(data, dict):
+        raise ValueError("Invalid fabric entry: expected JSON object.")
+    raw_hue = data.get("color_hue")
+    raw_val = data.get("color_value")
+    raw_tags = data.get("tags", [])
+    if not isinstance(raw_tags, list):
+        raise ValueError("Invalid fabric 'tags': expected list.")
+    raw_type = data.get("fabric_type")
     return Fabric(
         source_library_id=data.get("source_library_id"),
         name=str(data["name"]),
@@ -69,6 +101,14 @@ def _deserialize_fabric(data: dict[str, Any]) -> Fabric:
         swatch_scale_in=float(data.get("swatch_scale_in", 4.0)),
         width_in=float(data.get("width_in", 42.0)),
         notes=data.get("notes"),
+        collection=data.get("collection"),
+        fabric_type=str(raw_type) if raw_type is not None else "solid",
+        swatch_hash=data.get("swatch_hash"),
+        thumb_path=data.get("thumb_path"),
+        color_hue=float(raw_hue) if raw_hue is not None else None,
+        color_value=float(raw_val) if raw_val is not None else None,
+        is_favorite=bool(data.get("is_favorite", False)),
+        tags=[str(t) for t in raw_tags],
     )
 
 
@@ -110,6 +150,8 @@ def _serialize_block(block: Block) -> dict[str, Any]:
         "grid_rows": block.grid_rows,
         "patches": [_serialize_patch(patch) for patch in block.patches],
     }
+    if block.is_builtin:
+        out["is_builtin"] = True
     if block.suggested_size_in is not None:
         out["suggested_size_in"] = block.suggested_size_in
     if block.min_size_in is not None:
@@ -127,50 +169,91 @@ def _serialize_block(block: Block) -> dict[str, Any]:
 
 
 def _deserialize_block(data: dict[str, Any]) -> Block:
+    if not isinstance(data, dict):
+        raise ValueError("Invalid block entry: expected JSON object.")
     raw_sugg = data.get("suggested_size_in")
     raw_min = data.get("min_size_in")
     raw_sugg_h = data.get("suggested_height_in")
     raw_min_h = data.get("min_height_in")
     raw_fpp = data.get("fpp_pattern")
     fpp_pat = None
-    if isinstance(raw_fpp, dict):
+    if raw_fpp is not None:
+        if not isinstance(raw_fpp, dict):
+            raise ValueError("Invalid block 'fpp_pattern': expected JSON object.")
         fpp_pat = _deserialize_fpp_pattern(raw_fpp)
         fpp_pat.is_builtin = bool(raw_fpp.get("is_builtin", False))
         fpp_pat.source_library_id = raw_fpp.get("source_library_id")
+    raw_patches = data.get("patches", [])
+    if not isinstance(raw_patches, list):
+        raise ValueError("Invalid block 'patches': expected list.")
     return Block(
         source_library_id=data.get("source_library_id"),
         name=str(data["name"]),
         geometry_family=str(data.get("geometry_family", "square")),
         grid_cols=int(data.get("grid_cols", 3)),
         grid_rows=int(data.get("grid_rows", 3)),
+        is_builtin=bool(data.get("is_builtin", False)),
         suggested_size_in=float(raw_sugg) if raw_sugg is not None else None,
         min_size_in=float(raw_min) if raw_min is not None else None,
         suggested_height_in=float(raw_sugg_h) if raw_sugg_h is not None else None,
         min_height_in=float(raw_min_h) if raw_min_h is not None else None,
-        patches=[_deserialize_patch(patch) for patch in data.get("patches", [])],
+        patches=[_deserialize_patch(patch) for patch in raw_patches],
         fpp_pattern=fpp_pat,
     )
 
 
-def _serialize_fussy_cut(fc: FussyCutTransform) -> dict[str, Any]:
-    return {
-        "offset_x_in": fc.offset_x_in,
-        "offset_y_in": fc.offset_y_in,
-        "rotation_deg": fc.rotation_deg,
-        "scale": fc.scale,
-        "flip_h": fc.flip_h,
+def _serialize_floating_block(fb: FloatingBlock) -> dict[str, Any]:
+    out: dict[str, Any] = {
+        "id": fb.id,
+        "name": fb.name,
+        "block_key": fb.block_key,
+        "x_in": fb.x_in,
+        "y_in": fb.y_in,
+        "width_in": fb.width_in,
+        "height_in": fb.height_in,
+        "scale": fb.scale,
+        "rotation_deg": fb.rotation_deg,
+        "flip_h": fb.flip_h,
+        "flip_v": fb.flip_v,
+        "slot_fabrics": {str(k): v for k, v in fb.slot_fabrics.items()},
+        "patch_overrides": {str(k): v for k, v in fb.patch_overrides.items()},
     }
+    if fb.fussy_cuts:
+        out["fussy_cuts"] = {
+            str(k): _serialize_fussy_cut(fc) for k, fc in fb.fussy_cuts.items()
+        }
+    return out
 
 
-def _deserialize_fussy_cut(data: dict[str, Any] | None) -> FussyCutTransform | None:
-    if not data:
-        return None
-    return FussyCutTransform(
-        offset_x_in=float(data.get("offset_x_in", 0.0)),
-        offset_y_in=float(data.get("offset_y_in", 0.0)),
-        rotation_deg=float(data.get("rotation_deg", 0.0)),
-        scale=float(data.get("scale", 1.0)),
-        flip_h=bool(data.get("flip_h", False)),
+def _deserialize_floating_block(raw: dict[str, Any]) -> FloatingBlock:
+    if not isinstance(raw, dict):
+        raise ValueError("Invalid floating block entry: expected JSON object.")
+    raw_slots = raw.get("slot_fabrics", {})
+    raw_overrides = raw.get("patch_overrides", {})
+    raw_fc = raw.get("fussy_cuts", {})
+    if not isinstance(raw_slots, dict) or not isinstance(raw_overrides, dict):
+        raise ValueError("Invalid floating block fabric maps: expected JSON objects.")
+    if not isinstance(raw_fc, dict):
+        raise ValueError("Invalid floating block 'fussy_cuts': expected JSON object.")
+    return FloatingBlock(
+        id=str(raw["id"]),
+        name=str(raw.get("name", "")),
+        block_key=str(raw["block_key"]),
+        x_in=float(raw.get("x_in", 0.0)),
+        y_in=float(raw.get("y_in", 0.0)),
+        width_in=float(raw.get("width_in", 12.0)),
+        height_in=float(raw.get("height_in", 12.0)),
+        scale=float(raw.get("scale", 1.0)),
+        rotation_deg=float(raw.get("rotation_deg", 0.0)),
+        flip_h=bool(raw.get("flip_h", False)),
+        flip_v=bool(raw.get("flip_v", False)),
+        slot_fabrics={int(k): str(v) for k, v in raw_slots.items()},
+        patch_overrides={int(k): str(v) for k, v in raw_overrides.items()},
+        fussy_cuts={
+            int(k): fc
+            for k, v in raw_fc.items()
+            if (fc := _deserialize_fussy_cut(v)) is not None
+        },
     )
 
 
@@ -195,7 +278,7 @@ def _serialize_cell(cell: CellPlacement) -> dict[str, Any]:
         data["offset_x_in"] = cell.offset_x_in
     if abs(cell.offset_y_in) > 1e-6:
         data["offset_y_in"] = cell.offset_y_in
-    if cell.free_rotation_deg is not None and abs(cell.free_rotation_deg % 360.0) > 1e-6:
+    if cell.free_rotation_deg is not None:
         data["free_rotation_deg"] = cell.free_rotation_deg
     return data
 
@@ -256,14 +339,14 @@ def _serialize_layer(layer: Layer) -> dict[str, Any]:
             grid_dict["fit_to_canvas"] = False
         if spec.sashing_width_in > 0.0:
             grid_dict["sashing_width_in"] = spec.sashing_width_in
-            if spec.sashing_fabric_id is not None:
-                grid_dict["sashing_fabric_id"] = spec.sashing_fabric_id
-            if spec.sashing_cornerstones:
-                grid_dict["sashing_cornerstones"] = True
-            if spec.sashing_cornerstone_fabric_id is not None:
-                grid_dict["sashing_cornerstone_fabric_id"] = spec.sashing_cornerstone_fabric_id
-            if spec.sashing_outer_edges:
-                grid_dict["sashing_outer_edges"] = True
+        if spec.sashing_fabric_id is not None:
+            grid_dict["sashing_fabric_id"] = spec.sashing_fabric_id
+        if spec.sashing_cornerstones:
+            grid_dict["sashing_cornerstones"] = True
+        if spec.sashing_cornerstone_fabric_id is not None:
+            grid_dict["sashing_cornerstone_fabric_id"] = spec.sashing_cornerstone_fabric_id
+        if spec.sashing_outer_edges:
+            grid_dict["sashing_outer_edges"] = True
         if not spec.snap_blocks_together:
             grid_dict["snap_blocks_together"] = False
         if abs(spec.snap_increment_in - 1.0) > 1e-6:
@@ -272,7 +355,19 @@ def _serialize_layer(layer: Layer) -> dict[str, Any]:
             grid_dict["grid_line_color"] = spec.grid_line_color
         if spec.orientation != "default":
             grid_dict["orientation"] = spec.orientation
-        if spec.grid_type == "strip" or spec.strip_style != "jelly_roll":
+        if (
+            spec.grid_type == "strip"
+            or spec.strip_style != "jelly_roll"
+            or abs(spec.strip_width_in - 2.0) > 1e-9
+            or abs(spec.strip_segment_length_in - 10.0) > 1e-9
+            or spec.strip_variable_widths_in
+            or spec.strip_variable_lengths_in
+            or abs(spec.strip_stagger_ratio - 0.5) > 1e-6
+            or spec.strip_bargello_amplitude != 3
+            or spec.strip_rail_count != 3
+            or spec.strip_symmetry_mode != "none"
+            or spec.strip_cut_mode != "pieced_wof"
+        ):
             grid_dict["strip_style"] = spec.strip_style
             grid_dict["strip_width_in"] = spec.strip_width_in
             grid_dict["strip_segment_length_in"] = spec.strip_segment_length_in
@@ -296,32 +391,7 @@ def _serialize_layer(layer: Layer) -> dict[str, Any]:
         }
         if layer.modular_blocks:
             base["modular_blocks"] = [
-                {
-                    "id": fb.id,
-                    "name": fb.name,
-                    "block_key": fb.block_key,
-                    "x_in": fb.x_in,
-                    "y_in": fb.y_in,
-                    "width_in": fb.width_in,
-                    "height_in": fb.height_in,
-                    "scale": fb.scale,
-                    "rotation_deg": fb.rotation_deg,
-                    "flip_h": fb.flip_h,
-                    "flip_v": fb.flip_v,
-                    "slot_fabrics": {str(k): v for k, v in fb.slot_fabrics.items()},
-                    "patch_overrides": {str(k): v for k, v in fb.patch_overrides.items()},
-                    **(
-                        {
-                            "fussy_cuts": {
-                                str(k): _serialize_fussy_cut(fc)
-                                for k, fc in fb.fussy_cuts.items()
-                            }
-                        }
-                        if fb.fussy_cuts
-                        else {}
-                    ),
-                }
-                for fb in layer.modular_blocks
+                _serialize_floating_block(fb) for fb in layer.modular_blocks
             ]
         return base
 
@@ -359,7 +429,9 @@ def _serialize_layer(layer: Layer) -> dict[str, Any]:
             border_dict["fit_to_canvas"] = False
         if bspec.edge_shape != "straight":
             border_dict["edge_shape"] = bspec.edge_shape
+        if abs(bspec.edge_repeat_in - 6.0) > 1e-9 or bspec.edge_shape != "straight":
             border_dict["edge_repeat_in"] = bspec.edge_repeat_in
+        if abs(bspec.edge_depth_in - 1.5) > 1e-9 or bspec.edge_shape != "straight":
             border_dict["edge_depth_in"] = bspec.edge_depth_in
         if bspec.strip_orientation != "top_bottom_full":
             border_dict["strip_orientation"] = bspec.strip_orientation
@@ -434,34 +506,7 @@ def _serialize_layer(layer: Layer) -> dict[str, Any]:
             }
             for poly in layer.polygons
         ]
-        base["blocks"] = [
-            {
-                "id": fb.id,
-                "name": fb.name,
-                "block_key": fb.block_key,
-                "x_in": fb.x_in,
-                "y_in": fb.y_in,
-                "width_in": fb.width_in,
-                "height_in": fb.height_in,
-                "scale": fb.scale,
-                "rotation_deg": fb.rotation_deg,
-                "flip_h": fb.flip_h,
-                "flip_v": fb.flip_v,
-                "slot_fabrics": {str(k): v for k, v in fb.slot_fabrics.items()},
-                "patch_overrides": {str(k): v for k, v in fb.patch_overrides.items()},
-                **(
-                    {
-                        "fussy_cuts": {
-                            str(k): _serialize_fussy_cut(fc)
-                            for k, fc in fb.fussy_cuts.items()
-                        }
-                    }
-                    if fb.fussy_cuts
-                    else {}
-                ),
-            }
-            for fb in layer.blocks
-        ]
+        base["blocks"] = [_serialize_floating_block(fb) for fb in layer.blocks]
         return base
 
     if isinstance(layer, ReferenceLayer):
@@ -576,29 +621,7 @@ def _deserialize_layer(data: dict[str, Any]) -> Layer:
             for cell_key, raw_cell in data.get("cells", {}).items()
         }
         modular_blocks = [
-            FloatingBlock(
-                id=str(raw["id"]),
-                name=str(raw.get("name", "")),
-                block_key=str(raw["block_key"]),
-                x_in=float(raw.get("x_in", 0.0)),
-                y_in=float(raw.get("y_in", 0.0)),
-                width_in=float(raw.get("width_in", 12.0)),
-                height_in=float(raw.get("height_in", 12.0)),
-                scale=float(raw.get("scale", 1.0)),
-                rotation_deg=float(raw.get("rotation_deg", 0.0)),
-                flip_h=bool(raw.get("flip_h", False)),
-                flip_v=bool(raw.get("flip_v", False)),
-                slot_fabrics={int(k): str(v) for k, v in raw.get("slot_fabrics", {}).items()},
-                patch_overrides={
-                    int(k): str(v) for k, v in raw.get("patch_overrides", {}).items()
-                },
-                fussy_cuts={
-                    int(k): fc
-                    for k, v in raw.get("fussy_cuts", {}).items()
-                    if (fc := _deserialize_fussy_cut(v)) is not None
-                },
-            )
-            for raw in data.get("modular_blocks", [])
+            _deserialize_floating_block(raw) for raw in data.get("modular_blocks", [])
         ]
         return GridLayer(**common, grid_spec=grid_spec, cells=cells, modular_blocks=modular_blocks)
 
@@ -682,31 +705,7 @@ def _deserialize_layer(data: dict[str, Any]) -> Layer:
             )
             for raw in data.get("polygons", [])
         ]
-        blocks = [
-            FloatingBlock(
-                id=str(raw["id"]),
-                name=str(raw.get("name", "")),
-                block_key=str(raw["block_key"]),
-                x_in=float(raw.get("x_in", 0.0)),
-                y_in=float(raw.get("y_in", 0.0)),
-                width_in=float(raw.get("width_in", 12.0)),
-                height_in=float(raw.get("height_in", 12.0)),
-                scale=float(raw.get("scale", 1.0)),
-                rotation_deg=float(raw.get("rotation_deg", 0.0)),
-                flip_h=bool(raw.get("flip_h", False)),
-                flip_v=bool(raw.get("flip_v", False)),
-                slot_fabrics={int(k): str(v) for k, v in raw.get("slot_fabrics", {}).items()},
-                patch_overrides={
-                    int(k): str(v) for k, v in raw.get("patch_overrides", {}).items()
-                },
-                fussy_cuts={
-                    int(k): fc
-                    for k, v in raw.get("fussy_cuts", {}).items()
-                    if (fc := _deserialize_fussy_cut(v)) is not None
-                },
-            )
-            for raw in data.get("blocks", [])
-        ]
+        blocks = [_deserialize_floating_block(raw) for raw in data.get("blocks", [])]
         return FreeformLayer(**common, polygons=polygons, blocks=blocks)
 
     if layer_type == "reference":
@@ -717,6 +716,7 @@ def _deserialize_layer(data: dict[str, Any]) -> Layer:
             visible=bool(data.get("visible", True)),
             locked=bool(data.get("locked", True)),
             opacity=float(data.get("opacity", 0.45)),
+            group_id=data.get("group_id"),
             image_path=str(ref_spec.get("image_path", "")),
             x_in=float(ref_spec.get("x_in", 0.0)),
             y_in=float(ref_spec.get("y_in", 0.0)),
@@ -829,6 +829,21 @@ def _deserialize_colorway(data: dict[str, Any]) -> ColorwayVariation:
                             },
                         }
                 entry["blocks"] = norm_blks
+            if "modular_blocks" in entry and isinstance(entry["modular_blocks"], dict):
+                norm_mod_blks: dict[str, dict[str, Any]] = {}
+                for bid, bdata in entry["modular_blocks"].items():
+                    if isinstance(bdata, dict):
+                        norm_mod_blks[str(bid)] = {
+                            "slot_fabrics": {
+                                int(k): str(v)
+                                for k, v in bdata.get("slot_fabrics", {}).items()
+                            },
+                            "patch_overrides": {
+                                int(k): str(v)
+                                for k, v in bdata.get("patch_overrides", {}).items()
+                            },
+                        }
+                entry["modular_blocks"] = norm_mod_blks
             if "sections" in entry and isinstance(entry["sections"], dict):
                 norm_secs: dict[str, dict[int, str | None]] = {}
                 for sid, sdata in entry["sections"].items():
@@ -951,7 +966,11 @@ def deserialize_document(data: dict[str, Any]) -> QuiltDocument:
     if not isinstance(data, dict):
         raise ValueError("Project JSON root must be an object.")
 
-    schema_version = int(data.get("schema_version", 0))
+    raw_version = data.get("schema_version", 0)
+    try:
+        schema_version = int(raw_version)
+    except (TypeError, ValueError) as exc:
+        raise ValueError(f"Invalid .gracie schema_version: {raw_version!r}.") from exc
     if schema_version != CURRENT_SCHEMA_VERSION:
         raise ValueError(
             f"Unsupported .gracie schema_version: {schema_version} "
@@ -962,62 +981,81 @@ def deserialize_document(data: dict[str, Any]) -> QuiltDocument:
     if not isinstance(quilt_meta, dict):
         raise ValueError("Project JSON must contain a 'quilt' metadata object.")
 
-    fabrics = {
-        str(key): _deserialize_fabric(raw_fab)
-        for key, raw_fab in data.get("fabrics", {}).items()
-    }
-    blocks = {
-        str(key): _deserialize_block(raw_blk)
-        for key, raw_blk in data.get("blocks", {}).items()
-    }
-    layers = [_deserialize_layer(raw_layer) for raw_layer in data.get("layers", [])]
+    raw_fabrics = data.get("fabrics", {})
+    raw_blocks = data.get("blocks", {})
+    raw_layers = data.get("layers", [])
+    raw_colorways = data.get("colorways", [])
+    if not isinstance(raw_fabrics, dict):
+        raise ValueError("Project JSON 'fabrics' must be an object.")
+    if not isinstance(raw_blocks, dict):
+        raise ValueError("Project JSON 'blocks' must be an object.")
+    if not isinstance(raw_layers, list):
+        raise ValueError("Project JSON 'layers' must be a list.")
+    if not isinstance(raw_colorways, list):
+        raise ValueError("Project JSON 'colorways' must be a list.")
 
-    colorways = [
-        _deserialize_colorway(raw_cw)
-        for raw_cw in data.get("colorways", [])
-        if isinstance(raw_cw, dict)
-    ]
-    active_cw = data.get("active_colorway_id")
-    quilting_overlay = _deserialize_quilting_overlay(data.get("quilting_overlay"))
-    project_spec = _deserialize_project_spec(data.get("project_spec"))
-    raw_cuts = data.get("completed_cut_keys", [])
-    completed_cut_keys = (
-        [str(k) for k in raw_cuts if isinstance(k, str) and k]
-        if isinstance(raw_cuts, list)
-        else []
-    )
-    layer_groups = [
-        LayerGroup(
-            id=str(raw_grp["id"]),
-            name=str(raw_grp["name"]),
-            collapsed=bool(raw_grp.get("collapsed", False)),
-            color_hex=raw_grp.get("color_hex"),
+    try:
+        fabrics = {
+            str(key): _deserialize_fabric(raw_fab)
+            for key, raw_fab in raw_fabrics.items()
+        }
+        blocks = {
+            str(key): _deserialize_block(raw_blk)
+            for key, raw_blk in raw_blocks.items()
+        }
+        layers = [_deserialize_layer(raw_layer) for raw_layer in raw_layers]
+        colorways = [
+            _deserialize_colorway(raw_cw)
+            for raw_cw in raw_colorways
+            if isinstance(raw_cw, dict)
+        ]
+        active_cw = data.get("active_colorway_id")
+        quilting_overlay = _deserialize_quilting_overlay(data.get("quilting_overlay"))
+        project_spec = _deserialize_project_spec(data.get("project_spec"))
+        raw_cuts = data.get("completed_cut_keys", [])
+        completed_cut_keys = (
+            [str(k) for k in raw_cuts if isinstance(k, str) and k]
+            if isinstance(raw_cuts, list)
+            else []
         )
-        for raw_grp in data.get("layer_groups", [])
-        if isinstance(raw_grp, dict) and raw_grp.get("id") and raw_grp.get("name")
-    ]
-
-    return QuiltDocument(
-        schema_version=schema_version,
-        name=str(quilt_meta["name"]),
-        display_units=quilt_meta.get("display_units", "in"),
-        width_in=float(quilt_meta["width_in"]),
-        height_in=float(quilt_meta["height_in"]),
-        seam_allowance_in=float(quilt_meta.get("seam_allowance_in", 0.25)),
-        fabrics=fabrics,
-        blocks=blocks,
-        layers=layers,
-        colorways=colorways,
-        active_colorway_id=str(active_cw) if active_cw is not None else None,
-        quilting_overlay=quilting_overlay,
-        project_spec=project_spec,
-        completed_cut_keys=completed_cut_keys,
-        layer_groups=layer_groups,
-    )
+        raw_groups = data.get("layer_groups", [])
+        layer_groups = (
+            [
+                LayerGroup(
+                    id=str(raw_grp["id"]),
+                    name=str(raw_grp["name"]),
+                    collapsed=bool(raw_grp.get("collapsed", False)),
+                    color_hex=raw_grp.get("color_hex"),
+                )
+                for raw_grp in raw_groups
+                if isinstance(raw_grp, dict) and raw_grp.get("id") and raw_grp.get("name")
+            ]
+            if isinstance(raw_groups, list)
+            else []
+        )
+        return QuiltDocument(
+            schema_version=schema_version,
+            name=str(quilt_meta["name"]),
+            display_units=quilt_meta.get("display_units", "in"),
+            width_in=float(quilt_meta["width_in"]),
+            height_in=float(quilt_meta["height_in"]),
+            seam_allowance_in=float(quilt_meta.get("seam_allowance_in", 0.25)),
+            fabrics=fabrics,
+            blocks=blocks,
+            layers=layers,
+            colorways=colorways,
+            active_colorway_id=str(active_cw) if active_cw is not None else None,
+            quilting_overlay=quilting_overlay,
+            project_spec=project_spec,
+            completed_cut_keys=completed_cut_keys,
+            layer_groups=layer_groups,
+        )
+    except (KeyError, TypeError, AttributeError, IndexError) as exc:
+        raise ValueError(f"Invalid .gracie project structure: {exc}") from exc
 
 
 def document_to_json(doc: QuiltDocument, *, indent: int = 2) -> str:
-    return json.dumps(serialize_document(doc), indent=indent)
+    return json.dumps(serialize_document(doc), indent=indent, allow_nan=False)
 
 
 def document_from_json(raw_json: str) -> QuiltDocument:
@@ -1057,8 +1095,14 @@ def load_project(
     """Load a QuiltDocument from either a JSON .gracie file or a portable .gracie ZIP bundle."""
     target_path = Path(path)
     if zipfile.is_zipfile(target_path):
-        return _load_portable_project(target_path, extract_swatches_dir=extract_swatches_dir)
-    raw_json = target_path.read_text(encoding="utf-8")
+        try:
+            return _load_portable_project(target_path, extract_swatches_dir=extract_swatches_dir)
+        except (zipfile.BadZipFile, UnicodeDecodeError, RuntimeError, OSError) as exc:
+            raise ValueError(f"Corrupt portable .gracie archive: {exc}") from exc
+    try:
+        raw_json = target_path.read_text(encoding="utf-8")
+    except UnicodeDecodeError as exc:
+        raise ValueError(f"Corrupt or non-UTF-8 .gracie file: {exc}") from exc
     return document_from_json(raw_json)
 
 
@@ -1069,22 +1113,56 @@ def is_portable_project(path: Path | str) -> bool:
 
 
 def save_portable_project(doc: QuiltDocument, path: Path | str) -> Path:
-    """Save a QuiltDocument as a portable ZIP .gracie bundle with embedded fabric swatches."""
+    """Save a QuiltDocument as a portable ZIP .gracie bundle with embedded swatches & refs."""
     target_path = Path(path)
     target_path.parent.mkdir(parents=True, exist_ok=True)
 
     bundled_doc = copy.deepcopy(doc)
-    swatch_files: dict[str, Path] = {}
+    bundle_files: dict[str, Path] = {}
+    used_arc_names: set[str] = set()
+    src_to_arc: dict[Path, str] = {}
+
+    def _register_file(prefix: str, key: str, raw_path: str) -> str | None:
+        src = Path(raw_path)
+        if not src.is_file():
+            return None
+        resolved = src.resolve()
+        if resolved in src_to_arc:
+            return src_to_arc[resolved]
+        safe_key = _safe_arc_component(key)
+        safe_name = _safe_arc_component(src.name)
+        candidate = f"{prefix}/{safe_key}_{safe_name}"
+        counter = 1
+        while candidate in used_arc_names:
+            stem = Path(safe_name).stem
+            suffix = Path(safe_name).suffix
+            candidate = f"{prefix}/{safe_key}_{stem}_{counter}{suffix}"
+            counter += 1
+        used_arc_names.add(candidate)
+        bundle_files[candidate] = src
+        src_to_arc[resolved] = candidate
+        return candidate
 
     for fab_key, fabric in bundled_doc.fabrics.items():
         if not fabric.image_path:
             continue
-        src = Path(fabric.image_path)
-        if not src.is_file():
-            continue
-        arc_name = f"swatches/{fab_key}_{src.name}"
-        swatch_files[arc_name] = src
-        fabric.image_path = arc_name
+        arc_name = _register_file("swatches", fab_key, fabric.image_path)
+        if arc_name is not None:
+            fabric.image_path = arc_name
+
+    for cw in bundled_doc.colorways:
+        for fab_key, fabric in cw.fabrics.items():
+            if not fabric.image_path:
+                continue
+            arc_name = _register_file("swatches", f"{cw.id}_{fab_key}", fabric.image_path)
+            if arc_name is not None:
+                fabric.image_path = arc_name
+
+    for layer in bundled_doc.layers:
+        if isinstance(layer, ReferenceLayer) and layer.image_path:
+            arc_name = _register_file("references", layer.id, layer.image_path)
+            if arc_name is not None:
+                layer.image_path = arc_name
 
     payload = document_to_json(bundled_doc) + "\n"
 
@@ -1097,7 +1175,7 @@ def save_portable_project(doc: QuiltDocument, path: Path | str) -> Path:
     try:
         with zipfile.ZipFile(tmp_name, "w", compression=zipfile.ZIP_DEFLATED) as zf:
             zf.writestr("quilt.json", payload.encode("utf-8"))
-            for arc_name, src_path in swatch_files.items():
+            for arc_name, src_path in bundle_files.items():
                 zf.write(src_path, arcname=arc_name)
         os.replace(tmp_name, target_path)
     except BaseException:
@@ -1105,6 +1183,42 @@ def save_portable_project(doc: QuiltDocument, path: Path | str) -> Path:
             os.unlink(tmp_name)
         raise
     return target_path
+
+
+def _extract_member_safely(
+    zf: zipfile.ZipFile,
+    member_name: str,
+    dest_root: Path,
+    *,
+    subdir: str,
+) -> str | None:
+    if not member_name or ".." in Path(member_name).parts:
+        raise ValueError(f"Unsafe archive member path: {member_name!r}.")
+    safe_name = Path(member_name).name
+    if not safe_name or safe_name in {".", ".."}:
+        raise ValueError(f"Unsafe archive member name: {member_name!r}.")
+    if member_name not in zf.namelist():
+        return None
+    info = zf.getinfo(member_name)
+    if info.file_size > _MAX_ZIP_MEMBER_BYTES:
+        raise ValueError(
+            f"Archive member {member_name!r} exceeds maximum allowed size "
+            f"({_MAX_ZIP_MEMBER_BYTES} bytes)."
+        )
+    target_dir = (dest_root / subdir).resolve()
+    target_dir.mkdir(parents=True, exist_ok=True)
+    out_file = (target_dir / safe_name).resolve()
+    if not out_file.is_relative_to(target_dir):
+        raise ValueError(f"Archive member escapes extraction directory: {member_name!r}.")
+    with zf.open(info, "r") as src_stream:
+        data = src_stream.read(_MAX_ZIP_MEMBER_BYTES + 1)
+    if len(data) > _MAX_ZIP_MEMBER_BYTES:
+        raise ValueError(
+            f"Archive member {member_name!r} exceeds maximum allowed size "
+            f"({_MAX_ZIP_MEMBER_BYTES} bytes)."
+        )
+    out_file.write_bytes(data)
+    return str(out_file)
 
 
 def _load_portable_project(
@@ -1117,6 +1231,9 @@ def _load_portable_project(
     with zipfile.ZipFile(archive_path, "r") as zf:
         if "quilt.json" not in zf.namelist():
             raise ValueError("Portable .gracie archive is missing 'quilt.json'.")
+        json_info = zf.getinfo("quilt.json")
+        if json_info.file_size > _MAX_ZIP_MEMBER_BYTES:
+            raise ValueError("Portable .gracie 'quilt.json' exceeds maximum allowed size.")
         raw_bytes = zf.read("quilt.json")
         doc = document_from_json(raw_bytes.decode("utf-8"))
 
@@ -1131,13 +1248,27 @@ def _load_portable_project(
         for fabric in doc.fabrics.values():
             if not fabric.image_path or not fabric.image_path.startswith("swatches/"):
                 continue
-            member_name = fabric.image_path
-            if member_name not in zf.namelist():
-                continue
-            safe_name = Path(member_name).name
-            dest_root.mkdir(parents=True, exist_ok=True)
-            out_file = dest_root / safe_name
-            out_file.write_bytes(zf.read(member_name))
-            fabric.image_path = str(out_file)
+            extracted = _extract_member_safely(zf, fabric.image_path, dest_root, subdir="swatches")
+            fabric.image_path = extracted
+
+        for cw in doc.colorways:
+            for fabric in cw.fabrics.values():
+                if not fabric.image_path or not fabric.image_path.startswith("swatches/"):
+                    continue
+                extracted = _extract_member_safely(
+                    zf, fabric.image_path, dest_root, subdir="swatches"
+                )
+                fabric.image_path = extracted
+
+        for layer in doc.layers:
+            if (
+                isinstance(layer, ReferenceLayer)
+                and layer.image_path
+                and layer.image_path.startswith("references/")
+            ):
+                extracted = _extract_member_safely(
+                    zf, layer.image_path, dest_root, subdir="references"
+                )
+                layer.image_path = extracted or ""
 
     return doc

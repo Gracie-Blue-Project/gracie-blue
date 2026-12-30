@@ -117,6 +117,7 @@ def test_fpp_library_v4_migration_starters_and_crud(tmp_path: Path) -> None:
     # Simulate pre-v4 database (drop fpp_patterns & set user_version = 3) and confirm auto-upgrade
     conn = sqlite3.connect(str(db_path))
     conn.execute("DROP TABLE fpp_patterns;")
+    conn.execute("DELETE FROM library_meta WHERE key = 'starter_fpp_seeded';")
     conn.execute("PRAGMA user_version = 3;")
     conn.commit()
     conn.close()

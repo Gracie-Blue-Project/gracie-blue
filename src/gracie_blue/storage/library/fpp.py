@@ -41,31 +41,50 @@ class LibraryFPPMixin:
 
     @staticmethod
     def _deserialize_fpp_sections(raw_json: str) -> list[FPPSection]:
-        raw_list = json.loads(raw_json)
+        try:
+            raw_list = json.loads(raw_json)
+        except (ValueError, TypeError):
+            return []
+        if not isinstance(raw_list, list):
+            return []
         sections: list[FPPSection] = []
         for s in raw_list:
-            pieces = [
-                FPPPiece(
-                    piece_number=int(p["piece_number"]),
-                    points=[(float(pt[0]), float(pt[1])) for pt in p["points"]],
-                    color_slot=int(p.get("color_slot", 1)),
-                    fabric_id=p.get("fabric_id"),
-                    label=str(p.get("label", "")),
+            if not isinstance(s, dict):
+                continue
+            try:
+                raw_pieces = s.get("pieces", [])
+                if not isinstance(raw_pieces, list):
+                    raw_pieces = []
+                pieces: list[FPPPiece] = []
+                for p in raw_pieces:
+                    if not isinstance(p, dict):
+                        continue
+                    try:
+                        pieces.append(
+                            FPPPiece(
+                                piece_number=int(p["piece_number"]),
+                                points=[(float(pt[0]), float(pt[1])) for pt in p["points"]],
+                                color_slot=int(p.get("color_slot", 1)),
+                                fabric_id=p.get("fabric_id"),
+                                label=str(p.get("label", "")),
+                            )
+                        )
+                    except (ValueError, TypeError, KeyError, IndexError):
+                        continue
+                sections.append(
+                    FPPSection(
+                        id=str(s["id"]),
+                        label=str(s.get("label", "A")),
+                        x_in=float(s.get("x_in", 0.0)),
+                        y_in=float(s.get("y_in", 0.0)),
+                        width_in=float(s.get("width_in", 12.0)),
+                        height_in=float(s.get("height_in", 12.0)),
+                        rotation_deg=float(s.get("rotation_deg", 0.0)),
+                        pieces=pieces,
+                    )
                 )
-                for p in s.get("pieces", [])
-            ]
-            sections.append(
-                FPPSection(
-                    id=str(s["id"]),
-                    label=str(s.get("label", "A")),
-                    x_in=float(s.get("x_in", 0.0)),
-                    y_in=float(s.get("y_in", 0.0)),
-                    width_in=float(s.get("width_in", 12.0)),
-                    height_in=float(s.get("height_in", 12.0)),
-                    rotation_deg=float(s.get("rotation_deg", 0.0)),
-                    pieces=pieces,
-                )
-            )
+            except (ValueError, TypeError, KeyError, IndexError):
+                continue
         return sections
 
     @classmethod
@@ -149,11 +168,12 @@ class LibraryFPPMixin:
     def list_fpp_patterns(self, *, search: str = "") -> list[FPPPattern]:
         q = search.strip()
         if q:
-            like = f"%{q}%"
+            escaped = q.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+            like = f"%{escaped}%"
             rows = self._conn.execute(
                 """
                 SELECT * FROM fpp_patterns
-                WHERE name LIKE ? OR notes LIKE ?
+                WHERE name LIKE ? ESCAPE '\\' OR notes LIKE ? ESCAPE '\\'
                 ORDER BY is_builtin DESC, name COLLATE NOCASE ASC
                 """,
                 (like, like),

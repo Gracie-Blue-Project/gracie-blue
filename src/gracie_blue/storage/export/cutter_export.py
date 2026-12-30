@@ -118,6 +118,28 @@ def build_cut_sheet_svg(sheet: NestedCutSheet, *, config: CutSheetConfig) -> str
     return "\n".join(lines) + "\n"
 
 
+def _dxf_ascii(text: str) -> str:
+    replacements = {
+        "×": "x",
+        "÷": "/",
+        "—": "-",
+        "–": "-",
+        "½": "1/2",
+        "¼": "1/4",
+        "¾": "3/4",
+        "°": " deg",
+        "•": "-",
+        "→": "->",
+        "’": "'",
+        "“": '"',
+        "”": '"',
+    }
+    out = text
+    for src, dst in replacements.items():
+        out = out.replace(src, dst)
+    return out.encode("ascii", errors="replace").decode("ascii")
+
+
 def _dxf_polyline(ring: list[Point], *, layer: str, color_aci: int, height_in: float) -> list[str]:
     if len(ring) < 3:
         return []
@@ -130,6 +152,12 @@ def _dxf_polyline(ring: list[Point], *, layer: str, color_aci: int, height_in: f
         str(color_aci),
         "66",
         "1",
+        "10",
+        "0.0",
+        "20",
+        "0.0",
+        "30",
+        "0.0",
         "70",
         "1",
     ]
@@ -144,6 +172,8 @@ def _dxf_polyline(ring: list[Point], *, layer: str, color_aci: int, height_in: f
                 f"{x:.6f}",
                 "20",
                 f"{height_in - y:.6f}",
+                "30",
+                "0.0",
             ]
         )
     out.extend(["0", "SEQEND", "8", layer])
@@ -160,7 +190,8 @@ def _dxf_text(
     layer: str,
     color_aci: int,
 ) -> list[str]:
-    clean_txt = text.replace("\n", " ").replace("\r", " ")[:48]
+    clean_txt = _dxf_ascii(text.replace("\n", " ").replace("\r", " "))[:48]
+    y_inv = height_in - y
     return [
         "0",
         "TEXT",
@@ -171,11 +202,23 @@ def _dxf_text(
         "10",
         f"{x:.6f}",
         "20",
-        f"{height_in - y:.6f}",
+        f"{y_inv:.6f}",
+        "30",
+        "0.0",
         "40",
         f"{text_h:.4f}",
         "1",
         clean_txt,
+        "72",
+        "1",
+        "11",
+        f"{x:.6f}",
+        "21",
+        f"{y_inv:.6f}",
+        "31",
+        "0.0",
+        "73",
+        "2",
     ]
 
 
@@ -206,18 +249,44 @@ def build_cut_sheet_dxf(sheet: NestedCutSheet, *, config: CutSheetConfig) -> str
         "0.0",
         "20",
         "0.0",
+        "30",
+        "0.0",
         "9",
         "$EXTMAX",
         "10",
         f"{w:.6f}",
         "20",
         f"{h:.6f}",
+        "30",
+        "0.0",
         "0",
         "ENDSEC",
         "0",
         "SECTION",
         "2",
         "TABLES",
+        "0",
+        "TABLE",
+        "2",
+        "LTYPE",
+        "70",
+        "1",
+        "0",
+        "LTYPE",
+        "2",
+        "CONTINUOUS",
+        "70",
+        "0",
+        "3",
+        "Solid line",
+        "72",
+        "65",
+        "73",
+        "0",
+        "40",
+        "0.0",
+        "0",
+        "ENDTAB",
         "0",
         "TABLE",
         "2",
@@ -328,9 +397,20 @@ def export_cutter_sheets(
         raise ValueError("formats must include at least one of 'svg' or 'dxf'.")
 
     written: list[Path] = []
+    used_stems: set[str] = set()
     for sheet in plan.sheets:
         fab_slug = _slugify(sheet.fabric_name, "fabric")
-        stem = f"{quilt_slug}_{fab_slug}_sheet{sheet.sheet_index:02d}"
+        base_stem = f"{quilt_slug}_{fab_slug}_sheet{sheet.sheet_index:02d}"
+        stem = base_stem
+        if stem in used_stems:
+            fid_slug = _slugify(sheet.fabric_id or "", "")
+            if fid_slug:
+                stem = f"{quilt_slug}_{fab_slug}_{fid_slug}_sheet{sheet.sheet_index:02d}"
+            counter = 2
+            while stem in used_stems:
+                stem = f"{base_stem}_{counter}"
+                counter += 1
+        used_stems.add(stem)
         if "svg" in norm_formats:
             svg_path = out_root / f"{stem}.svg"
             svg_path.write_text(build_cut_sheet_svg(sheet, config=cfg), encoding="utf-8")

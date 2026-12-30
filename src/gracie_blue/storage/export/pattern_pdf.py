@@ -202,7 +202,6 @@ def export_pattern_summary_pdf(
     dpi: int = 150,
 ) -> int:
     """Export a printable Pattern Summary & Cutting Guide PDF (overview, legend, WOF diagrams)."""
-    from gracie_blue.geometry.quilting import build_quilting_paths
     from gracie_blue.operations.yardage import (
         build_wof_cutting_diagram,
         estimate_yardage,
@@ -210,7 +209,9 @@ def export_pattern_summary_pdf(
     )
 
     if QGuiApplication.instance() is None:
-        QGuiApplication([])
+        from gracie_blue.storage.export._render import _ensure_gui_app
+
+        _ensure_gui_app()
     out_path = Path(path)
     out_path.parent.mkdir(parents=True, exist_ok=True)
 
@@ -288,31 +289,14 @@ def export_pattern_summary_pdf(
 
         painter.save()
         painter.translate(ox, oy)
-        painter.setBrush(QBrush(QColor("#FCFCFA")))
-        painter.setPen(QPen(QColor("#374151"), max(1.0, 1.0 * scale_pt)))
-        painter.drawRect(QRectF(0.0, 0.0, draw_w, draw_h))
         _paint_quilt_groups(
             painter,
             doc,
             groups,
             scale_px_per_in=overview_scale,
             seam_line_px=max(0.6, 0.55 * scale_pt),
+            include_quilting_overlay=True,
         )
-        # Render quilting overlay preview if enabled
-        q_paths = build_quilting_paths(doc.width_in, doc.height_in, doc.quilting_overlay)
-        if q_paths:
-            q_col = QColor(doc.quilting_overlay.thread_color_hex)
-            if not q_col.isValid():
-                q_col = QColor("#FFFFFF")
-            q_col.setAlphaF(doc.quilting_overlay.opacity)
-            q_pen = QPen(q_col, max(0.6, 0.5 * scale_pt), Qt.PenStyle.DashLine)
-            painter.setPen(q_pen)
-            for poly in q_paths:
-                for i in range(len(poly) - 1):
-                    painter.drawLine(
-                        QPointF(poly[i][0] * overview_scale, poly[i][1] * overview_scale),
-                        QPointF(poly[i + 1][0] * overview_scale, poly[i + 1][1] * overview_scale),
-                    )
         painter.restore()
 
         # Fabric Legend & Yardage Table (lower half of page 1)
@@ -356,8 +340,10 @@ def export_pattern_summary_pdf(
             )
         tbl_y += row_h
 
-        for entry in report.entries:
-            if tbl_y + row_h > top_px + content_h - 40.0 * scale_pt:
+        truncated_fabrics = 0
+        for e_idx, entry in enumerate(report.entries):
+            if tbl_y + row_h > top_px + content_h - 54.0 * scale_pt:
+                truncated_fabrics = len(report.entries) - e_idx
                 break
             swatch = QColor(entry.color_hex)
             if not swatch.isValid():
@@ -392,6 +378,15 @@ def export_pattern_summary_pdf(
                 QRectF(col_xs[4], tbl_y, content_w * 0.18, row_h),
                 Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
                 format_yardage_fraction(entry.recommended_yards),
+            )
+            tbl_y += row_h
+
+        if truncated_fabrics > 0:
+            painter.setPen(QPen(QColor("#6B7280")))
+            painter.drawText(
+                QRectF(col_xs[0], tbl_y, content_w, row_h),
+                Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
+                f"… {truncated_fabrics} more fabric(s) — see cutting list pages",
             )
             tbl_y += row_h
 

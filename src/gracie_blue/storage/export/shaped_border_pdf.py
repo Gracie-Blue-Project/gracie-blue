@@ -26,7 +26,9 @@ from gracie_blue.storage.export._render import (
     PAGE_DIMENSIONS_IN,
     PdfPageSizeName,
     _draw_tile_chrome,
+    _ensure_gui_app,
     _poly_to_qpolygon,
+    _tile_rect_px,
 )
 
 
@@ -87,6 +89,7 @@ def export_shaped_border_templates_pdf(
     sil_path.addPolygon(_poly_to_qpolygon(sil, float(dpi)))
     sil_path.closeSubpath()
 
+    _ensure_gui_app()
     painter = QPainter(writer)
     painter.setRenderHints(
         QPainter.RenderHint.Antialiasing | QPainter.RenderHint.SmoothPixmapTransform
@@ -95,21 +98,12 @@ def export_shaped_border_templates_pdf(
     try:
         # Sheet 1: 1:1 Top-Left Corner Turn Marking Template
         total_pages += 1
-        tile_rect = _draw_tile_chrome(
-            painter,
+        tile_rect = _tile_rect_px(
             dpi=dpi,
             margin_in=margin_in,
             header_in=header_in,
             tile_w_in=usable_w_in,
             tile_h_in=usable_h_in,
-            title=f"{doc.name} — Shaped Border Corner Template ({info.edge_shape.title()})",
-            subtitle=(
-                f'Corner Turn 1:1 | Depth/Radius: {info.depth_in:g}" | '
-                f'Perimeter: {info.perimeter_in:.1f}" '
-                f"({'Bias Binding' if info.needs_bias_binding else 'Straight/Angled'}) | "
-                "Print at 100%"
-            ),
-            draw_scale_check=True,
         )
         painter.save()
         painter.setClipRect(tile_rect)
@@ -145,25 +139,33 @@ def export_shaped_border_templates_pdf(
             QPointF((outer.x + miter_len) * dpi, (outer.y + miter_len) * dpi),
         )
         painter.restore()
+        _draw_tile_chrome(
+            painter,
+            dpi=dpi,
+            margin_in=margin_in,
+            header_in=header_in,
+            tile_w_in=usable_w_in,
+            tile_h_in=usable_h_in,
+            title=f"{doc.name} — Shaped Border Corner Template ({info.edge_shape.title()})",
+            subtitle=(
+                f'Corner Turn 1:1 | Depth/Radius: {info.depth_in:g}" | '
+                f'Perimeter: {info.perimeter_in:.1f}" '
+                f"({'Bias Binding' if info.needs_bias_binding else 'Straight/Angled'}) | "
+                "Print at 100%"
+            ),
+            draw_scale_check=True,
+        )
 
-        # Sheet 2: Straight-Edge Repeat Marking Template (for Scalloped / Wavy / Sawtooth)
+        # Sheet 2: Horizontal Edge Repeat Marking Template (for Scalloped / Wavy / Sawtooth)
         if info.edge_shape in ("scalloped", "wavy", "sawtooth"):
             writer.newPage()
             total_pages += 1
-            tile_rect2 = _draw_tile_chrome(
-                painter,
+            tile_rect2 = _tile_rect_px(
                 dpi=dpi,
                 margin_in=margin_in,
                 header_in=header_in,
                 tile_w_in=usable_w_in,
                 tile_h_in=usable_h_in,
-                title=f"{doc.name} — Shaped Border Edge Repeat ({info.edge_shape.title()})",
-                subtitle=(
-                    f'Horizontal Repeat: {info.horiz_repeat_in:.2f}" ({info.horiz_count}×) | '
-                    f'Vertical Repeat: {info.vert_repeat_in:.2f}" ({info.vert_count}×) | '
-                    "Align blue dashed line to inner border seam"
-                ),
-                draw_scale_check=False,
             )
             painter.save()
             painter.setClipRect(tile_rect2)
@@ -192,6 +194,74 @@ def export_shaped_border_templates_pdf(
                     QPointF(tx * dpi, (ib.y + 0.18) * dpi),
                 )
             painter.restore()
+            _draw_tile_chrome(
+                painter,
+                dpi=dpi,
+                margin_in=margin_in,
+                header_in=header_in,
+                tile_w_in=usable_w_in,
+                tile_h_in=usable_h_in,
+                title=f"{doc.name} — Shaped Border Edge Repeat ({info.edge_shape.title()})",
+                subtitle=(
+                    f'Horizontal Repeat: {info.horiz_repeat_in:.2f}" ({info.horiz_count}×) | '
+                    f'Vertical Repeat: {info.vert_repeat_in:.2f}" ({info.vert_count}×) | '
+                    "Align blue dashed line to inner border seam"
+                ),
+                draw_scale_check=False,
+            )
+
+            # Sheet 3: Vertical Edge Repeat Template when H & V repeats differ on rectangles
+            if abs(info.horiz_repeat_in - info.vert_repeat_in) > 0.02 and info.vert_count > 0:
+                writer.newPage()
+                total_pages += 1
+                tile_rect3 = _tile_rect_px(
+                    dpi=dpi,
+                    margin_in=margin_in,
+                    header_in=header_in,
+                    tile_w_in=usable_w_in,
+                    tile_h_in=usable_h_in,
+                )
+                painter.save()
+                painter.setClipRect(tile_rect3)
+                start_y = outer.y + info.corner_inset_in
+                painter.translate(
+                    tile_rect3.left() + (0.45 - outer.x) * dpi,
+                    tile_rect3.top() + (0.25 - start_y) * dpi,
+                )
+                painter.setBrush(QBrush(QColor(219, 234, 254, 70)))
+                painter.setPen(QPen(QColor("#111827"), max(1.6, dpi / 110.0)))
+                painter.drawPath(sil_path)
+
+                inner_pen = QPen(QColor("#2563EB"), max(1.1, dpi / 140.0), Qt.PenStyle.DashLine)
+                painter.setPen(inner_pen)
+                painter.setBrush(Qt.BrushStyle.NoBrush)
+                painter.drawRect(QRectF(ib.x * dpi, ib.y * dpi, ib.width * dpi, ib.height * dpi))
+
+                tick_pen = QPen(QColor("#DC2626"), max(1.2, dpi / 130.0))
+                painter.setPen(tick_pen)
+                for idx in range(info.vert_count + 1):
+                    ty = start_y + idx * info.vert_repeat_in
+                    painter.drawLine(
+                        QPointF((outer.x - 0.12) * dpi, ty * dpi),
+                        QPointF((ib.x + 0.18) * dpi, ty * dpi),
+                    )
+                painter.restore()
+                _draw_tile_chrome(
+                    painter,
+                    dpi=dpi,
+                    margin_in=margin_in,
+                    header_in=header_in,
+                    tile_w_in=usable_w_in,
+                    tile_h_in=usable_h_in,
+                    title=(
+                        f"{doc.name} — Shaped Border Vertical Repeat ({info.edge_shape.title()})"
+                    ),
+                    subtitle=(
+                        f'Vertical Repeat: {info.vert_repeat_in:.2f}" ({info.vert_count}×) | '
+                        "Align blue dashed line to inner border seam"
+                    ),
+                    draw_scale_check=False,
+                )
     finally:
         painter.end()
 

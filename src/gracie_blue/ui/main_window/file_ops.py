@@ -66,7 +66,16 @@ class MainWindowFileOpsMixin:
         return self._autosave.has_recovery()
 
     def recover_autosave(self) -> bool:
-        recovered = self._autosave.load_recovery()
+        try:
+            recovered = self._autosave.load_recovery()
+        except (ValueError, OSError) as exc:
+            QMessageBox.warning(
+                self,
+                "Autosave Recovery Failed",
+                f"The autosaved recovery snapshot could not be loaded and will be ignored:\n{exc}",
+            )
+            self._autosave.clear_recovery()
+            return False
         if recovered is None:
             return False
         doc, src_path = recovered

@@ -526,20 +526,30 @@ def import_applique_from_svg(
 
 
 def _block_to_pack_dict(block: Block) -> dict[str, Any]:
+    from gracie_blue.storage.fpp_io import _serialize_fpp_pattern
+
+    out_patches: list[dict[str, Any]] = []
+    for patch in block.patches:
+        pdict: dict[str, Any] = {
+            "patch_index": patch.patch_index,
+            "shape_type": patch.shape_type,
+            "points": [[pt[0], pt[1]] for pt in patch.points],
+            "color_slot": patch.color_slot,
+        }
+        if patch.fpp_section_label:
+            pdict["fpp_section_label"] = patch.fpp_section_label
+        if patch.fpp_piece_number is not None:
+            pdict["fpp_piece_number"] = patch.fpp_piece_number
+        if patch.fpp_label:
+            pdict["fpp_label"] = patch.fpp_label
+        out_patches.append(pdict)
+
     out: dict[str, Any] = {
         "name": block.name,
         "geometry_family": block.geometry_family,
         "grid_cols": block.grid_cols,
         "grid_rows": block.grid_rows,
-        "patches": [
-            {
-                "patch_index": patch.patch_index,
-                "shape_type": patch.shape_type,
-                "points": [[pt[0], pt[1]] for pt in patch.points],
-                "color_slot": patch.color_slot,
-            }
-            for patch in block.patches
-        ],
+        "patches": out_patches,
     }
     if block.suggested_size_in is not None:
         out["suggested_size_in"] = block.suggested_size_in
@@ -549,34 +559,66 @@ def _block_to_pack_dict(block: Block) -> dict[str, Any]:
         out["suggested_height_in"] = block.suggested_height_in
     if block.min_height_in is not None:
         out["min_height_in"] = block.min_height_in
+    if block.fpp_pattern is not None:
+        pat_dict = _serialize_fpp_pattern(block.fpp_pattern)
+        pat_dict["is_builtin"] = block.fpp_pattern.is_builtin
+        pat_dict["source_library_id"] = block.fpp_pattern.source_library_id
+        out["fpp_pattern"] = pat_dict
     return out
 
 
 def _block_from_pack_dict(data: dict[str, Any]) -> Block:
-    raw_sugg = data.get("suggested_size_in")
-    raw_min = data.get("min_size_in")
-    raw_sugg_h = data.get("suggested_height_in")
-    raw_min_h = data.get("min_height_in")
-    return Block(
-        name=str(data["name"]),
-        geometry_family=str(data.get("geometry_family", "square")),
-        grid_cols=int(data.get("grid_cols", 4)),
-        grid_rows=int(data.get("grid_rows", 4)),
-        is_builtin=False,
-        suggested_size_in=float(raw_sugg) if raw_sugg is not None else None,
-        min_size_in=float(raw_min) if raw_min is not None else None,
-        suggested_height_in=float(raw_sugg_h) if raw_sugg_h is not None else None,
-        min_height_in=float(raw_min_h) if raw_min_h is not None else None,
-        patches=[
-            Patch(
-                patch_index=int(p["patch_index"]),
-                shape_type=str(p.get("shape_type", "polygon")),
-                points=[(float(pt[0]), float(pt[1])) for pt in p["points"]],
-                color_slot=int(p.get("color_slot", 1)),
+    from gracie_blue.storage.fpp_io import _deserialize_fpp_pattern
+
+    if not isinstance(data, dict):
+        raise ValueError("Invalid block pack entry: expected JSON object.")
+    try:
+        raw_sugg = data.get("suggested_size_in")
+        raw_min = data.get("min_size_in")
+        raw_sugg_h = data.get("suggested_height_in")
+        raw_min_h = data.get("min_height_in")
+        raw_fpp = data.get("fpp_pattern")
+        fpp_pat = None
+        if raw_fpp is not None:
+            if not isinstance(raw_fpp, dict):
+                raise ValueError("Invalid block 'fpp_pattern': expected JSON object.")
+            fpp_pat = _deserialize_fpp_pattern(raw_fpp)
+            fpp_pat.is_builtin = bool(raw_fpp.get("is_builtin", False))
+            fpp_pat.source_library_id = raw_fpp.get("source_library_id")
+        raw_patches = data.get("patches", [])
+        if not isinstance(raw_patches, list):
+            raise ValueError("Invalid block 'patches': expected list.")
+        patches: list[Patch] = []
+        for p in raw_patches:
+            if not isinstance(p, dict):
+                raise ValueError("Invalid patch entry: expected JSON object.")
+            raw_num = p.get("fpp_piece_number")
+            patches.append(
+                Patch(
+                    patch_index=int(p["patch_index"]),
+                    shape_type=str(p.get("shape_type", "polygon")),
+                    points=[(float(pt[0]), float(pt[1])) for pt in p["points"]],
+                    color_slot=int(p.get("color_slot", 1)),
+                    fpp_section_label=str(p.get("fpp_section_label", "")),
+                    fpp_piece_number=int(raw_num) if raw_num is not None else None,
+                    fpp_label=str(p.get("fpp_label", "")),
+                )
             )
-            for p in data.get("patches", [])
-        ],
-    )
+        return Block(
+            name=str(data["name"]),
+            geometry_family=str(data.get("geometry_family", "square")),
+            grid_cols=int(data.get("grid_cols", 4)),
+            grid_rows=int(data.get("grid_rows", 4)),
+            is_builtin=False,
+            suggested_size_in=float(raw_sugg) if raw_sugg is not None else None,
+            min_size_in=float(raw_min) if raw_min is not None else None,
+            suggested_height_in=float(raw_sugg_h) if raw_sugg_h is not None else None,
+            min_height_in=float(raw_min_h) if raw_min_h is not None else None,
+            patches=patches,
+            fpp_pattern=fpp_pat,
+        )
+    except (KeyError, TypeError, AttributeError, IndexError) as exc:
+        raise ValueError(f"Invalid block pack data: {exc}") from exc
 
 
 def export_blocks_pack(blocks: list[Block], path: Path | str) -> None:
@@ -591,6 +633,7 @@ def export_blocks_pack(blocks: list[Block], path: Path | str) -> None:
                 "blocks": [_block_to_pack_dict(block) for block in blocks],
             },
             indent=2,
+            allow_nan=False,
         )
         + "\n"
     )
@@ -611,10 +654,10 @@ def export_blocks_pack(blocks: list[Block], path: Path | str) -> None:
 
 def import_blocks_pack(path: Path | str) -> list[Block]:
     """Import one or more Blocks from a .gracieblock / JSON file."""
-    raw = Path(path).read_text(encoding="utf-8")
     try:
+        raw = Path(path).read_text(encoding="utf-8")
         parsed = json.loads(raw)
-    except json.JSONDecodeError as exc:
+    except (json.JSONDecodeError, UnicodeDecodeError) as exc:
         raise ValueError(f"Invalid block pack JSON: {exc}") from exc
 
     if not isinstance(parsed, dict):
@@ -624,7 +667,11 @@ def import_blocks_pack(path: Path | str) -> list[Block]:
     if "blocks" not in parsed and "patches" in parsed and "name" in parsed:
         return [_block_from_pack_dict(parsed)]
 
-    schema_version = int(parsed.get("schema_version", 1))
+    raw_version = parsed.get("schema_version", 1)
+    try:
+        schema_version = int(raw_version)
+    except (TypeError, ValueError) as exc:
+        raise ValueError(f"Invalid block pack schema_version: {raw_version!r}.") from exc
     if schema_version != BLOCK_PACK_SCHEMA_VERSION:
         raise ValueError(
             f"Unsupported block pack schema_version: {schema_version} "
@@ -639,13 +686,15 @@ def import_blocks_pack(path: Path | str) -> list[Block]:
 
 def extract_blocks_from_project(path: Path | str) -> list[Block]:
     """Extract all block definitions embedded inside an existing .gracie quilt file."""
+    import copy
+
     doc = load_project(path)
     blocks: list[Block] = []
     for block in doc.blocks.values():
         blocks.append(
             Block(
                 name=block.name,
-                patches=list(block.patches),
+                patches=[copy.deepcopy(p) for p in block.patches],
                 geometry_family=block.geometry_family,
                 grid_cols=block.grid_cols,
                 grid_rows=block.grid_rows,
@@ -655,6 +704,9 @@ def extract_blocks_from_project(path: Path | str) -> list[Block]:
                 min_size_in=block.min_size_in,
                 suggested_height_in=block.suggested_height_in,
                 min_height_in=block.min_height_in,
+                fpp_pattern=copy.deepcopy(block.fpp_pattern)
+                if block.fpp_pattern is not None
+                else None,
             )
         )
     return blocks

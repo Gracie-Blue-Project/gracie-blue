@@ -8,6 +8,7 @@ from gracie_blue.geometry.block_builder import polygon_signed_area
 from gracie_blue.geometry.borders import build_border_pieces
 from gracie_blue.geometry.fpp import world_fpp_piece_polygons
 from gracie_blue.geometry.grid import (
+    StripGrid,
     build_sashing_pieces,
     cell_placement_polygon,
     create_grid_geometry,
@@ -74,6 +75,60 @@ def min_bounding_box_dimensions(points: list[Point]) -> tuple[float, float]:
     return best_dims
 
 
+def _is_axis_or_rot_rectangle(points: list[Point], area: float) -> bool:
+    if len(points) != 4:
+        return False
+    short_s, long_s = min_bounding_box_dimensions(points)
+    return short_s > 1e-6 and long_s > 1e-6 and abs((short_s * long_s) - area) <= max(
+        1e-4, area * 1e-3
+    )
+
+
+def polygon_outward_offset_bbox(
+    points: list[Point],
+    seam_allowance_in: float,
+    *,
+    cache: dict[tuple[tuple[tuple[float, float], ...], float], tuple[float, float]] | None = None,
+) -> tuple[float, float]:
+    """Return exact (short_cut, long_cut) min-area bounding box after outward miter offset."""
+    if len(points) < 3:
+        return (0.0, 0.0)
+    sa = max(0.0, float(seam_allowance_in))
+    fin_short, fin_long = min_bounding_box_dimensions(points)
+    if sa <= 1e-6:
+        return (fin_short, fin_long)
+    area = abs(polygon_signed_area(points))
+    if _is_axis_or_rot_rectangle(points, area):
+        return (fin_short + 2.0 * sa, fin_long + 2.0 * sa)
+
+    ox = min(p[0] for p in points)
+    oy = min(p[1] for p in points)
+    key = (tuple((round(x - ox, 4), round(y - oy, 4)) for x, y in points), round(sa, 4))
+    if cache is not None and key in cache:
+        return cache[key]
+
+    from shapely.geometry import Polygon as ShapelyPolygon
+    from shapely.validation import make_valid
+
+    poly = ShapelyPolygon([(x - ox, y - oy) for x, y in points])
+    if not poly.is_valid:
+        poly = make_valid(poly)
+    buffered = poly.buffer(sa, join_style="mitre", mitre_limit=12.0)
+    if hasattr(buffered, "geoms"):
+        polys = [g for g in buffered.geoms if isinstance(g, ShapelyPolygon) and not g.is_empty]
+        buffered = max(polys, key=lambda p: p.area) if polys else ShapelyPolygon()
+    if buffered.is_empty or not isinstance(buffered, ShapelyPolygon):
+        result = (fin_short + 2.0 * sa, fin_long + 2.0 * sa)
+    else:
+        coords = list(buffered.exterior.coords)
+        if len(coords) > 1 and coords[0] == coords[-1]:
+            coords = coords[:-1]
+        result = min_bounding_box_dimensions([(float(x), float(y)) for x, y in coords])
+    if cache is not None:
+        cache[key] = result
+    return result
+
+
 @dataclass(frozen=True)
 class CollectedCutPiece:
     """Normalized finished cut-piece record collected uniformly across all quilt layers."""
@@ -93,6 +148,8 @@ class CollectedCutPiece:
     label: str = ""
     block_name: str = ""
     grain_angle_deg: float = 0.0
+    cut_short_in: float = 0.0
+    cut_long_in: float = 0.0
 
 
 @dataclass(frozen=True)
@@ -133,9 +190,18 @@ def collect_quilt_cut_pieces(
     *,
     include_hidden: bool = False,
     need_polygons: bool = True,
+    seam_allowance_in: float | None = None,
 ) -> CollectedQuiltPieces:
     """Collect every cut piece uniformly across Grid, Border, Freeform, FPP, and Background."""
     canvas_bounds = RectBounds(0.0, 0.0, doc.width_in, doc.height_in)
+    eff_sa = (
+        max(0.0, float(seam_allowance_in))
+        if seam_allowance_in is not None
+        else max(0.0, float(doc.seam_allowance_in))
+    )
+    offset_cache: dict[
+        tuple[tuple[tuple[float, float], ...], float], tuple[float, float]
+    ] = {}
     pieces: list[CollectedCutPiece] = []
     size_warnings: list[str] = []
     seen_size_warnings: set[tuple[str, float, float]] = set()
@@ -160,6 +226,7 @@ def collect_quilt_cut_pieces(
         label: str = "",
         block_name: str = "",
         grain_angle_deg: float = 0.0,
+        explicit_dims: tuple[float, float] | None = None,
     ) -> None:
         if len(pts) < 3:
             return
@@ -168,7 +235,12 @@ def collect_quilt_cut_pieces(
             return
         hole_area = sum(abs(polygon_signed_area(list(h))) for h in holes if len(h) >= 3)
         net_area = max(1e-6, outer_area - hole_area) if hole_area > 0.0 else outer_area
-        short_fin, long_fin = min_bounding_box_dimensions(pts)
+        if explicit_dims is not None:
+            short_fin, long_fin = explicit_dims
+            cut_short, cut_long = short_fin + 2.0 * eff_sa, long_fin + 2.0 * eff_sa
+        else:
+            short_fin, long_fin = min_bounding_box_dimensions(pts)
+            cut_short, cut_long = polygon_outward_offset_bbox(pts, eff_sa, cache=offset_cache)
         pieces.append(
             CollectedCutPiece(
                 piece_id=_next_id(),
@@ -186,6 +258,8 @@ def collect_quilt_cut_pieces(
                 label=label,
                 block_name=block_name,
                 grain_angle_deg=grain_angle_deg,
+                cut_short_in=cut_short,
+                cut_long_in=cut_long,
             )
         )
 
@@ -228,9 +302,10 @@ def collect_quilt_cut_pieces(
             f'(below {min_lbl} recommended min; smallest piece ≈ {smallest:.2f}")'
         )
 
-    # Cache (patch_index, area, short_fin, long_fin) per (block_key, cw, ch, quarter_turn)
+    # Cache (patch_index, area, s_fin, l_fin, s_cut, l_cut, fpp_label) per shape key
     square_patch_metrics: dict[
-        tuple[str, float, float, bool], list[tuple[int, float, float, float]]
+        tuple[str, float, float, float, float],
+        list[tuple[int, float, float, float, float, float, str]],
     ] = {}
 
     for layer in doc.layers:
@@ -273,13 +348,24 @@ def collect_quilt_cut_pieces(
                     continue
                 block = doc.blocks[placement.block_key]
                 has_custom_xf = placement.has_custom_transform()
-                eff_w, eff_h = placement.effective_size_in(cw_in, ch_in)
+                if is_strip_grid and isinstance(geom, StripGrid):
+                    strip_w, strip_l = geom.cell_dimensions_in(cell_key)
+                    eff_w, eff_h = placement.effective_size_in(strip_w, strip_l)
+                else:
+                    eff_w, eff_h = placement.effective_size_in(cw_in, ch_in)
                 _record_block_size_warning(
-                    block, eff_w, eff_h, rotation_deg=placement.rotation_deg
+                    block,
+                    eff_w,
+                    eff_h,
+                    rotation_deg=0.0 if has_custom_xf else placement.rotation_deg,
                 )
                 if is_fast_square and not has_custom_xf:
-                    is_quarter = (placement.rotation_deg % 180) == 90
-                    m_key = (placement.block_key, cw_in, ch_in, is_quarter)
+                    rot_key = (
+                        float(placement.rotation_deg % 360)
+                        if block.is_polygon_block
+                        else (90.0 if (placement.rotation_deg % 180) == 90 else 0.0)
+                    )
+                    m_key = (placement.block_key, cw_in, ch_in, rot_key, eff_sa)
                     metrics = square_patch_metrics.get(m_key)
                     if metrics is None:
                         ref_rect: list[Point] = [
@@ -288,13 +374,12 @@ def collect_quilt_cut_pieces(
                             (cw_in, ch_in),
                             (0.0, ch_in),
                         ]
-                        ref_rot = 90 if is_quarter else 0
                         metrics = []
                         for patch in block.patches:
                             pts = map_patch_to_cell(
                                 patch.points,
                                 ref_rect,
-                                rotation_deg=ref_rot,
+                                rotation_deg=int(round(rot_key)),
                                 geometry_family=block.geometry_family,
                             )
                             if len(pts) < 3:
@@ -303,9 +388,15 @@ def collect_quilt_cut_pieces(
                             if area <= 1e-6:
                                 continue
                             s_fin, l_fin = min_bounding_box_dimensions(pts)
-                            metrics.append((patch.patch_index, area, s_fin, l_fin))
+                            s_cut, l_cut = polygon_outward_offset_bbox(
+                                pts, eff_sa, cache=offset_cache
+                            )
+                            lbl = patch.fpp_display_label() if block.is_fpp else ""
+                            metrics.append(
+                                (patch.patch_index, area, s_fin, l_fin, s_cut, l_cut, lbl)
+                            )
                         square_patch_metrics[m_key] = metrics
-                    for pidx, area, s_fin, l_fin in metrics:
+                    for pidx, area, s_fin, l_fin, s_cut, l_cut, lbl in metrics:
                         fab_id = resolve_patch_fabric(doc, layer, cell_key, pidx)
                         pieces.append(
                             CollectedCutPiece(
@@ -319,8 +410,11 @@ def collect_quilt_cut_pieces(
                                 finished_area_sq_in=area,
                                 finished_short_in=s_fin,
                                 finished_long_in=l_fin,
-                                cut_mode="pieced_wof",
+                                cut_mode=strip_mode,
+                                label=lbl,
                                 block_name=block.name,
+                                cut_short_in=s_cut,
+                                cut_long_in=l_cut,
                             )
                         )
                     continue
@@ -334,6 +428,11 @@ def collect_quilt_cut_pieces(
                     cell_placement_polygon(unclipped, placement) if has_custom_xf else unclipped
                 )
                 patch_rot = 0 if has_custom_xf else placement.rotation_deg
+                explicit_strip_dims = (
+                    geom.cell_dimensions_in(cell_key)
+                    if (is_strip_grid and isinstance(geom, StripGrid) and not has_custom_xf)
+                    else None
+                )
                 for patch in block.patches:
                     pts = map_patch_to_cell(
                         patch.points,
@@ -357,6 +456,9 @@ def collect_quilt_cut_pieces(
                         cut_mode=strip_mode,
                         label=patch.fpp_display_label() if block.is_fpp else "",
                         block_name=block.name,
+                        explicit_dims=(
+                            explicit_strip_dims if len(block.patches) == 1 else None
+                        ),
                     )
 
             for fb in layer.modular_blocks:

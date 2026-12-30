@@ -36,12 +36,19 @@ from gracie_blue.geometry import (
     polygon_snap_points,
 )
 from gracie_blue.geometry.block_builder import _DesignerSnapshot
+from gracie_blue.geometry.block_builder.precision import (
+    auto_extend_block_segment,
+    find_block_seam_near,
+    move_block_vertex,
+    stamp_subunit_span,
+)
 from gracie_blue.models import (
     BLOCK_GEOMETRY_ASPECT_RATIOS,
     Fabric,
     Point,
     block_boundary_polygon,
 )
+from gracie_blue.ui.block_designer.canvas_precision import BlockCanvasPrecisionMixin
 from gracie_blue.ui.block_designer.tools import (
     BLOCK_CANVAS_SIZE,
     MAX_CANVAS_ZOOM,
@@ -56,7 +63,7 @@ from gracie_blue.ui.textures import build_fabric_brush, load_swatch_pixmap
 from gracie_blue.ui.theme import get_studio_palette
 
 
-class BlockEditorCanvas(QGraphicsView):
+class BlockEditorCanvas(BlockCanvasPrecisionMixin, QGraphicsView):
     """Interactive unit-square editor with zoom/pan, straight seams, curves & drag-paint."""
 
     state_changed = Signal()
@@ -64,6 +71,7 @@ class BlockEditorCanvas(QGraphicsView):
     stamp_rotation_changed = Signal(int)
     zoom_changed = Signal(float)
     slot_sampled = Signal(int)
+    hud_updated = Signal(object, str, object, str)  # (pt_norm, snap_kind, anchor_norm, num_hint)
 
     def __init__(
         self,
@@ -113,6 +121,8 @@ class BlockEditorCanvas(QGraphicsView):
         self._preview_items: list[object] = []
         self._snap_marker: QGraphicsEllipseItem | None = None
         self._last_hover_norm: Point | None = None
+        self._dark_mode = bool(dark_mode)
+        self._init_precision_state()
 
         self.setRenderHint(QPainter.RenderHint.Antialiasing, True)
         self.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform, True)
@@ -196,34 +206,22 @@ class BlockEditorCanvas(QGraphicsView):
         )
 
     def snap_point(self, pt: Point) -> Point:
-        if self.freehand_mode:
-            return (max(0.0, min(1.0, pt[0])), max(0.0, min(1.0, pt[1])))
-        fam = self._state.geometry_family
-        if fam in BLOCK_GEOMETRY_ASPECT_RATIOS:
-            pts = polygon_snap_points(
-                fam, self._state.grid_cols, half_step=self.half_step_snap
-            )
-            if pts:
-                cw = self.canvas_width
-                ch = self.canvas_height
-                return min(
-                    pts,
-                    key=lambda p: ((p[0] - pt[0]) * cw) ** 2 + ((p[1] - pt[1]) * ch) ** 2,
-                )
-        mult = 2 if self.half_step_snap else 1
-        sx = self._state.grid_cols * mult
-        sy = self._state.grid_rows * mult
-        nx = round(pt[0] * sx) / sx
-        ny = round(pt[1] * sy) / sy
-        return (max(0.0, min(1.0, nx)), max(0.0, min(1.0, ny)))
+        return self.resolve_snap(pt).point
 
     def cancel_active_interaction(self) -> None:
-        """Cancel any in-progress seam drag or curve bend cleanly."""
+        """Cancel any in-progress seam drag, curve bend, offset, or vertex drag cleanly."""
         self._drag_start_norm = None
         self._curve_phase = None
         self._curve_start = None
         self._curve_end = None
         self._curve_ctrl = None
+        self._dragging_vertex = False
+        self._vertex_pre_snapshot = None
+        self._offset_base_seg = None
+        self._cons_start = None
+        self._stamp_start_cell = None
+        self._stamp_end_cell = None
+        self._numeric.reset()
         self._clear_preview_items()
         self.status_hint_changed.emit(TOOL_HINTS[self.tool])
 
@@ -355,9 +353,10 @@ class BlockEditorCanvas(QGraphicsView):
         # Subtle symmetry axis guides so mirroring/rotation is immediately visible
         self._render_symmetry_guides()
 
-        # Snap grid lines & dots
+        # Snap grid lines & dots (or advanced grid overlays: Inch / Oct / Polar / Iso)
+        self._paint_precision_scene_layers()
         grid_pen = QPen(QColor(31, 41, 55, 65), 1.0, Qt.PenStyle.DotLine)
-        if fam in BLOCK_GEOMETRY_ASPECT_RATIOS:
+        if self.grid_spec.mode == "rectangular" and fam in BLOCK_GEOMETRY_ASPECT_RATIOS:
             for ga, gb in polygon_grid_lines(fam, self._state.grid_cols):
                 pa, pb = self._norm_to_scene(ga), self._norm_to_scene(gb)
                 self._scene.addLine(pa.x(), pa.y(), pb.x(), pb.y(), grid_pen).setZValue(5.0)
@@ -380,7 +379,7 @@ class BlockEditorCanvas(QGraphicsView):
                     dot.setPen(dot_pen)
                     dot.setZValue(6.0)
                     self._scene.addItem(dot)
-        else:
+        elif self.grid_spec.mode == "rectangular":
             for c in range(1, self._state.grid_cols):
                 x = (c / self._state.grid_cols) * cw
                 self._scene.addLine(x, 0.0, x, ch, grid_pen).setZValue(5.0)
@@ -458,28 +457,63 @@ class BlockEditorCanvas(QGraphicsView):
             center.setZValue(4.5)
             self._scene.addItem(center)
 
-    def _update_hover_preview(self, norm_pt: Point) -> None:
+    def _update_hover_preview(
+        self,
+        norm_pt: Point,
+        *,
+        shift_held: bool = False,
+        alt_held: bool = False,
+    ) -> None:
         self._last_hover_norm = norm_pt
-        snapped = self.snap_point(norm_pt)
+        anchor = (
+            self._drag_start_norm
+            if self.tool == BlockEditorTool.DRAW_SEAM
+            else (
+                self._curve_start
+                if (
+                    self.tool == BlockEditorTool.DRAW_CURVE
+                    and self._curve_phase == "drag_endpoints"
+                )
+                else (self._cons_start if self.tool == BlockEditorTool.CONSTRUCTION else None)
+            )
+        )
+        snap = self.resolve_snap(
+            norm_pt, anchor_pt=anchor, shift_held=shift_held, alt_held=alt_held
+        )
+        snapped = snap.point
         self._clear_preview_items()
+        self.hud_updated.emit(snapped, snap.kind, anchor, self._numeric.format_hud())
 
         if self._snap_marker is not None:
-            show_snap = self.tool in (BlockEditorTool.DRAW_SEAM, BlockEditorTool.DRAW_CURVE)
-            if show_snap and self._curve_phase != "bend_control":
-                self._snap_marker.setPos(self._norm_to_scene(snapped))
-                self._snap_marker.setVisible(True)
-            else:
-                self._snap_marker.setVisible(False)
+            self._snap_marker.setVisible(False)
 
-        # 1. Straight seam drag preview (with symmetry ghosts!)
+        if self.tool in (
+            BlockEditorTool.EDIT_VERTICES,
+            BlockEditorTool.OFFSET_SEAM,
+            BlockEditorTool.CONSTRUCTION,
+        ):
+            self._paint_precision_tool_preview(norm_pt, snap)
+            return
+
+        # 1. Straight seam drag preview (with auto-extend & symmetry ghosts!)
         if self.tool == BlockEditorTool.DRAW_SEAM and self._drag_start_norm is not None:
+            p1, p2 = self._drag_start_norm, snapped
+            if self.auto_extend:
+                ext = auto_extend_block_segment(self._state, p1, p2)
+                if ext is not None:
+                    p1, p2 = ext
             sym_segs = apply_symmetry_to_segment(
-                self._drag_start_norm,
-                snapped,
+                p1,
+                p2,
                 self._state.symmetry,
                 geometry_family=self._state.geometry_family,
             )
             self._add_preview_segments(sym_segs, color_hex="#2563EB", width=2.4)
+            self._paint_precision_tool_preview(norm_pt, snap)
+            return
+
+        if self.tool == BlockEditorTool.DRAW_SEAM:
+            self._paint_precision_tool_preview(norm_pt, snap)
             return
 
         # 2. Curve drawing preview (Phase 1: chord, Phase 2: live bent Bezier + handle!)
@@ -530,14 +564,32 @@ class BlockEditorCanvas(QGraphicsView):
                 self._add_preview_segments(sym_curve, color_hex="#7C3AED", width=2.6)
                 return
 
-        # 3. Live Stamp Unit ghost preview (with symmetry + current rotation!)
+        # 3. Live Stamp Unit ghost preview (supports 1x1 hover AND span drag!)
         if self.tool == BlockEditorTool.STAMP_UNIT:
             cols, rows = self._state.grid_cols, self._state.grid_rows
             col = min(cols - 1, max(0, int(norm_pt[0] * cols)))
             row = min(rows - 1, max(0, int(norm_pt[1] * rows)))
-            ghost_segs = self._state.preview_subunit_segments(
-                col, row, self.active_subunit, rotation_deg=self.stamp_rotation_deg
-            )
+            if self._stamp_start_cell is not None:
+                c0, r0 = self._stamp_start_cell
+                self._stamp_end_cell = (col, row)
+                from gracie_blue.geometry.block_builder.primitives import subunit_segments
+
+                base_segs = subunit_segments(
+                    c0, r0, cols, rows, self.active_subunit,
+                    rotation_deg=self.stamp_rotation_deg, col_end=col, row_end=row,
+                )
+                ghost_segs: list[Segment] = []
+                for sa, sb in base_segs:
+                    ghost_segs.extend(
+                        apply_symmetry_to_segment(
+                            sa, sb, self._state.symmetry,
+                            geometry_family=self._state.geometry_family,
+                        )
+                    )
+            else:
+                ghost_segs = self._state.preview_subunit_segments(
+                    col, row, self.active_subunit, rotation_deg=self.stamp_rotation_deg
+                )
             self._add_preview_segments(ghost_segs, color_hex="#0D9488", width=2.4)
             return
 
@@ -614,8 +666,58 @@ class BlockEditorCanvas(QGraphicsView):
             self.viewport().setCursor(Qt.CursorShape.OpenHandCursor)
             event.accept()
             return
+        # Numeric entry while dragging Draw Seam or Offset Seam
+        if self._drag_start_norm is not None or self._offset_base_seg is not None:
+            status = self._numeric.handle_key(event.key(), event.text())
+            if status == "updated":
+                if self._last_hover_norm is not None:
+                    self._update_hover_preview(self._last_hover_norm)
+                event.accept()
+                return
+            if status == "commit":
+                if self._offset_base_seg is not None:
+                    self._commit_offset_preview()
+                elif self._drag_start_norm is not None and self._last_hover_norm is not None:
+                    end_pt = self.resolve_snap(
+                        self._last_hover_norm, anchor_pt=self._drag_start_norm
+                    ).point
+                    p1, p2 = self._drag_start_norm, end_pt
+                    if self.auto_extend:
+                        ext = auto_extend_block_segment(self._state, p1, p2)
+                        if ext is not None:
+                            p1, p2 = ext
+                    self._drag_start_norm = None
+                    self._numeric.reset()
+                    self._clear_preview_items()
+                    if self._state.add_seam(p1, p2):
+                        self.rebuild_scene()
+                        self.state_changed.emit()
+                event.accept()
+                return
+            if status == "cancel":
+                self.cancel_active_interaction()
+                event.accept()
+                return
+        # Arrow-key nudging for selected vertex in EDIT_VERTICES
+        if self.tool == BlockEditorTool.EDIT_VERTICES and self._selected_vertex is not None:
+            step = 0.25 if (event.modifiers() & Qt.KeyboardModifier.ShiftModifier) else 0.0625
+            delta_map = {
+                Qt.Key.Key_Left: (-step, 0.0),
+                Qt.Key.Key_Right: (step, 0.0),
+                Qt.Key.Key_Up: (0.0, -step),
+                Qt.Key.Key_Down: (0.0, step),
+            }
+            if event.key() in delta_map:
+                dx_in, dy_in = delta_map[event.key()]
+                self._nudge_selected_vertex(dx_in, dy_in)
+                event.accept()
+                return
         if event.key() == Qt.Key.Key_Escape and (
-            self._curve_phase is not None or self._drag_start_norm is not None
+            self._curve_phase is not None
+            or self._drag_start_norm is not None
+            or self._offset_base_seg is not None
+            or self._cons_start is not None
+            or self._stamp_start_cell is not None
         ):
             self.cancel_active_interaction()
             event.accept()
@@ -644,11 +746,56 @@ class BlockEditorCanvas(QGraphicsView):
 
         scene_pos = self.mapToScene(event.position().toPoint())
         norm_pt = self._scene_to_norm(scene_pos)
+        shift_held = bool(event.modifiers() & Qt.KeyboardModifier.ShiftModifier)
+        alt_held = bool(event.modifiers() & Qt.KeyboardModifier.AltModifier)
+
+        # Edit Vertices (select & drag shared vertices)
+        if (
+            self.tool == BlockEditorTool.EDIT_VERTICES
+            and event.button() == Qt.MouseButton.LeftButton
+        ):
+            v = self._find_vertex_for_edit(norm_pt)
+            self._selected_vertex = v
+            if v is not None:
+                self._dragging_vertex = True
+                self._vertex_pre_snapshot = self._state._capture_snapshot()
+            self._update_hover_preview(norm_pt, shift_held=shift_held, alt_held=alt_held)
+            event.accept()
+            return
+
+        # Offset Seam (click seam to start drag or enter numeric distance)
+        if self.tool == BlockEditorTool.OFFSET_SEAM and event.button() == Qt.MouseButton.LeftButton:
+            if self._offset_base_seg is not None:
+                self._commit_offset_preview()
+            else:
+                self._offset_base_seg = find_block_seam_near(self._state, norm_pt)
+                self._numeric.reset()
+            self._update_hover_preview(norm_pt, shift_held=shift_held, alt_held=alt_held)
+            event.accept()
+            return
+
+        # Construction Line / Compass Circle
+        if self.tool == BlockEditorTool.CONSTRUCTION:
+            if event.button() == Qt.MouseButton.RightButton:
+                self.cancel_active_interaction()
+                event.accept()
+                return
+            if event.button() == Qt.MouseButton.LeftButton:
+                self._cons_start = self.resolve_snap(
+                    norm_pt, shift_held=shift_held, alt_held=alt_held
+                ).point
+                self._cons_is_circle = shift_held
+                self._update_hover_preview(norm_pt, shift_held=shift_held, alt_held=alt_held)
+                event.accept()
+                return
 
         # Draw Straight Seam
         if self.tool == BlockEditorTool.DRAW_SEAM and event.button() == Qt.MouseButton.LeftButton:
-            self._drag_start_norm = self.snap_point(norm_pt)
-            self._update_hover_preview(norm_pt)
+            self._numeric.reset()
+            self._drag_start_norm = self.resolve_snap(
+                norm_pt, shift_held=shift_held, alt_held=alt_held
+            ).point
+            self._update_hover_preview(norm_pt, shift_held=shift_held, alt_held=alt_held)
             event.accept()
             return
 
@@ -704,15 +851,9 @@ class BlockEditorCanvas(QGraphicsView):
                 cols, rows = self._state.grid_cols, self._state.grid_rows
                 col = min(cols - 1, max(0, int(norm_pt[0] * cols)))
                 row = min(rows - 1, max(0, int(norm_pt[1] * rows)))
-                if self._state.stamp_subunit(
-                    col,
-                    row,
-                    self.active_subunit,
-                    rotation_deg=self.stamp_rotation_deg,
-                ):
-                    self.rebuild_scene()
-                    self.state_changed.emit()
-                    self._update_hover_preview(norm_pt)
+                self._stamp_start_cell = (col, row)
+                self._stamp_end_cell = (col, row)
+                self._update_hover_preview(norm_pt)
                 event.accept()
                 return
 
@@ -763,6 +904,23 @@ class BlockEditorCanvas(QGraphicsView):
 
         scene_pos = self.mapToScene(event.position().toPoint())
         norm_pt = self._scene_to_norm(scene_pos)
+        shift_held = bool(event.modifiers() & Qt.KeyboardModifier.ShiftModifier)
+        alt_held = bool(event.modifiers() & Qt.KeyboardModifier.AltModifier)
+
+        if self._dragging_vertex and self._selected_vertex is not None:
+            snapped = self.resolve_snap(
+                norm_pt, shift_held=shift_held, alt_held=alt_held
+            ).point
+            moved = move_block_vertex(
+                self._state, self._selected_vertex, snapped, record_undo=False
+            )
+            if moved is not None:
+                self._selected_vertex = moved
+                self.rebuild_scene()
+                self.state_changed.emit()
+            self._update_hover_preview(norm_pt, shift_held=shift_held, alt_held=alt_held)
+            event.accept()
+            return
 
         if self._is_painting_slots and self.tool == BlockEditorTool.PAINT_SLOT:
             patch_idx = self._state.patch_index_at(norm_pt)
@@ -777,7 +935,7 @@ class BlockEditorCanvas(QGraphicsView):
             event.accept()
             return
 
-        self._update_hover_preview(norm_pt)
+        self._update_hover_preview(norm_pt, shift_held=shift_held, alt_held=alt_held)
         super().mouseMoveEvent(event)
 
     def mouseReleaseEvent(self, event: QMouseEvent) -> None:
@@ -833,15 +991,76 @@ class BlockEditorCanvas(QGraphicsView):
             event.accept()
             return
 
+        if self._dragging_vertex and event.button() == Qt.MouseButton.LeftButton:
+            self._dragging_vertex = False
+            if self._vertex_pre_snapshot is not None:
+                self._state.push_manual_undo_snapshot(self._vertex_pre_snapshot)  # type: ignore[arg-type]
+                self.state_changed.emit()
+            self._vertex_pre_snapshot = None
+            event.accept()
+            return
+
+        if self._cons_start is not None and event.button() == Qt.MouseButton.LeftButton:
+            scene_pos = self.mapToScene(event.position().toPoint())
+            shift_held = bool(event.modifiers() & Qt.KeyboardModifier.ShiftModifier)
+            alt_held = bool(event.modifiers() & Qt.KeyboardModifier.AltModifier)
+            end_pt = self.resolve_snap(
+                self._scene_to_norm(scene_pos),
+                anchor_pt=self._cons_start,
+                shift_held=shift_held,
+                alt_held=alt_held,
+            ).point
+            start_pt = self._cons_start
+            is_circ = self._cons_is_circle or shift_held
+            self._cons_start = None
+            self._cons_is_circle = False
+            self._clear_preview_items()
+            if (end_pt[0] - start_pt[0]) ** 2 + (end_pt[1] - start_pt[1]) ** 2 > 1e-6:
+                self.add_construction_item("circle" if is_circ else "line", start_pt, end_pt)
+            event.accept()
+            return
+
+        if self._stamp_start_cell is not None and event.button() == Qt.MouseButton.LeftButton:
+            c0, r0 = self._stamp_start_cell
+            c1, r1 = self._stamp_end_cell or self._stamp_start_cell
+            self._stamp_start_cell = None
+            self._stamp_end_cell = None
+            if c0 == c1 and r0 == r1:
+                ok = self._state.stamp_subunit(
+                    c0, r0, self.active_subunit, rotation_deg=self.stamp_rotation_deg
+                )
+            else:
+                ok = stamp_subunit_span(
+                    self._state, c0, r0, c1, r1, self.active_subunit,
+                    rotation_deg=self.stamp_rotation_deg,
+                )
+            if ok:
+                self.rebuild_scene()
+                self.state_changed.emit()
+            event.accept()
+            return
+
         if (
             self._drag_start_norm is not None
             and event.button() == Qt.MouseButton.LeftButton
         ):
             scene_pos = self.mapToScene(event.position().toPoint())
-            end_norm = self.snap_point(self._scene_to_norm(scene_pos))
+            shift_held = bool(event.modifiers() & Qt.KeyboardModifier.ShiftModifier)
+            alt_held = bool(event.modifiers() & Qt.KeyboardModifier.AltModifier)
+            end_norm = self.resolve_snap(
+                self._scene_to_norm(scene_pos),
+                anchor_pt=self._drag_start_norm,
+                shift_held=shift_held,
+                alt_held=alt_held,
+            ).point
             start_norm = self._drag_start_norm
             self._drag_start_norm = None
+            self._numeric.reset()
             self._clear_preview_items()
+            if self.auto_extend:
+                ext = auto_extend_block_segment(self._state, start_norm, end_norm)
+                if ext is not None:
+                    start_norm, end_norm = ext
             if self._state.add_seam(start_norm, end_norm):
                 self.rebuild_scene()
                 self.state_changed.emit()

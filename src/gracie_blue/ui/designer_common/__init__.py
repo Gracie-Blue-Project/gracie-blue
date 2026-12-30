@@ -57,3 +57,27 @@ from gracie_blue.ui.designer_common.chrome import (
 from gracie_blue.ui.designer_common.chrome import (
     style_slot_chip_button as style_slot_chip_button,
 )
+from gracie_blue.ui.designer_common.precision_controls import (
+    DraftingGridPicker as DraftingGridPicker,
+)
+from gracie_blue.ui.designer_common.precision_controls import (
+    NumericInputState as NumericInputState,
+)
+from gracie_blue.ui.designer_common.precision_controls import (
+    PrecisionHudLabel as PrecisionHudLabel,
+)
+from gracie_blue.ui.designer_common.precision_controls import (
+    SnapOptionsPopoverButton as SnapOptionsPopoverButton,
+)
+from gracie_blue.ui.designer_common.precision_controls import (
+    paint_drafting_grid_items as paint_drafting_grid_items,
+)
+from gracie_blue.ui.designer_common.precision_controls import (
+    paint_guides_and_constructions as paint_guides_and_constructions,
+)
+from gracie_blue.ui.designer_common.precision_controls import (
+    paint_snap_glyph_and_guides as paint_snap_glyph_and_guides,
+)
+from gracie_blue.ui.designer_common.precision_controls import (
+    prompt_add_ruler_guide as prompt_add_ruler_guide,
+)

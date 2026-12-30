@@ -207,13 +207,15 @@ class StripGrid:
                         cw, ch = cx1 - cx0, cy1 - cy0
                         if cw > 1e-4 and ch > 1e-4:
                             key = f"{bc},{br}:{r_idx}"
+                            fin_w = ch if self.orientation != "vertical" else cw
+                            fin_l = cw if self.orientation != "vertical" else ch
                             _add(
                                 key,
                                 RectBounds(x=cx0, y=cy0, width=cw, height=ch),
                                 r_idx,
                                 bc + br,
-                                min(cw, ch),
-                                max(cw, ch),
+                                fin_w,
+                                fin_l,
                             )
             return bounds, records, tuple(order)
 

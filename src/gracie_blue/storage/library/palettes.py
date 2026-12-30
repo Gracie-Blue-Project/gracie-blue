@@ -25,7 +25,8 @@ class LibraryPalettesMixin:
     ) -> ColorPalette:
         raw_tags = row["tags_json"] or "[]"
         try:
-            tags = [str(t) for t in json.loads(raw_tags)]
+            parsed_tags = json.loads(raw_tags)
+            tags = [str(t) for t in parsed_tags] if isinstance(parsed_tags, list) else []
         except (ValueError, TypeError):
             tags = []
         entries = [
@@ -148,8 +149,12 @@ class LibraryPalettesMixin:
             params.append(source)
         q = search.strip().lower()
         if q:
-            like = f"%{q}%"
-            clauses.append("(LOWER(name) LIKE ? OR LOWER(notes) LIKE ? OR LOWER(tags_json) LIKE ?)")
+            escaped = q.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+            like = f"%{escaped}%"
+            clauses.append(
+                "(LOWER(name) LIKE ? ESCAPE '\\' OR LOWER(notes) LIKE ? ESCAPE '\\' "
+                "OR LOWER(tags_json) LIKE ? ESCAPE '\\')"
+            )
             params.extend((like, like, like))
         where_sql = f"WHERE {' AND '.join(clauses)}" if clauses else ""
         rows = self._conn.execute(
@@ -163,18 +168,20 @@ class LibraryPalettesMixin:
         if not rows:
             return []
         pal_ids = [int(r["id"]) for r in rows]
-        placeholders = ",".join("?" for _ in pal_ids)
-        all_entries = self._conn.execute(
-            f"""
-            SELECT * FROM color_palette_entries
-            WHERE palette_id IN ({placeholders})
-            ORDER BY palette_id ASC, position ASC, id ASC
-            """,
-            pal_ids,
-        ).fetchall()
         by_pid: dict[int, list[sqlite3.Row]] = {pid: [] for pid in pal_ids}
-        for er in all_entries:
-            by_pid[int(er["palette_id"])].append(er)
+        for start in range(0, len(pal_ids), 500):
+            chunk = pal_ids[start : start + 500]
+            placeholders = ",".join("?" for _ in chunk)
+            all_entries = self._conn.execute(
+                f"""
+                SELECT * FROM color_palette_entries
+                WHERE palette_id IN ({placeholders})
+                ORDER BY palette_id ASC, position ASC, id ASC
+                """,
+                chunk,
+            ).fetchall()
+            for er in all_entries:
+                by_pid[int(er["palette_id"])].append(er)
         return [self._row_to_palette(r, by_pid[int(r["id"])]) for r in rows]
 
     def update_color_palette(self, palette: ColorPalette) -> ColorPalette:
@@ -183,7 +190,7 @@ class LibraryPalettesMixin:
         pal_id = int(palette.source_library_id)
         tags_json = json.dumps(list(palette.tags))
         with self._conn:
-            self._conn.execute(
+            cur = self._conn.execute(
                 """
                 UPDATE color_palettes
                 SET name = ?, source = ?, notes = ?, tags_json = ?, is_builtin = ?
@@ -198,6 +205,8 @@ class LibraryPalettesMixin:
                     pal_id,
                 ),
             )
+            if cur.rowcount == 0:
+                raise KeyError(f"ColorPalette {pal_id} not found.")
             self._conn.execute(
                 "DELETE FROM color_palette_entries WHERE palette_id = ?",
                 (pal_id,),

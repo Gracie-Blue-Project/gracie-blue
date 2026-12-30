@@ -32,6 +32,8 @@ from gracie_blue.storage.export._render import (
     PAGE_DIMENSIONS_IN,
     PdfPageSizeName,
     _draw_tile_chrome,
+    _ensure_gui_app,
+    _tile_rect_px,
     compute_tile_grid,
 )
 
@@ -147,6 +149,7 @@ def export_specialty_templates_pdf(
     if page_size not in PAGE_DIMENSIONS_IN:
         raise ValueError(f"Unsupported page_size: {page_size!r}.")
 
+    _ensure_gui_app()
     sa = max(0.0, float(doc.seam_allowance_in))
     canvas_bounds = RectBounds(0.0, 0.0, doc.width_in, doc.height_in)
     entries: list[tuple[str, SpecialtyGridTemplate, int]] = []
@@ -156,9 +159,24 @@ def export_specialty_templates_pdf(
         if layer.grid_spec.grid_type not in TEMPLATE_GRID_TYPES:
             continue
         geom = create_grid_geometry(layer.grid_spec, canvas_bounds=canvas_bounds)
-        total_cells = len(layer.cells) if layer.cells else len(geom.all_cell_keys())
+        all_keys = list(layer.cells.keys()) if layer.cells else list(geom.all_cell_keys())
+        total_cells = len(all_keys)
         for tmpl in build_specialty_grid_templates(layer.grid_spec, seam_allowance_in=sa):
-            entries.append((layer.name, tmpl, total_cells))
+            if layer.grid_spec.grid_type == "wedding_ring":
+                lbl = tmpl.label
+                if "Center" in lbl:
+                    count = sum(1 for k in all_keys if k.startswith("c:"))
+                elif "Melon" in lbl:
+                    count = sum(1 for k in all_keys if k.startswith(("mh:", "mv:")))
+                elif "Arc Wedge" in lbl:
+                    count = sum(1 for k in all_keys if k.startswith("a"))
+                elif "Cornerstone" in lbl:
+                    count = sum(1 for k in all_keys if k.startswith("x:"))
+                else:
+                    count = total_cells
+                entries.append((layer.name, tmpl, count))
+            else:
+                entries.append((layer.name, tmpl, total_cells))
 
     if not entries:
         raise ValueError(
@@ -209,15 +227,19 @@ def export_specialty_templates_pdf(
         for lname, tmpl, cnt in small:
             bw = tmpl.cut_width_in
             bh = tmpl.cut_height_in
-            if cx > 0.16 and cx + bw > usable_w_in - 0.1:
-                cx = 0.15
-                cy += row_h + gap_in
-                row_h = 0.0
+            max_row_x = usable_w_in - 1.35 if cy < 1.35 else usable_w_in - 0.1
+            if cx + bw > max_row_x:
+                if cx > 0.16:
+                    cx = 0.15
+                    cy += row_h + gap_in
+                    row_h = 0.0
+                elif cy < 1.35:
+                    cy = 1.35
             if cy > 0.16 and cy + bh > usable_h_in - 0.1:
                 packed_pages.append(cur)
                 cur = []
                 cx = 0.15
-                cy = 0.15
+                cy = 1.35 if bw > (usable_w_in - 1.5) else 0.15
                 row_h = 0.0
             cur.append((cx, cy, lname, tmpl, cnt))
             cx += bw + gap_in
@@ -235,20 +257,12 @@ def export_specialty_templates_pdf(
             if total_pages > 0:
                 writer.newPage()
             total_pages += 1
-            tile_rect = _draw_tile_chrome(
-                painter,
+            tile_rect = _tile_rect_px(
                 dpi=dpi,
                 margin_in=margin_in,
                 header_in=header_in,
                 tile_w_in=usable_w_in,
                 tile_h_in=usable_h_in,
-                title=f'{doc.name} — 1:1 Cutting Templates (+{sa:g}" Seam Allowance)',
-                subtitle=(
-                    f"Template Sheet {sheet_idx}/{len(packed_pages)} | "
-                    "Solid = Seam Line, Dashed = Cut Line, Red Ticks = Registration Notches | "
-                    "Print at 100%"
-                ),
-                draw_scale_check=True,
             )
             painter.save()
             painter.setClipRect(tile_rect)
@@ -265,6 +279,21 @@ def export_specialty_templates_pdf(
                 )
                 painter.restore()
             painter.restore()
+            _draw_tile_chrome(
+                painter,
+                dpi=dpi,
+                margin_in=margin_in,
+                header_in=header_in,
+                tile_w_in=usable_w_in,
+                tile_h_in=usable_h_in,
+                title=f'{doc.name} — 1:1 Cutting Templates (+{sa:g}" Seam Allowance)',
+                subtitle=(
+                    f"Template Sheet {sheet_idx}/{len(packed_pages)} | "
+                    "Solid = Seam Line, Dashed = Cut Line, Red Ticks = Registration Notches | "
+                    "Print at 100%"
+                ),
+                draw_scale_check=True,
+            )
 
         for lname, tmpl, cnt in large:
             cols, rows, tile_w, tile_h, step_x, step_y = compute_tile_grid(
@@ -283,19 +312,12 @@ def export_specialty_templates_pdf(
                         writer.newPage()
                     total_pages += 1
                     t_num += 1
-                    tile_rect = _draw_tile_chrome(
-                        painter,
+                    tile_rect = _tile_rect_px(
                         dpi=dpi,
                         margin_in=margin_in,
                         header_in=header_in,
                         tile_w_in=tile_w,
                         tile_h_in=tile_h,
-                        title=f"{doc.name} — {tmpl.label}",
-                        subtitle=(
-                            f"Tile R{row + 1}C{col + 1} (Sheet {t_num}/{total_tiles}) | "
-                            "Print at 100% / Actual Size"
-                        ),
-                        draw_scale_check=(t_num == 1),
                     )
                     painter.save()
                     painter.setClipRect(tile_rect)
@@ -312,6 +334,25 @@ def export_specialty_templates_pdf(
                         piece_count=cnt,
                     )
                     painter.restore()
+                    _draw_tile_chrome(
+                        painter,
+                        dpi=dpi,
+                        margin_in=margin_in,
+                        header_in=header_in,
+                        tile_w_in=tile_w,
+                        tile_h_in=tile_h,
+                        title=f"{doc.name} — {tmpl.label}",
+                        subtitle=(
+                            f"Tile R{row + 1}C{col + 1} (Sheet {t_num}/{total_tiles}) | "
+                            "Print at 100% / Actual Size"
+                        ),
+                        draw_scale_check=(t_num == 1),
+                        overlap_in=overlap_in,
+                        tile_row=row,
+                        tile_col=col,
+                        tile_rows=rows,
+                        tile_cols=cols,
+                    )
     finally:
         painter.end()
 

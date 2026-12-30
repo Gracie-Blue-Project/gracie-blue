@@ -116,12 +116,16 @@ class AutosaveManager:
             return {"quilt_name": None, "source_path": None, "saved_at": None}
         try:
             data = json.loads(self._meta_path.read_text(encoding="utf-8"))
-        except (OSError, json.JSONDecodeError):
+        except (OSError, json.JSONDecodeError, UnicodeDecodeError):
+            return {"quilt_name": None, "source_path": None, "saved_at": None}
+        if not isinstance(data, dict):
             return {"quilt_name": None, "source_path": None, "saved_at": None}
         return {
-            "quilt_name": data.get("quilt_name"),
-            "source_path": data.get("source_path"),
-            "saved_at": data.get("saved_at"),
+            "quilt_name": str(data["quilt_name"]) if data.get("quilt_name") is not None else None,
+            "source_path": (
+                str(data["source_path"]) if data.get("source_path") is not None else None
+            ),
+            "saved_at": str(data["saved_at"]) if data.get("saved_at") is not None else None,
         }
 
     def load_recovery(self) -> tuple[QuiltDocument, Path | None] | None:

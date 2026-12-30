@@ -754,13 +754,22 @@ def analyze_shaped_border(spec: BorderSpec) -> ShapedBorderInfo:
     )
 
 
-def outermost_shaped_border_layer(doc: QuiltDocument) -> BorderLayer | None:
-    """Return the outermost visible BorderLayer if it has a non-straight outer edge shape."""
+def outermost_shaped_border_layer(
+    doc: QuiltDocument,
+    *,
+    include_hidden: bool = False,
+) -> BorderLayer | None:
+    """Return the outermost quilt-level BorderLayer if it has a non-straight outer edge shape."""
     for layer in reversed(doc.layers):
-        if isinstance(layer, BorderLayer) and layer.visible:
-            if layer.border_spec.edge_shape != "straight":
-                return layer
-            return None
+        if not isinstance(layer, BorderLayer):
+            continue
+        if not include_hidden and not layer.visible:
+            continue
+        if layer.border_spec.target_layer_id is not None:
+            continue
+        if layer.border_spec.edge_shape != "straight":
+            return layer
+        return None
     return None
 
 

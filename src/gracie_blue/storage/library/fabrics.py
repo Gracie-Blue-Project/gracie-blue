@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import re
 import sqlite3
 from collections.abc import Sequence
@@ -177,19 +178,34 @@ class LibraryFabricsMixin:
 
         cleaned_search = search.strip()
         if cleaned_search:
-            tokens = re.findall(r"[0-9A-Za-z_]+", cleaned_search)
+            tokens = [
+                tok for tok in re.findall(r"\w+", cleaned_search, flags=re.UNICODE)
+                if tok.strip("_")
+            ]
             if self._fts_enabled and tokens:
                 fts_expr = " AND ".join(f'"{tok}"*' for tok in tokens)
                 joins.append("JOIN fabrics_fts ON fabrics_fts.rowid = f.id")
                 where.append("fabrics_fts MATCH ?")
                 params.append(fts_expr)
             else:
-                like = f"%{cleaned_search}%"
-                where.append(
-                    "(f.name LIKE ? OR COALESCE(f.manufacturer, '') LIKE ? "
-                    "OR COALESCE(f.collection, '') LIKE ? OR COALESCE(f.notes, '') LIKE ?)"
+                escaped = (
+                    cleaned_search.replace("\\", "\\\\")
+                    .replace("%", "\\%")
+                    .replace("_", "\\_")
                 )
-                params.extend([like, like, like, like])
+                like = f"%{escaped}%"
+                where.append(
+                    "(f.name LIKE ? ESCAPE '\\' "
+                    "OR COALESCE(f.manufacturer, '') LIKE ? ESCAPE '\\' "
+                    "OR COALESCE(f.collection, '') LIKE ? ESCAPE '\\' "
+                    "OR COALESCE(f.notes, '') LIKE ? ESCAPE '\\' "
+                    "OR EXISTS ("
+                    "SELECT 1 FROM fabric_tags ft_s "
+                    "JOIN tags t_s ON t_s.id = ft_s.tag_id "
+                    "WHERE ft_s.fabric_id = f.id AND t_s.name LIKE ? ESCAPE '\\'"
+                    "))"
+                )
+                params.extend([like, like, like, like, like])
 
         if manufacturer:
             where.append("f.manufacturer = ?")
@@ -220,9 +236,18 @@ class LibraryFabricsMixin:
             id_list = sorted({int(i) for i in library_ids})
             if not id_list:
                 return []
-            placeholders = ",".join("?" for _ in id_list)
-            where.append(f"f.id IN ({placeholders})")
-            params.extend(id_list)
+            if len(id_list) <= 500:
+                placeholders = ",".join("?" for _ in id_list)
+                where.append(f"f.id IN ({placeholders})")
+                params.extend(id_list)
+            else:
+                chunks = []
+                for start in range(0, len(id_list), 500):
+                    chunk = id_list[start : start + 500]
+                    placeholders = ",".join("?" for _ in chunk)
+                    chunks.append(f"f.id IN ({placeholders})")
+                    params.extend(chunk)
+                where.append(f"({' OR '.join(chunks)})")
 
         if sort_by == "stash_desc":
             joins.append(
@@ -525,7 +550,7 @@ class LibraryFabricsMixin:
                     if t.lower() not in seen_tags:
                         merged_tags.append(t)
                         seen_tags.add(t.lower())
-                # Reassign stash records BEFORE deleting merged fabric to avoid CASCADE loss
+                # Reassign stash & palette references BEFORE deleting merged fabric
                 self._conn.execute(
                     "UPDATE stash_items SET fabric_id = ? WHERE fabric_id = ?",
                     (keep_fabric_id, mid),
@@ -534,20 +559,51 @@ class LibraryFabricsMixin:
                     "UPDATE stash_transactions SET fabric_id = ? WHERE fabric_id = ?",
                     (keep_fabric_id, mid),
                 )
+                self._conn.execute(
+                    "UPDATE color_palette_entries SET fabric_library_id = ? "
+                    "WHERE fabric_library_id = ?",
+                    (keep_fabric_id, mid),
+                )
 
             if not actual_merge_ids:
                 return 0
 
-            placeholders = ",".join("?" for _ in actual_merge_ids)
-            self._conn.execute(
-                f"DELETE FROM fabrics WHERE id IN ({placeholders})",
-                actual_merge_ids,
-            )
-            if self._fts_enabled:
+            merge_id_set = set(actual_merge_ids)
+            tx_rows = self._conn.execute(
+                "SELECT id, revert_payload_json FROM stash_transactions "
+                "WHERE revert_payload_json IS NOT NULL"
+            ).fetchall()
+            for tx_row in tx_rows:
+                raw_payload = tx_row["revert_payload_json"]
+                try:
+                    payload = json.loads(raw_payload)
+                except (ValueError, TypeError):
+                    continue
+                if not isinstance(payload, dict):
+                    continue
+                changed = False
+                for snap in payload.get("restored_items", []):
+                    if isinstance(snap, dict) and snap.get("fabric_id") in merge_id_set:
+                        snap["fabric_id"] = keep_fabric_id
+                        changed = True
+                if changed:
+                    self._conn.execute(
+                        "UPDATE stash_transactions SET revert_payload_json = ? WHERE id = ?",
+                        (json.dumps(payload), int(tx_row["id"])),
+                    )
+
+            for start in range(0, len(actual_merge_ids), 500):
+                chunk = actual_merge_ids[start : start + 500]
+                placeholders = ",".join("?" for _ in chunk)
                 self._conn.execute(
-                    f"DELETE FROM fabrics_fts WHERE rowid IN ({placeholders})",
-                    actual_merge_ids,
+                    f"DELETE FROM fabrics WHERE id IN ({placeholders})",
+                    chunk,
                 )
+                if self._fts_enabled:
+                    self._conn.execute(
+                        f"DELETE FROM fabrics_fts WHERE rowid IN ({placeholders})",
+                        chunk,
+                    )
 
             self._conn.execute(
                 "UPDATE fabrics SET is_favorite = ? WHERE id = ?",

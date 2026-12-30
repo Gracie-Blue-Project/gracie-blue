@@ -50,27 +50,28 @@ def find_backing_stash_candidates(
         if not cuts:
             continue
 
-        # Check for single-piece seamless wideback cut first
+        # Check for single-piece seamless wideback cut first (MUST be a single continuous cut)
         best_wide_cut: StashItem | None = None
+        best_wide_len_in = 0.0
+        req_wide_len_in = long_dim
         for c in cuts:
-            usable_w = c.width_in
-            usable_l = c.length_in * c.quantity if c.cut_kind == "yardage" else c.length_in
-            if usable_w >= short_dim and usable_l >= long_dim:
-                best_wide_cut = c
-                break
-            if usable_w >= long_dim and usable_l >= short_dim:
-                best_wide_cut = c
-                break
+            cut_w = c.width_in
+            cut_l = c.length_in * c.quantity if c.cut_kind == "yardage" else c.length_in
+            if cut_w >= long_dim and cut_l >= short_dim:
+                if best_wide_cut is None or cut_l > best_wide_len_in:
+                    best_wide_cut = c
+                    best_wide_len_in = cut_l
+                    req_wide_len_in = short_dim
+            elif cut_w >= short_dim and cut_l >= long_dim:
+                if best_wide_cut is None or cut_l > best_wide_len_in:
+                    best_wide_cut = c
+                    best_wide_len_in = cut_l
+                    req_wide_len_in = long_dim
 
-        max_wof = max(c.width_in for c in cuts)
-        if best_wide_cut is not None or max_wof >= short_dim:
-            req_len_in = short_dim if max_wof >= long_dim else long_dim
-            req_yd = round(req_len_in / 36.0, 2)
-            on_hand_yd = round(
-                sum(c.length_in * c.quantity for c in cuts if c.width_in >= short_dim) / 36.0,
-                2,
-            )
-            suff = on_hand_yd + 1e-6 >= req_yd
+        if best_wide_cut is not None:
+            req_yd = math.ceil((req_wide_len_in / 36.0) * 8.0 - 1e-9) / 8.0
+            on_hand_yd = round(best_wide_len_in / 36.0, 2)
+            suff = best_wide_len_in + 1e-6 >= req_wide_len_in
             if suff or include_insufficient:
                 results.append(
                     BackingStashCandidate(
@@ -82,38 +83,52 @@ def find_backing_stash_candidates(
                         is_seamless=True,
                         detail=(
                             f'Backing {back_w:.0f}" × {back_h:.0f}" fits 1 piece on '
-                            f'{max_wof:.0f}" WOF ({on_hand_yd:.2f} / {req_yd:.2f} yd)'
+                            f'{best_wide_cut.width_in:.0f}" WOF '
+                            f"({on_hand_yd:.2f} / {req_yd:.2f} yd)"
                         ),
                     )
                 )
             continue
 
-        # Standard pieced backing (only consider yardage / half-yard cuts >= 36" WOF)
+        # Standard pieced backing (group cuts of matching width >= 36" WOF; 1/2" backing seam)
         yardage_cuts = [c for c in cuts if c.width_in >= 36.0]
         if not yardage_cuts:
             continue
-        wof = max(c.width_in for c in yardage_cuts)
-        usable_panel_w = max(12.0, wof - 0.5)
-        panels_v = math.ceil(short_dim / usable_panel_w)
-        len_v_in = panels_v * long_dim
-        panels_h = math.ceil(long_dim / usable_panel_w)
-        len_h_in = panels_h * short_dim
+        by_wof: dict[int, list[StashItem]] = {}
+        for c in yardage_cuts:
+            by_wof.setdefault(round(c.width_in), []).append(c)
 
-        if len_v_in <= len_h_in:
-            panels = panels_v
-            req_in = len_v_in
-        else:
-            panels = panels_h
-            req_in = len_h_in
+        best_candidate: BackingStashCandidate | None = None
+        for _, wof_cuts in sorted(by_wof.items(), key=lambda kv: -kv[0]):
+            wof = min(c.width_in for c in wof_cuts)
+            usable = max(12.0, wof - 2.0)
+            eff_panel = max(1.0, usable - 1.0)  # 1/2" backing seam = 1.0" width loss per join
 
-        req_yd = round(req_in / 36.0, 2)
-        on_hand_yd = round(sum(c.length_in * c.quantity for c in yardage_cuts) / 36.0, 2)
-        suff = on_hand_yd + 1e-6 >= req_yd
-        if not suff and not include_insufficient:
-            continue
+            panels_v = (
+                1 if short_dim <= usable else 1 + math.ceil((short_dim - usable) / eff_panel)
+            )
+            len_v_in = panels_v * long_dim
+            panels_h = (
+                1 if long_dim <= usable else 1 + math.ceil((long_dim - usable) / eff_panel)
+            )
+            len_h_in = panels_h * short_dim
 
-        results.append(
-            BackingStashCandidate(
+            if len_v_in <= len_h_in:
+                panels, panel_len, req_in = panels_v, long_dim, len_v_in
+            else:
+                panels, panel_len, req_in = panels_h, short_dim, len_h_in
+
+            # Count how many full-length panels can actually be cut from matching-width cuts
+            usable_panel_count = sum(
+                int((c.length_in * c.quantity) // panel_len)
+                if c.cut_kind == "yardage"
+                else int(c.length_in // panel_len) * c.quantity
+                for c in wof_cuts
+            )
+            req_yd = math.ceil((req_in / 36.0) * 8.0 - 1e-9) / 8.0
+            on_hand_yd = round(sum(c.length_in * c.quantity for c in wof_cuts) / 36.0, 2)
+            suff = usable_panel_count >= panels and (on_hand_yd + 1e-6) >= (req_in / 36.0)
+            cand = BackingStashCandidate(
                 fabric=fab,
                 mode=f"{panels}-Panel Pieced Backing",
                 required_yards=req_yd,
@@ -125,7 +140,14 @@ def find_backing_stash_candidates(
                     f"({on_hand_yd:.2f} / {req_yd:.2f} yd)"
                 ),
             )
-        )
+            if best_candidate is None or (cand.is_sufficient and not best_candidate.is_sufficient):
+                best_candidate = cand
+
+        if best_candidate is None or (
+            not best_candidate.is_sufficient and not include_insufficient
+        ):
+            continue
+        results.append(best_candidate)
 
     results.sort(
         key=lambda r: (

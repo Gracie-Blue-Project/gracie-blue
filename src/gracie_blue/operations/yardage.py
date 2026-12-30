@@ -153,21 +153,25 @@ def compute_on_point_setting_triangles(
     side_cut = _round_up_eighth_inch(diag + 5.0 * sa)
     corner_cut = _round_up_eighth_inch((b_in / math.sqrt(2.0)) + 3.5 * sa)
 
-    bounds = (
-        canvas_bounds
-        if canvas_bounds is not None and canvas_bounds.width > 0 and canvas_bounds.height > 0
-        else RectBounds(
-            spec.origin_x_in,
-            spec.origin_y_in,
-            spec.clip_width_in or (spec.cols * diag),
-            spec.clip_height_in or (spec.rows * diag),
-        )
-    )
-    across_w = max(1, round(bounds.width / diag))
-    across_h = max(1, round(bounds.height / diag))
+    # Respect the grid's own clip bounds if defined (e.g. bordered or medallion on-point grid)
+    if spec.clip_width_in is not None and spec.clip_width_in > 0:
+        bw = spec.clip_width_in
+    elif canvas_bounds is not None and canvas_bounds.width > 0:
+        bw = canvas_bounds.width
+    else:
+        bw = spec.cols * diag
+    if spec.clip_height_in is not None and spec.clip_height_in > 0:
+        bh = spec.clip_height_in
+    elif canvas_bounds is not None and canvas_bounds.height > 0:
+        bh = canvas_bounds.height
+    else:
+        bh = spec.rows * diag
+
+    across_w = max(1, round(bw / diag))
+    across_h = max(1, round(bh / diag))
     # Perimeter setting triangles: 2*(across_w - 1) top/bottom + 2*(across_h - 1) left/right
-    side_count = max(4, 2 * max(1, across_w - 1) + 2 * max(1, across_h - 1))
-    side_squares = max(1, math.ceil(side_count / 4))
+    side_count = 2 * max(0, across_w - 1) + 2 * max(0, across_h - 1)
+    side_squares = math.ceil(side_count / 4) if side_count > 0 else 0
     corner_count = 4
     corner_squares = 2  # 2 squares cut diagonally once = 4 straight-of-grain corners
 
@@ -335,14 +339,20 @@ class FabricCuttingDiagram:
     strips: list[WofStripLayout] = field(default_factory=list)
 
 
-def build_wof_cutting_diagram(entry: FabricYardageEntry) -> FabricCuttingDiagram:
+def build_wof_cutting_diagram(
+    entry: FabricYardageEntry,
+    *,
+    seam_allowance_in: float = 0.25,
+) -> FabricCuttingDiagram:
     """Lay out optimal WOF cross-cut strips and sub-cut rectangles for visual cutting guides."""
     usable_wof = max(1.0, entry.usable_wof_in)
+    sa = max(0.0, float(seam_allowance_in))
     strips: list[WofStripLayout] = []
     y_cursor = 0.0
     strip_idx = 0
 
-    # Track pooled pieced long strips so consecutive WOF diagrams match pooled math
+    # Pool continuous runs by cut width and pieced long strips by cut width
+    continuous_pools: dict[float, list[float]] = defaultdict(list)
     pieced_long_pools: dict[float, float] = defaultdict(float)
 
     for grp in entry.cutting_groups:
@@ -351,33 +361,8 @@ def build_wof_cutting_diagram(entry: FabricYardageEntry) -> FabricCuttingDiagram
         if grp.count <= 0 or short_in <= 0 or long_in <= 0:
             continue
 
-        if grp.cut_mode == "continuous" and long_in > usable_wof:
-            per_w = max(1, int(usable_wof // short_in))
-            batches = math.ceil(grp.count / per_w)
-            for _ in range(batches):
-                strip_idx += 1
-                strips.append(
-                    WofStripLayout(
-                        strip_index=strip_idx,
-                        y_offset_in=round(y_cursor, 3),
-                        strip_height_in=round(long_in, 3),
-                        pieces=[
-                            CutPieceRect(
-                                x_in=round(k * short_in, 3),
-                                y_in=round(y_cursor, 3),
-                                width_in=round(short_in, 3),
-                                height_in=round(min(long_in, usable_wof), 3),
-                                label=f'{short_in:.2g}"×{long_in:.2g}" (cont.)',
-                            )
-                            for k in range(min(per_w, grp.count))
-                        ],
-                        strip_label=(
-                            f"Lengthwise Cut {strip_idx}: {min(per_w, grp.count)} × "
-                            f'({short_in:.2f}" × {long_in:.2f}" continuous)'
-                        ),
-                    )
-                )
-                y_cursor += long_in
+        if grp.cut_mode == "continuous":
+            continuous_pools[short_in].extend([long_in] * grp.count)
         elif long_in <= usable_wof and not ({"Border", "Strip"} & set(grp.sources)):
             per_a = max(1, int(usable_wof // long_in))
             lin_a = math.ceil(grp.count / per_a) * short_in
@@ -419,8 +404,38 @@ def build_wof_cutting_diagram(entry: FabricYardageEntry) -> FabricCuttingDiagram
         else:
             pieced_long_pools[short_in] += long_in * grp.count
 
+    for short_in, lengths in sorted(continuous_pools.items()):
+        per_w = max(1, int(usable_wof // short_in))
+        lengths_sorted = sorted(lengths, reverse=True)
+        for idx in range(0, len(lengths_sorted), per_w):
+            batch = lengths_sorted[idx : idx + per_w]
+            run_h = max(batch)
+            strip_idx += 1
+            strips.append(
+                WofStripLayout(
+                    strip_index=strip_idx,
+                    y_offset_in=round(y_cursor, 3),
+                    strip_height_in=round(run_h, 3),
+                    pieces=[
+                        CutPieceRect(
+                            x_in=round(k * short_in, 3),
+                            y_in=round(y_cursor, 3),
+                            width_in=round(short_in, 3),
+                            height_in=round(piece_len, 3),
+                            label=f'{short_in:.2g}"×{piece_len:.2g}" (cont.)',
+                        )
+                        for k, piece_len in enumerate(batch)
+                    ],
+                    strip_label=(
+                        f"Lengthwise Cut {strip_idx}: {len(batch)} × "
+                        f'({short_in:.2f}" × {run_h:.2f}" continuous)'
+                    ),
+                )
+            )
+            y_cursor += run_h
+
     for short_in, total_len in sorted(pieced_long_pools.items()):
-        eff_join = max(12.0, usable_wof - 0.5)
+        eff_join = max(12.0, usable_wof - 2.0 * sa)
         strips_needed = (
             1
             if total_len <= usable_wof
@@ -489,17 +504,21 @@ def _estimate_backing_yards(
     backing_wof_in: float = 42.0,
     trim_in: float = DEFAULT_USABLE_WOF_TRIM_IN,
     overage_in: float = DEFAULT_BACKING_OVERAGE_IN,
+    panel_seam_in: float = 0.5,
 ) -> tuple[float, float, float]:
-    """Compute backing dimensions (+overage) and minimum 1/8-yard purchase."""
+    """Compute backing dimensions (+overage) and minimum 1/8-yard purchase with seam loss."""
     bw = quilt_w + overage_in
     bh = quilt_h + overage_in
     usable = max(12.0, backing_wof_in - trim_in)
+    # A 1/2" backing seam consumes 1.0" of usable width at each panel join
+    seam_loss = max(0.0, panel_seam_in * 2.0)
+    eff_panel = max(1.0, usable - seam_loss)
 
     # Compare vertical seams vs horizontal seams and choose fewer linear inches
-    panels_v = max(1, math.ceil(bw / usable))
+    panels_v = 1 if bw <= usable else 1 + math.ceil((bw - usable) / eff_panel)
     linear_v = panels_v * bh
 
-    panels_h = max(1, math.ceil(bh / usable))
+    panels_h = 1 if bh <= usable else 1 + math.ceil((bh - usable) / eff_panel)
     linear_h = panels_h * bw
 
     best_linear = min(linear_v, linear_h)
@@ -515,10 +534,12 @@ def _estimate_binding(
     strip_width_in: float = DEFAULT_BINDING_STRIP_WIDTH_IN,
     overage_in: float = DEFAULT_BINDING_OVERAGE_IN,
 ) -> tuple[int, float]:
-    """Compute number of WOF binding strips and recommended yardage."""
+    """Compute number of WOF binding strips and yardage accounting for 45° diagonal joins."""
     usable = max(12.0, binding_wof_in - trim_in)
-    perimeter = 2.0 * (quilt_w + quilt_h) + overage_in
-    strips = max(1, math.ceil(perimeter / usable))
+    needed = 2.0 * (quilt_w + quilt_h) + overage_in
+    # Each 45° diagonal join consumes strip_width_in of length
+    eff_strip = max(12.0, usable - strip_width_in)
+    strips = 1 if needed <= usable else 1 + math.ceil((needed - usable) / eff_strip)
     yards = round_up_eighth_yard((strips * strip_width_in) / 36.0)
     return (strips, yards)
 
@@ -542,6 +563,7 @@ def estimate_yardage(
         doc,
         include_hidden=include_hidden,
         need_polygons=False,
+        seam_allowance_in=sa,
     )
     setting_triangle_specs = [
         compute_on_point_setting_triangles(
@@ -570,15 +592,19 @@ def estimate_yardage(
             unassigned_count += 1
             continue
 
-        cut_short = cp.finished_short_in + 2.0 * sa
-        cut_long = cp.finished_long_in + 2.0 * sa
+        cut_short = cp.cut_short_in if cp.cut_short_in > 0.0 else (cp.finished_short_in + 2.0 * sa)
+        cut_long = cp.cut_long_in if cp.cut_long_in > 0.0 else (cp.finished_long_in + 2.0 * sa)
+        if cut_short <= 1e-6 or cut_long <= 1e-6:
+            continue
 
         per_fabric_count[cp.fabric_id] += 1
         per_fabric_finished[cp.fabric_id] += cp.finished_area_sq_in
         per_fabric_cut_area[cp.fabric_id] += cut_short * cut_long
 
-        # Group cut dimensions to nearest 1/8 inch (0.125") for clean cutting lists
-        key = (round(cut_short * 8.0) / 8.0, round(cut_long * 8.0) / 8.0, cp.cut_mode)
+        # Always round cut dimensions UP to 1/8 inch (0.125") so pieces are never undercut
+        cw_r = max(0.125, _round_up_eighth_inch(cut_short))
+        ch_r = max(0.125, _round_up_eighth_inch(cut_long))
+        key = (cw_r, ch_r, cp.cut_mode)
         bucket = per_fabric_groups[cp.fabric_id].get(key)
         if bucket is None:
             per_fabric_groups[cp.fabric_id][key] = [1, {cp.source_label}]
@@ -590,6 +616,7 @@ def estimate_yardage(
     for fab_id in sorted(per_fabric_count.keys(), key=lambda fid: doc.fabrics[fid].name.lower()):
         fabric = doc.fabrics[fab_id]
         usable_wof = max(12.0, fabric.width_in - usable_wof_trim_in)
+        eff_join_wof = max(12.0, usable_wof - 2.0 * sa)
 
         groups: list[CuttingGroup] = []
         strip_linear_in = 0.0
@@ -611,27 +638,58 @@ def estimate_yardage(
                     cut_mode=cmode,
                 )
             )
-            if cmode == "continuous":
+            if srcs == ("Background",):
+                # Wholecloth panel: pick cheapest orientation (vertical vs horizontal)
+                eff_panel = max(1.0, usable_wof - 2.0 * sa)
+                panels_a = 1 if cw <= usable_wof else 1 + math.ceil((cw - usable_wof) / eff_panel)
+                lin_a = panels_a * ch
+                panels_b = 1 if ch <= usable_wof else 1 + math.ceil((ch - usable_wof) / eff_panel)
+                lin_b = panels_b * cw
+                strip_linear_in += min(lin_a, lin_b) * cnt
+            elif cmode == "continuous":
                 continuous_strip_pools[cw].extend([ch] * cnt)
+            elif cw > usable_wof:
+                # Wide non-background piece exceeding WOF needs multi-panel piecing
+                eff_panel = max(1.0, usable_wof - 2.0 * sa)
+                panels = 1 + math.ceil((cw - usable_wof) / eff_panel)
+                strip_linear_in += panels * ch * cnt
             elif ch > usable_wof or bool({"Border", "Strip"} & set(srcs)):
                 pieced_strip_pools[cw].extend([ch] * cnt)
             else:
                 strip_linear_in += _strip_linear_inches_for_group(cw, ch, cnt, usable_wof)
 
-        eff_join_wof = max(12.0, usable_wof - 2.0 * sa)
         for cw, lengths in pieced_strip_pools.items():
-            total_len = sum(lengths)
-            if total_len <= usable_wof:
-                strip_linear_in += cw
+            if any(ln > usable_wof for ln in lengths):
+                total_len = sum(lengths)
+                if total_len <= usable_wof:
+                    strip_linear_in += cw
+                else:
+                    wof_count = 1 + math.ceil((total_len - usable_wof) / eff_join_wof)
+                    strip_linear_in += wof_count * cw
             else:
-                wof_count = 1 + math.ceil((total_len - usable_wof) / eff_join_wof)
-                strip_linear_in += wof_count * cw
+                # FFD bin-pack short strips identically to strip_cutting.py
+                bins: list[float] = []
+                for piece_len in sorted(lengths, reverse=True):
+                    placed = False
+                    for b_idx, used in enumerate(bins):
+                        if used + piece_len <= usable_wof + 1e-6:
+                            bins[b_idx] = used + piece_len
+                            placed = True
+                            break
+                    if not placed:
+                        bins.append(piece_len)
+                strip_linear_in += len(bins) * cw
 
         for cw, lengths in continuous_strip_pools.items():
-            per_bolt_width = max(1, int(usable_wof // cw))
-            lengths_sorted = sorted(lengths, reverse=True)
-            for idx in range(0, len(lengths_sorted), per_bolt_width):
-                strip_linear_in += max(lengths_sorted[idx : idx + per_bolt_width])
+            if cw > usable_wof:
+                eff_panel = max(1.0, usable_wof - 2.0 * sa)
+                panels = 1 + math.ceil((cw - usable_wof) / eff_panel)
+                strip_linear_in += sum(lengths) * panels
+            else:
+                per_bolt_width = max(1, int(usable_wof // cw))
+                lengths_sorted = sorted(lengths, reverse=True)
+                for idx in range(0, len(lengths_sorted), per_bolt_width):
+                    strip_linear_in += max(lengths_sorted[idx : idx + per_bolt_width])
 
         area_linear_in = per_fabric_cut_area[fab_id] / usable_wof
         linear_in = max(strip_linear_in, area_linear_in) * waste_factor
@@ -662,7 +720,7 @@ def estimate_yardage(
         doc.height_in,
         trim_in=usable_wof_trim_in,
     )
-    shaped_border = outermost_shaped_border_layer(doc)
+    shaped_border = outermost_shaped_border_layer(doc, include_hidden=include_hidden)
     binding_is_bias = False
     binding_perimeter_in = 2.0 * (doc.width_in + doc.height_in)
     binding_edge_shape = "straight"
@@ -680,7 +738,12 @@ def estimate_yardage(
             binding_yards = round_up_eighth_yard((bias_area_sq_in / usable_wof) / 36.0)
         else:
             total_len = binding_perimeter_in + 14.0
-            binding_strips = max(1, math.ceil(total_len / usable_wof))
+            eff_strip = max(12.0, usable_wof - DEFAULT_BINDING_STRIP_WIDTH_IN)
+            binding_strips = (
+                1
+                if total_len <= usable_wof
+                else 1 + math.ceil((total_len - usable_wof) / eff_strip)
+            )
             binding_yards = round_up_eighth_yard(
                 (binding_strips * DEFAULT_BINDING_STRIP_WIDTH_IN) / 36.0
             )
@@ -693,6 +756,7 @@ def estimate_yardage(
 
     strip_cut_plans = compute_strip_cut_plan(
         doc,
+        usable_wof_trim_in=usable_wof_trim_in,
         seam_allowance_in=doc.seam_allowance_in,
         include_hidden=include_hidden,
     )

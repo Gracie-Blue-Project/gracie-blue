@@ -29,6 +29,9 @@ class SubUnitKind(StrEnum):
     QST = "qst"
     FLYING_GEESE = "flying_geese"
     HALF_SPLIT = "half_split"
+    SQUARE_IN_SQUARE = "square_in_square"
+    HOURGLASS = "hourglass"
+    STRIP_SET = "strip_set"
     DRUNKARDS_PATH = "drunkards_path"
     ORANGE_PEEL = "orange_peel"
     ARCH = "arch"
@@ -736,12 +739,20 @@ def subunit_segments(
     kind: SubUnitKind,
     *,
     rotation_deg: int = 0,
+    col_end: int | None = None,
+    row_end: int | None = None,
 ) -> list[Segment]:
-    """Return normalized [0, 1] seam segments for stamping a quilting sub-unit into a sub-cell."""
-    x0 = col / grid_cols
-    x1 = (col + 1) / grid_cols
-    y0 = row / grid_rows
-    y1 = (row + 1) / grid_rows
+    """Return normalized [0, 1] seam segments for stamping a quilting sub-unit into a cell/span."""
+    c0, c1 = min(col, col_end if col_end is not None else col), max(
+        col, col_end if col_end is not None else col
+    )
+    r0, r1 = min(row, row_end if row_end is not None else row), max(
+        row, row_end if row_end is not None else row
+    )
+    x0 = c0 / grid_cols
+    x1 = (c1 + 1) / grid_cols
+    y0 = r0 / grid_rows
+    y1 = (r1 + 1) / grid_rows
     w = x1 - x0
     h = y1 - y0
 
@@ -781,6 +792,19 @@ def subunit_segments(
     elif kind == SubUnitKind.HALF_SPLIT:
         # Horizontal split at rotation 0, vertical split at rotation 90
         segs.append((local_to_block(0.0, 0.5), local_to_block(1.0, 0.5)))
+    elif kind == SubUnitKind.SQUARE_IN_SQUARE:
+        segs.append((local_to_block(0.5, 0.0), local_to_block(1.0, 0.5)))
+        segs.append((local_to_block(1.0, 0.5), local_to_block(0.5, 1.0)))
+        segs.append((local_to_block(0.5, 1.0), local_to_block(0.0, 0.5)))
+        segs.append((local_to_block(0.0, 0.5), local_to_block(0.5, 0.0)))
+    elif kind == SubUnitKind.HOURGLASS:
+        segs.append((local_to_block(0.0, 0.0), local_to_block(1.0, 1.0)))
+        segs.append((local_to_block(1.0, 0.0), local_to_block(0.0, 1.0)))
+        segs.append((local_to_block(0.0, 0.5), local_to_block(1.0, 0.5)))
+    elif kind == SubUnitKind.STRIP_SET:
+        # 4 equal parallel bars (rotate 90° for vertical strips)
+        for frac in (0.25, 0.5, 0.75):
+            segs.append((local_to_block(0.0, frac), local_to_block(1.0, frac)))
     elif kind == SubUnitKind.DRUNKARDS_PATH:
         # Classic 90-degree quarter-circle arc anchored at corner (0, 0)
         radius = 0.72

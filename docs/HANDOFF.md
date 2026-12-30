@@ -2,17 +2,13 @@
 
 ## 1. Goal & Current Status
 **Gracie Blue** is a cross-platform desktop quilt design studio built with Python 3.13, PySide6, Pillow, NumPy, Shapely, and SQLite (`https://github.com/Gracie-Blue-Project/gracie-blue`). **Feature freeze until `v1.0.0`** — active work is the **Road to 1.0 Refinement Track (R1–R6)** in `docs/ROADMAP.md`.
-- **Latest GitHub release:** **`v0.1.0-beta.17`** on `main` (**406 tests passing, 0 ruff errors**, clean working tree). Older beta releases/builds pruned.
-- **Included in `v0.1.0-beta.17` (R2 + R3):**
-  - **R3 — Performance & Responsiveness Pass (Large Quilts & Libraries):**
-    - **Cutter Nesting (`operations/cut_nesting.py`, `ui/cutter_export_dialog.py`):** Cached shape variants, guard bboxes, rect fast-path, score pruning, dead-anchor pruning, and `set_coordinates` fast translate (`classic_sampler` `1,373 ms → 466 ms`, 36 Pineapples `20,971 ms → 3,805 ms`, 0 overlaps). Added 120 ms debounce timer & reused existing plans on score/label overlay toggles.
-    - **Photo-to-Quilt & FPP BSP (`operations/photo_quilt/`):** `float32` bilateral smoothing (`color_ops.py`), vectorized `bincount` k-means (`float64` return types), vectorized `srgb_to_oklab` & `np.argmin` fabric subset matching (`common.py`), and hoisted `w_lab`/`w_q` + quicksort in `_best_bsp_split_for_leaf()` (`fpp_bsp.py`).
-    - **FPP Validation BBox Filters (`geometry/fpp/polygon_ops.py`, `assembly.py`):** Precomputed piece bboxes skip non-adjacent `_shared_seam_segments` calls (`validate_all_sections ×10`: `34.3 ms → 9.3 ms`; `auto_number ×5`: `35.7 ms → 10.3 ms`).
-    - **200+ Fabric Library & Texture LRU (`ui/fabric_manager/color_map.py`, `ui/textures.py`):** Cached layout with O(1) spatial-hash de-overlap & scaled tile cache (`ColorMap` 2nd paint `17.9 ms → 4.4 ms`); bounded `OrderedDict` LRU caches (`MAX_PIXMAP_CACHE_ENTRIES = 256`).
-    - **Drag-Paint Fast Path & Debounced Stash Meter (`ui/canvas/render.py`, `ui/main_window/`):** Modular grid now uses `_brush_cache`; added in-place `update_painted_cell_fast()` (`25.7 ms → 3.1 ms/cell` on repainted hex cells) and 150 ms debounced `_stash_meter_timer` for `record_history=False` edits (flushed synchronously on stroke finish / `record_history=True`, stopped in `closeEvent()`).
-  - **R2 — End-to-End Quilter Workflow & Ergonomics Audit:**
-    - Restored Grid/Border fine-tuning visibility (`widgets.py`, `grid_section.py`), fixed geometry on 11 built-in quilt blocks (`starter_blocks_extra.py`), resolved `Ctrl+Shift+F` collision (`FPP Designer` → `Ctrl+Alt+F`), prevented `Tab` hijacking into Design Wall Mode + `Esc` exit + synced `KEYBOARD_SHORTCUTS`, added `AppliqueMotifDesignerDialog` shortcuts, improved `PreflightCheckDialog` + `jump_to_layer_requested` forwarding (`YardageDialog`, `ExportCutterSheetsDialog`, `export_actions.py`), made `rename_layer()` undoable with descriptive history labels.
-  - **Tests & Docs:** Added `tests/ui/test_r2_workflow_and_ergonomics.py` (7 tests) and `tests/operations/test_r3_performance_and_responsiveness.py` (6 tests); updated `docs/WISHLIST.md` and `docs/ROADMAP.md`.
+- **Latest GitHub release:** **`v0.1.0-beta.17`** on `main` (R2 + R3). **Verified uncommitted work on `main`:** **R4 — Accuracy, Persistence & Export QA Hardening** (**435 tests passing, 0 ruff errors**).
+- **Included in uncommitted R4:**
+  - **Persistence & Pack I/O (`storage/project_io.py`, `block_io.py`, `fpp_io.py`, `motif_io.py`, `session.py`, `ui/main_window/file_ops.py`):** Preserved all 8 `Fabric` fields (incl. `fabric_type="sketch"`), `ReferenceLayer.group_id`, colorway `modular_blocks` int keys, `Block.is_builtin`, `Block.fpp_pattern` + `Patch.fpp_*` in `.gracieblock`, `FPPPiece.fussy_cut` in `.graciefpp`, companion fields, and portable ZIP colorway swatches + `ReferenceLayer` images with path-traversal/size checks; atomic pack writes, `allow_nan=False`, `ValueError` normalization, and crash-safe autosave recovery.
+  - **SQLite Library & Swatches (`storage/library/`, `storage/swatches.py`):** Atomic transactional migrations (`_run_migration_tx`), future `user_version` rejection, blank-name v2 backfill, `starter_fpp_seeded` flag, `merge_fabrics()` preserving `color_palette_entries` & rewriting `revert_payload_json`, Unicode FTS5 + wildcard-escaped `LIKE` fallback with tags, `KeyError` on missing palette/motif updates, corrupt JSON row guards, `Image.init()` WebP dedupe, atomic tile/thumb writes with 0-byte recovery, RGBA/16-bit `_normalize_to_rgb`, and fault-tolerant `import_fabric_folder()`.
+  - **Quilting Math & Nesting (`operations/cut_nesting.py`, `cut_pieces.py`, `yardage.py`, `strip_cutting.py`, `stash_planner/backing_precuts.py`, `geometry/border_pieced.py`, `borders.py`, `grid/strip.py`):** Zero-drop cutter nesting with calibration-square-safe anchors & wholecloth `BackgroundLayer` skip; exact cached outward-offset cut bboxes (HST/QST/60°/mitered); ceil 1/8" rounding & zero-SA sliver guard; 45° diagonal binding joins & 1/2" backing panel seams (`1.0"` loss/join); optimal wholecloth orientation & `>WOF` panels; `build_wof_cutting_diagram()` & `strip_cutting.py` parity; stash backing false-positive rejection; fractional-offset pieced border & multi-row continuous corner fixes; clipped on-point setting triangles.
+  - **Physical-Inch Exports (`storage/export/*`, `geometry/fpp/templates.py`, `geometry/grid/templates.py`):** PNG 300 DPI `setDotsPerMeterX/Y`, post-content 1"×1" scale box + `overlap_in` marks, `QApplication`-safe `_ensure_gui_app()`, SVG `background` `stroke="none"` & `quilting_overlay` parity, Shapely needle-turn appliqué offsets (all starter motifs valid) + hole-safe labels, duplicate-vertex & non-convex FPP outlines, rotated Assembly Key, 2-row pieced FPP border sizing, DWR per-part counts, rectangular scalloped H+V repeat sheets, `outer_sil` clipping & legend overflow indicators, R12 DXF `LTYPE`/Z/centered ASCII labels (keeping `$INSUNITS=1`) & collision-safe filenames.
+  - **Tests:** Added `tests/storage/test_r4_persistence_roundtrip.py`, `tests/storage/test_r4_sqlite_and_swatches.py`, `tests/operations/test_r4_quilting_math_accuracy.py`, `tests/storage/test_r4_export_physical_scale.py` (+29 tests). Updated `tests/ui/test_milestone17_fpp_studio.py` to clear `starter_fpp_seeded` on simulated v3 rewind.
 
 ## 2. Architecture & Key Files
 - `AGENTS.md`: directory map, quiet test/lint commands, ignore rules.
@@ -36,10 +32,10 @@
 - **R1 — Cross-Platform Layout, DPI & CI Reliability Pass:** *(Done)*
 - **R2 — End-to-End Quilter Workflow & Ergonomics Audit:** *(Done)*
 - **R3 — Performance & Responsiveness Pass (Large Quilts & Libraries):** *(Done)*
-- **R4 — Accuracy, Persistence & Export QA Hardening:** *(Next)*
-- **R5 — Documentation, Examples & In-App Help Sync**
+- **R4 — Accuracy, Persistence & Export QA Hardening:** *(Done — uncommitted)*
+- **R5 — Documentation, Examples & In-App Help Sync** *(Next)*
 - **R6 — Code Health, Final Bug Bash & `v1.0.0` Release Candidate**
 - **Tier 4 (Post-1.0 / Exploratory):** Plugin / module system; Pantograph designer + I/O; remaining `docs/WISHLIST.md`.
 
 ## 5. Immediate Next Step
-Verify `v0.1.0-beta.17` CI and 3-OS release builds on GitHub Actions, then begin **R4 — Accuracy, Persistence & Export QA Hardening**.
+Review and commit/release R4 (`v0.1.0-beta.18`) when ready, then begin **R5 — Documentation, Examples & In-App Help Sync**.

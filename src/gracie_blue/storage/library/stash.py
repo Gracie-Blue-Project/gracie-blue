@@ -392,14 +392,35 @@ class LibraryStashMixin:
             for row in rows:
                 tx = self._row_to_stash_tx(row)
                 if tx.revert_payload_json:
-                    payload = json.loads(tx.revert_payload_json)
+                    try:
+                        payload = json.loads(tx.revert_payload_json)
+                    except (ValueError, TypeError):
+                        payload = {}
+                    if not isinstance(payload, dict):
+                        payload = {}
                     for created_id in payload.get("created_item_ids", []):
-                        self._conn.execute(
-                            "DELETE FROM stash_items WHERE id = ?",
-                            (int(created_id),),
-                        )
+                        try:
+                            self._conn.execute(
+                                "DELETE FROM stash_items WHERE id = ?",
+                                (int(created_id),),
+                            )
+                        except (ValueError, TypeError):
+                            continue
                     for snap in payload.get("restored_items", []):
-                        snap_id = int(snap["id"])
+                        if not isinstance(snap, dict):
+                            continue
+                        try:
+                            snap_id = int(snap["id"])
+                            fab_id = int(snap["fabric_id"])
+                            cut_kind = str(snap["cut_kind"])
+                            width_in = float(snap["width_in"])
+                            length_in = float(snap["length_in"])
+                            quantity = int(snap["quantity"])
+                        except (KeyError, ValueError, TypeError):
+                            continue
+                        location = str(snap.get("location", ""))
+                        prewashed = 1 if snap.get("prewashed") else 0
+                        notes = str(snap.get("notes", ""))
                         existing = self._conn.execute(
                             "SELECT id FROM stash_items WHERE id = ?",
                             (snap_id,),
@@ -408,14 +429,19 @@ class LibraryStashMixin:
                             self._conn.execute(
                                 """
                                 UPDATE stash_items
-                                SET width_in = ?, length_in = ?, quantity = ?,
+                                SET cut_kind = ?, width_in = ?, length_in = ?, quantity = ?,
+                                    location = ?, prewashed = ?, notes = ?,
                                     updated_at = datetime('now')
                                 WHERE id = ?
                                 """,
                                 (
-                                    float(snap["width_in"]),
-                                    float(snap["length_in"]),
-                                    int(snap["quantity"]),
+                                    cut_kind,
+                                    width_in,
+                                    length_in,
+                                    quantity,
+                                    location,
+                                    prewashed,
+                                    notes,
                                     snap_id,
                                 ),
                             )
@@ -430,14 +456,14 @@ class LibraryStashMixin:
                                 """,
                                 (
                                     snap_id,
-                                    int(snap["fabric_id"]),
-                                    str(snap["cut_kind"]),
-                                    float(snap["width_in"]),
-                                    float(snap["length_in"]),
-                                    int(snap["quantity"]),
-                                    str(snap.get("location", "")),
-                                    1 if snap.get("prewashed") else 0,
-                                    str(snap.get("notes", "")),
+                                    fab_id,
+                                    cut_kind,
+                                    width_in,
+                                    length_in,
+                                    quantity,
+                                    location,
+                                    prewashed,
+                                    notes,
                                 ),
                             )
 

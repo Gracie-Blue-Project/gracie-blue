@@ -21,7 +21,9 @@ from gracie_blue.storage.export._render import (
     PdfPageSizeName,
     _collect_render_groups,
     _draw_tile_chrome,
+    _ensure_gui_app,
     _paint_quilt_groups,
+    _tile_rect_px,
     compute_tile_grid,
 )
 from gracie_blue.storage.export.fpp_pdf import (
@@ -57,11 +59,13 @@ def export_tiled_pdf(
     target.parent.mkdir(parents=True, exist_ok=True)
 
     header_in = 0.55
+    _ensure_gui_app()
     dpi = 300.0
     qt_page_id = (
         QPageSize.PageSizeId.Letter if page_size == "letter" else QPageSize.PageSizeId.A4
     )
 
+    target_sections = []
     if fpp_mode:
         target_sections = _resolve_fpp_sections(
             doc, fpp_layer_id=fpp_layer_id, fpp_section_id=fpp_section_id
@@ -84,9 +88,6 @@ def export_tiled_pdf(
     total_pages = 0
     try:
         if fpp_mode:
-            target_sections = _resolve_fpp_sections(
-                doc, fpp_layer_id=fpp_layer_id, fpp_section_id=fpp_section_id
-            )
             if include_assembly_guide and target_sections:
                 sec_list = [sec for _lyr, sec in target_sections]
                 guide_pages = _paint_fpp_assembly_guide_pages(
@@ -127,20 +128,12 @@ def export_tiled_pdf(
                             writer.newPage()
                         total_pages += 1
                         sec_page += 1
-                        tile_rect = _draw_tile_chrome(
-                            painter,
+                        tile_rect = _tile_rect_px(
                             dpi=dpi,
                             margin_in=margin_in,
                             header_in=header_in,
                             tile_w_in=tile_w,
                             tile_h_in=tile_h,
-                            title=f"{doc.name} — FPP Section {tmpl.section_label} ({mirror_tag})",
-                            subtitle=(
-                                f"Tile R{row + 1}C{col + 1} (Sheet {sec_page}/{sec_total}) | "
-                                f'SA: {tmpl.seam_allowance_in:.2f}" (dashed) | '
-                                f"Print at 100% / Actual Size"
-                            ),
-                            draw_scale_check=(sec_page == 1),
                         )
                         painter.save()
                         painter.setClipRect(tile_rect)
@@ -156,6 +149,26 @@ def export_tiled_pdf(
                             include_color_fills=include_color_fills,
                         )
                         painter.restore()
+                        _draw_tile_chrome(
+                            painter,
+                            dpi=dpi,
+                            margin_in=margin_in,
+                            header_in=header_in,
+                            tile_w_in=tile_w,
+                            tile_h_in=tile_h,
+                            title=f"{doc.name} — FPP Section {tmpl.section_label} ({mirror_tag})",
+                            subtitle=(
+                                f"Tile R{row + 1}C{col + 1} (Sheet {sec_page}/{sec_total}) | "
+                                f'SA: {tmpl.seam_allowance_in:.2f}" (dashed) | '
+                                f"Print at 100% / Actual Size"
+                            ),
+                            draw_scale_check=(sec_page == 1),
+                            overlap_in=overlap_in,
+                            tile_row=row,
+                            tile_col=col,
+                            tile_rows=rows,
+                            tile_cols=cols,
+                        )
         else:
             groups = _collect_render_groups(
                 doc,
@@ -176,20 +189,12 @@ def export_tiled_pdf(
                     if total_pages > 0:
                         writer.newPage()
                     total_pages += 1
-                    tile_rect = _draw_tile_chrome(
-                        painter,
+                    tile_rect = _tile_rect_px(
                         dpi=dpi,
                         margin_in=margin_in,
                         header_in=header_in,
                         tile_w_in=tile_w,
                         tile_h_in=tile_h,
-                        title=f"{doc.name} — Full-Scale 1:1 Quilt Pattern",
-                        subtitle=(
-                            f"Tile R{row + 1}C{col + 1} (Page {total_pages}/{quilt_total}) | "
-                            f'Quilt: {doc.width_in:.1f}" × {doc.height_in:.1f}" | '
-                            f"Print at 100% / Actual Size"
-                        ),
-                        draw_scale_check=(total_pages == 1),
                     )
                     painter.save()
                     painter.setClipRect(tile_rect)
@@ -203,8 +208,29 @@ def export_tiled_pdf(
                         groups,
                         scale_px_per_in=dpi,
                         seam_line_px=2.0,
+                        include_quilting_overlay=True,
                     )
                     painter.restore()
+                    _draw_tile_chrome(
+                        painter,
+                        dpi=dpi,
+                        margin_in=margin_in,
+                        header_in=header_in,
+                        tile_w_in=tile_w,
+                        tile_h_in=tile_h,
+                        title=f"{doc.name} — Full-Scale 1:1 Quilt Pattern",
+                        subtitle=(
+                            f"Tile R{row + 1}C{col + 1} (Page {total_pages}/{quilt_total}) | "
+                            f'Quilt: {doc.width_in:.1f}" × {doc.height_in:.1f}" | '
+                            f"Print at 100% / Actual Size"
+                        ),
+                        draw_scale_check=(total_pages == 1),
+                        overlap_in=overlap_in,
+                        tile_row=row,
+                        tile_col=col,
+                        tile_rows=rows,
+                        tile_cols=cols,
+                    )
     finally:
         painter.end()
 

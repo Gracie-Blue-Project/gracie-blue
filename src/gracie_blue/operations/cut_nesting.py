@@ -159,13 +159,17 @@ def offset_cut_geometry(
         hole_poly = ShapelyPolygon(interior)
         if not hole_poly.is_valid:
             hole_poly = _as_largest_polygon(make_valid(hole_poly))
-        shrunk = _as_largest_polygon(
-            hole_poly.buffer(-sa, join_style="mitre", mitre_limit=miter)
-        )
-        if not shrunk.is_empty and shrunk.area > 1e-4:
-            coords = _ring_coords(shrunk.exterior.coords)
-            if len(coords) >= 3:
-                surviving_holes.append(coords)
+        shrunk_geom = hole_poly.buffer(-sa, join_style="mitre", mitre_limit=miter)
+        parts: list[ShapelyPolygon] = []
+        if isinstance(shrunk_geom, ShapelyPolygon):
+            parts = [shrunk_geom]
+        elif hasattr(shrunk_geom, "geoms"):
+            parts = [g for g in shrunk_geom.geoms if isinstance(g, ShapelyPolygon)]
+        for part in parts:
+            if not part.is_empty and part.area > 1e-4:
+                coords = _ring_coords(part.exterior.coords)
+                if len(coords) >= 3:
+                    surviving_holes.append(coords)
 
     if surviving_holes:
         cut_poly = _as_largest_polygon(ShapelyPolygon(cut_poly.exterior, surviving_holes))
@@ -259,6 +263,9 @@ def _make_open_sheet(
         1e-4,
         (width_in - 2.0 * margin_in) * (height_in - 2.0 * margin_in),
     )
+    anchors: list[Point] = [(margin_in, margin_in)]
+    if cal_guard_bounds is not None:
+        anchors.append((margin_in, cal_guard_bounds[3]))
     return _OpenSheet(
         fabric_id=fabric_id,
         fabric_name=fabric_name,
@@ -271,7 +278,7 @@ def _make_open_sheet(
         calibration_guard=cal_guard,
         calibration_guard_bounds=cal_guard_bounds,
         usable_area=usable_area,
-        anchors=[(margin_in, margin_in)],
+        anchors=anchors,
     )
 
 
@@ -352,11 +359,9 @@ def _place_on_sheet(
 
             best_score = score_key
             best_choice = (v, ax, ay, cand_cut)
-            # Early exit on tightest possible top-left placement
+            # Early exit on tightest possible top-left placement for this variant
             if ay <= sheet.margin_in + 0.01 and ax <= sheet.margin_in + 0.01:
                 break
-        if best_score is not None and best_score[2] <= sheet.margin_in + 0.01:
-            break
 
     if best_choice is None:
         return False
@@ -445,6 +450,8 @@ def build_nested_cut_plan(
     bundle = collect_quilt_cut_pieces(doc, include_hidden=cfg.include_hidden, need_polygons=True)
     grouped: dict[str | None, list[CollectedCutPiece]] = defaultdict(list)
     for cp in bundle.pieces:
+        if cp.kind == "background":
+            continue
         if len(cp.points_in) >= 3 and cp.finished_area_sq_in > 1e-6:
             grouped[cp.fabric_id].append(cp)
 
@@ -564,19 +571,21 @@ def build_nested_cut_plan(
                         kerf_in=kerf,
                         include_calibration=cfg.include_calibration_square,
                     )
-                    _place_on_sheet(
+                    if _place_on_sheet(
                         sh,
                         cp=cp,
                         fabric_name=fab_name,
                         variants=variants,
                         kerf_in=kerf,
-                    )
-                    fab_sheets.append(sh)
-                else:
-                    # Auto-size dedicated oversized sheet for continuous strip/border exceeding bed
+                    ):
+                        fab_sheets.append(sh)
+                        placed = True
+                if not placed:
+                    # Auto-size dedicated oversized sheet (room for calibration square + kerf)
                     smallest_var = min(variants, key=lambda v: max(v.width, v.height))
-                    over_w = max(sheet_w, smallest_var.width + 2.0 * margin + 0.25)
-                    over_h = max(sheet_h, smallest_var.height + 2.0 * margin + 0.25)
+                    cal_extra = (1.0 + kerf) if cfg.include_calibration_square else 0.0
+                    over_w = max(sheet_w, smallest_var.width + 2.0 * margin + cal_extra + 0.25)
+                    over_h = max(sheet_h, smallest_var.height + 2.0 * margin + cal_extra + 0.25)
                     sh = _make_open_sheet(
                         fabric_id=fid,
                         fabric_name=fab_name,
@@ -588,15 +597,36 @@ def build_nested_cut_plan(
                         kerf_in=kerf,
                         include_calibration=cfg.include_calibration_square,
                     )
-                    _place_on_sheet(
+                    ok = _place_on_sheet(
                         sh,
                         cp=cp,
                         fabric_name=fab_name,
                         variants=[smallest_var],
                         kerf_in=kerf,
                     )
-                    fab_sheets.append(sh)
-                    oversized_ids.append(cp.piece_id)
+                    if not ok and cfg.include_calibration_square:
+                        # Final fallback without calibration square so a piece is never dropped
+                        sh = _make_open_sheet(
+                            fabric_id=fid,
+                            fabric_name=fab_name,
+                            color_hex=fab_hex,
+                            sheet_index=len(fab_sheets) + 1,
+                            width_in=max(sheet_w, smallest_var.width + 2.0 * margin + 0.25),
+                            height_in=max(sheet_h, smallest_var.height + 2.0 * margin + 0.25),
+                            margin_in=margin,
+                            kerf_in=kerf,
+                            include_calibration=False,
+                        )
+                        ok = _place_on_sheet(
+                            sh,
+                            cp=cp,
+                            fabric_name=fab_name,
+                            variants=[smallest_var],
+                            kerf_in=kerf,
+                        )
+                    if ok:
+                        fab_sheets.append(sh)
+                        oversized_ids.append(cp.piece_id)
 
         all_open_sheets.extend(fab_sheets)
 

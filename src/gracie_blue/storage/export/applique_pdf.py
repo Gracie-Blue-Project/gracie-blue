@@ -34,9 +34,48 @@ from gracie_blue.storage.export._render import (
     PAGE_DIMENSIONS_IN,
     PdfPageSizeName,
     _draw_tile_chrome,
+    _ensure_gui_app,
     _poly_to_qpolygon,
+    _tile_rect_px,
     compute_tile_grid,
 )
+
+
+def _hole_safe_label_point(
+    outer: list[Point],
+    holes: tuple[tuple[Point, ...], ...],
+) -> Point:
+    if not holes:
+        return polygon_interior_point(outer)
+    try:
+        sp = ShapelyPolygon(outer, [list(h) for h in holes if len(h) >= 3])
+        if not sp.is_valid:
+            sp = sp.buffer(0)
+        if not sp.is_empty:
+            pt = sp.representative_point()
+            return (float(pt.x), float(pt.y))
+    except Exception:
+        pass
+    return polygon_interior_point(outer)
+
+
+def _shapely_outward_offset(local: list[Point], sa: float) -> list[Point]:
+    if sa <= 1e-6 or len(local) < 3:
+        return list(local)
+    sp = ShapelyPolygon(local)
+    if not sp.is_valid:
+        sp = sp.buffer(0)
+    buf = sp.buffer(sa, join_style="mitre", mitre_limit=3.0)
+    if hasattr(buf, "geoms"):
+        polys = [g for g in buf.geoms if g.geom_type == "Polygon" and not g.is_empty]
+        buf = max(polys, key=lambda g: g.area) if polys else ShapelyPolygon()
+    if buf.geom_type == "Polygon" and not buf.is_empty:
+        coords = list(buf.exterior.coords)
+        if len(coords) > 1 and coords[0] == coords[-1]:
+            coords = coords[:-1]
+        if len(coords) >= 3:
+            return [(float(px), float(py)) for px, py in coords]
+    return offset_polygon_outward(local, sa)
 
 AppliqueTemplateMode = Literal["fusible", "needle_turn"]
 
@@ -105,7 +144,7 @@ def _collect_applique_export_pieces(
                 box_w, box_h = w_in, h_in
             else:
                 sa = max(0.0, float(turn_under_in))
-                cut_raw = offset_polygon_outward(local, sa) if sa > 1e-6 else list(local)
+                cut_raw = _shapely_outward_offset(local, sa) if sa > 1e-6 else list(local)
                 cxs = [p[0] for p in cut_raw]
                 cys = [p[1] for p in cut_raw]
                 c_min_x, c_min_y = min(cxs), min(cys)
@@ -165,6 +204,7 @@ def _paint_applique_piece(
     include_color_fills: bool = True,
 ) -> None:
     """Paint one 1:1 appliqué template piece at the current painter origin (in pixels)."""
+    _ensure_gui_app()
     has_gui = QGuiApplication.instance() is not None
 
     if mode == "needle_turn" and turn_under_in > 1e-6:
@@ -205,7 +245,9 @@ def _paint_applique_piece(
         painter.drawPolygon(_poly_to_qpolygon(piece.finished_local_in, dpi))
 
     if has_gui:
-        lx_in, ly_in = polygon_interior_point(piece.finished_local_in)
+        lx_in, ly_in = _hole_safe_label_point(
+            piece.finished_local_in, piece.finished_holes_local_in
+        )
         lx, ly = lx_in * dpi, ly_in * dpi
         min_dim = min(piece.width_in, piece.height_in)
         title_px = max(14, min(38, int(min_dim * dpi * 0.11)))
@@ -292,6 +334,7 @@ def export_applique_templates_pdf(
     page_w_in, page_h_in = PAGE_DIMENSIONS_IN[page_size]
     usable_w_in = max(1.0, page_w_in - 2.0 * margin_in)
     usable_h_in = max(1.0, page_h_in - 2.0 * margin_in - header_in)
+    _ensure_gui_app()
     has_gui = QGuiApplication.instance() is not None
 
     mode_title = (
@@ -393,7 +436,9 @@ def export_applique_templates_pdf(
                     painter.drawPolygon(qpoly)
 
                 if has_gui:
-                    ix, iy = polygon_interior_point(piece.world_points_in)
+                    ix, iy = _hole_safe_label_point(
+                        piece.world_points_in, piece.world_holes_in
+                    )
                     px_i, py_i = ox + ix * scale, oy + iy * scale
                     rad = 0.11 * dpi
                     painter.setBrush(QBrush(QColor(255, 255, 255, 230)))
@@ -443,10 +488,12 @@ def export_applique_templates_pdf(
                         htxt,
                     )
                 tbl_y += row_h
-                max_y = top_px + content_h - 0.1 * dpi
+                max_y = top_px + content_h - 0.25 * dpi
                 painter.setFont(f_row)
-                for piece in pieces:
+                truncated = 0
+                for p_i, piece in enumerate(pieces):
                     if tbl_y + row_h > max_y:
+                        truncated = len(pieces) - p_i
                         break
                     if piece.index % 2 == 0:
                         painter.fillRect(
@@ -481,6 +528,13 @@ def export_applique_templates_pdf(
                             txt,
                         )
                     tbl_y += row_h
+                if truncated > 0:
+                    painter.setPen(QColor("#6B7280"))
+                    painter.drawText(
+                        QRectF(left_px + 0.04 * dpi, tbl_y, content_w, row_h),
+                        Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
+                        f"… {truncated} more piece(s)",
+                    )
 
         # ---- Partition pieces into shelf-packable (<= 1 page) vs oversized (auto-tiled) ----
         pad_in = 0.35
@@ -505,15 +559,19 @@ def export_applique_templates_pdf(
                 max_row_x = (
                     usable_w_in - 1.35 if cur_y < 1.35 else usable_w_in - 0.15
                 )
-                if cur_x + p.box_w_in > max_row_x and cur_x > 0.16:
-                    cur_x = 0.15
-                    cur_y += shelf_h + pad_in
-                    shelf_h = 0.0
+                if cur_x + p.box_w_in > max_row_x:
+                    if cur_x > 0.16:
+                        cur_x = 0.15
+                        cur_y += shelf_h + pad_in
+                        shelf_h = 0.0
+                    elif cur_y < 1.35:
+                        # First-in-row piece wider than top-right safe band: push below scale box
+                        cur_y = 1.35
                 if cur_y + p.box_h_in > usable_h_in - 0.15 and cur_page:
                     packed_pages.append(cur_page)
                     cur_page = []
                     cur_x = 0.15
-                    cur_y = 0.15
+                    cur_y = 1.35 if p.box_w_in > (usable_w_in - 1.5) else 0.15
                     shelf_h = 0.0
                 cur_page.append((cur_x, cur_y, p))
                 cur_x += p.box_w_in + pad_in
@@ -525,19 +583,12 @@ def export_applique_templates_pdf(
             if total_pages > 0:
                 writer.newPage()
             total_pages += 1
-            tile_rect = _draw_tile_chrome(
-                painter,
+            tile_rect = _tile_rect_px(
                 dpi=dpi,
                 margin_in=margin_in,
                 header_in=header_in,
                 tile_w_in=usable_w_in,
                 tile_h_in=usable_h_in,
-                title=f"{doc.name} — Appliqué Templates ({mode_title})",
-                subtitle=(
-                    f"Template Sheet {sheet_idx}/{len(packed_pages)} | "
-                    f"Print at 100% / Actual Size"
-                ),
-                draw_scale_check=True,
             )
             painter.save()
             painter.setClipRect(tile_rect)
@@ -557,6 +608,20 @@ def export_applique_templates_pdf(
                 )
                 painter.restore()
             painter.restore()
+            _draw_tile_chrome(
+                painter,
+                dpi=dpi,
+                margin_in=margin_in,
+                header_in=header_in,
+                tile_w_in=usable_w_in,
+                tile_h_in=usable_h_in,
+                title=f"{doc.name} — Appliqué Templates ({mode_title})",
+                subtitle=(
+                    f"Template Sheet {sheet_idx}/{len(packed_pages)} | "
+                    f"Print at 100% / Actual Size"
+                ),
+                draw_scale_check=True,
+            )
 
         # Auto-tile any oversized appliqué pieces across multiple 1:1 sheets
         for piece in large_pieces:
@@ -576,21 +641,12 @@ def export_applique_templates_pdf(
                         writer.newPage()
                     total_pages += 1
                     t_num += 1
-                    tile_rect = _draw_tile_chrome(
-                        painter,
+                    tile_rect = _tile_rect_px(
                         dpi=dpi,
                         margin_in=margin_in,
                         header_in=header_in,
                         tile_w_in=tile_w,
                         tile_h_in=tile_h,
-                        title=(
-                            f"{doc.name} — Piece #{piece.index} {piece.name} ({mode_title})"
-                        ),
-                        subtitle=(
-                            f"Tile R{row + 1}C{col + 1} (Sheet {t_num}/{total_tiles}) | "
-                            f"Print at 100% / Actual Size"
-                        ),
-                        draw_scale_check=(t_num == 1),
                     )
                     painter.save()
                     painter.setClipRect(tile_rect)
@@ -607,6 +663,27 @@ def export_applique_templates_pdf(
                         include_color_fills=include_color_fills,
                     )
                     painter.restore()
+                    _draw_tile_chrome(
+                        painter,
+                        dpi=dpi,
+                        margin_in=margin_in,
+                        header_in=header_in,
+                        tile_w_in=tile_w,
+                        tile_h_in=tile_h,
+                        title=(
+                            f"{doc.name} — Piece #{piece.index} {piece.name} ({mode_title})"
+                        ),
+                        subtitle=(
+                            f"Tile R{row + 1}C{col + 1} (Sheet {t_num}/{total_tiles}) | "
+                            f"Print at 100% / Actual Size"
+                        ),
+                        draw_scale_check=(t_num == 1),
+                        overlap_in=overlap_in,
+                        tile_row=row,
+                        tile_col=col,
+                        tile_rows=rows,
+                        tile_cols=cols,
+                    )
     finally:
         painter.end()
 

@@ -221,12 +221,8 @@ class FPPInputMixin:
                     self._overlay_items.extend([pill, txt_item])
 
             if self._hover_pt is not None:
-                hp = self._norm_to_scene(self._hover_pt)
-                snap_kind = self._hover_snap.kind if self._hover_snap is not None else "none"
-                glyph = self._make_snap_glyph(hp, snap_kind)
-                glyph.setZValue(72.0)
-                self._scene.addItem(glyph)
-                self._overlay_items.append(glyph)
+                # Layered snap glyph + guides painted by _paint_fpp_precision_overlay
+                pass
 
         # 3. Hover vertex ring in Edit Vertices tool
         if self._tool == FPPEditorTool.EDIT_VERTICES:
@@ -241,6 +237,9 @@ class FPPInputMixin:
                 ring.setZValue(71.0)
                 self._scene.addItem(ring)
                 self._overlay_items.append(ring)
+
+        # 4. Precision drafting overlays (sequencer, split-section, offset, construction, snaps)
+        self._paint_fpp_precision_overlay()
 
     @staticmethod
     def _make_snap_glyph(hp: QPointF, kind: str):
@@ -292,9 +291,14 @@ class FPPInputMixin:
 
     def _resolve_snap(self, event: QMouseEvent) -> FPPSnapResult:
         raw = self._scene_to_norm(self.mapToScene(event.position().toPoint()))
-        if self._snap_enabled:
-            return self._state.snap_point_detailed(raw, grid_divisions=self._grid_divisions)
-        return FPPSnapResult(point=(round(raw[0], 5), round(raw[1], 5)), kind="none")
+        mods = event.modifiers()
+        res = self.resolve_fpp_snap(
+            raw,
+            anchor_pt=self._drag_start,
+            shift_held=bool(mods & Qt.KeyboardModifier.ShiftModifier),
+            alt_held=bool(mods & Qt.KeyboardModifier.AltModifier),
+        )
+        return FPPSnapResult(point=res.point, kind=res.kind)
 
     def _resolve_norm_point(self, event: QMouseEvent) -> Point:
         return self._resolve_snap(event).point
@@ -302,9 +306,12 @@ class FPPInputMixin:
     def _resolve_drag_end(self, event: QMouseEvent) -> tuple[Point, bool]:
         snap = self._resolve_snap(event)
         pt = snap.point
+        shift_held = bool(event.modifiers() & Qt.KeyboardModifier.ShiftModifier)
+        ang_locked = shift_held or snap.kind == "angle"
         if (
             self._drag_start is not None
-            and (event.modifiers() & Qt.KeyboardModifier.ShiftModifier)
+            and shift_held
+            and snap.kind != "angle"
         ):
             pt = snap_line_angle(
                 self._drag_start,
@@ -314,7 +321,7 @@ class FPPInputMixin:
                 step_deg=15.0,
             )
             return (pt, True)
-        return (pt, False)
+        return (pt, ang_locked)
 
     def keyPressEvent(self, event: QKeyEvent) -> None:
         if event.key() == Qt.Key.Key_Space and not event.isAutoRepeat():
@@ -322,12 +329,23 @@ class FPPInputMixin:
             self.viewport().setCursor(Qt.CursorShape.OpenHandCursor)
             event.accept()
             return
+        if self._handle_fpp_precision_key(event.key(), event.text(), event.modifiers()):
+            event.accept()
+            return
         if event.key() == Qt.Key.Key_Escape and (
-            self._drag_start is not None or self._merge_first_id is not None
+            self._drag_start is not None
+            or self._merge_first_id is not None
+            or self._offset_base_seg is not None
+            or self._cons_start is not None
+            or self._sequence_chosen_ids
         ):
             self._drag_start = None
             self._drag_current = None
             self._merge_first_id = None
+            self._offset_base_seg = None
+            self._cons_start = None
+            self._sequence_chosen_ids.clear()
+            self._numeric.reset()
             self.rebuild()
             event.accept()
             return
@@ -354,9 +372,16 @@ class FPPInputMixin:
             return
 
         if event.button() == Qt.MouseButton.RightButton:
+            if self._tool == FPPEditorTool.ORDER_PIECES and self._sequence_chosen_ids:
+                self._commit_fpp_sequence_order()
+                event.accept()
+                return
             self._drag_start = None
             self._drag_current = None
             self._merge_first_id = None
+            self._offset_base_seg = None
+            self._cons_start = None
+            self._numeric.reset()
             self.rebuild()
             event.accept()
             return
@@ -389,6 +414,16 @@ class FPPInputMixin:
                     self._ref_drag_mode = "move"
             event.accept()
             return
+        if self._tool in (
+            FPPEditorTool.OFFSET_SEAM,
+            FPPEditorTool.SPLIT_SECTION,
+            FPPEditorTool.ORDER_PIECES,
+            FPPEditorTool.CONSTRUCTION,
+        ):
+            raw_p = self._scene_to_norm(self.mapToScene(event.position().toPoint()))
+            self._handle_fpp_precision_press(raw_p, event.modifiers())
+            event.accept()
+            return
         if self._tool == FPPEditorTool.SPLIT_LINE:
             snap = self._resolve_snap(event)
             self._hover_snap = snap
@@ -416,6 +451,15 @@ class FPPInputMixin:
                     p.section_label for p in self._state.pieces if p.piece_id in hit_v.piece_ids
                 }
                 self._update_interactive_overlay()
+            else:
+                raw_s = self._scene_to_norm(spos)
+                seam_hit = self._state.find_shared_seam_at_point(
+                    raw_s, tolerance=0.025 / max(0.5, self._zoom_factor)
+                )
+                if seam_hit is not None:
+                    self._seam_drag_seg = seam_hit[2]
+                    self._seam_drag_snapshot = self._state.capture_snapshot()
+                    self._seam_drag_changed = False
         elif self._tool == FPPEditorTool.ASSIGN_SECTION:
             raw = self._scene_to_norm(self.mapToScene(event.position().toPoint()))
             hit = self._state.piece_at_point(raw)
@@ -561,6 +605,16 @@ class FPPInputMixin:
             event.accept()
             return
 
+        if self._tool in (
+            FPPEditorTool.OFFSET_SEAM,
+            FPPEditorTool.SPLIT_SECTION,
+            FPPEditorTool.ORDER_PIECES,
+            FPPEditorTool.CONSTRUCTION,
+        ):
+            raw_m = self._scene_to_norm(self.mapToScene(event.position().toPoint()))
+            self._handle_fpp_precision_move(raw_m, event.modifiers())
+            event.accept()
+            return
         if self._tool == FPPEditorTool.SPLIT_LINE:
             if self._drag_start is not None:
                 end_pt, ang_snapped = self._resolve_drag_end(event)
@@ -574,6 +628,7 @@ class FPPInputMixin:
                 self._hover_pt = snap.point
                 self._angle_snapped = False
             self._update_interactive_overlay()
+            self._emit_fpp_hud(self._hover_pt, anchor=self._drag_start)
         elif self._tool == FPPEditorTool.MERGE_PIECES:
             raw = self._scene_to_norm(self.mapToScene(event.position().toPoint()))
             new_seam = (
@@ -601,22 +656,31 @@ class FPPInputMixin:
                 self._hover_piece_id = new_hover
                 self._update_interactive_overlay()
         elif self._tool == FPPEditorTool.EDIT_VERTICES:
+            if self._seam_drag_seg is not None:
+                raw_s = self._scene_to_norm(self.mapToScene(event.position().toPoint()))
+                self._try_move_seam_parallel(raw_s)
+                self._emit_fpp_hud(raw_s)
+                event.accept()
+                return
             if self._vertex_drag_current is not None:
                 raw = self._scene_to_norm(self.mapToScene(event.position().toPoint()))
-                shift_held = bool(event.modifiers() & Qt.KeyboardModifier.ShiftModifier)
-                if shift_held and self._grid_divisions >= 2:
-                    raw = (
-                        round(raw[0] * self._grid_divisions) / self._grid_divisions,
-                        round(raw[1] * self._grid_divisions) / self._grid_divisions,
+                mods = event.modifiers()
+                if mods & Qt.KeyboardModifier.ControlModifier:
+                    moved = self._try_slide_vertex_ctrl(self._vertex_drag_current, raw)
+                else:
+                    snap_r = self.resolve_fpp_snap(
+                        raw,
+                        alt_held=bool(mods & Qt.KeyboardModifier.AltModifier),
                     )
-                moved = self._state.move_shared_vertex(
-                    self._vertex_drag_current, raw, record_undo=False
-                )
+                    moved = self._state.move_shared_vertex(
+                        self._vertex_drag_current, snap_r.point, record_undo=False
+                    )
                 if moved is not None:
                     self._vertex_drag_current = moved
                     self._vertex_drag_changed = True
                     self.rebuild()
                     self.state_changed.emit()
+                self._emit_fpp_hud(self._vertex_drag_current)
                 event.accept()
                 return
             spos = self.mapToScene(event.position().toPoint())
@@ -624,6 +688,7 @@ class FPPInputMixin:
             if hit_v != self._hover_vertex:
                 self._hover_vertex = hit_v
                 self._update_interactive_overlay()
+            self._emit_fpp_hud(self._scene_to_norm(spos))
         super().mouseMoveEvent(event)
 
     def mouseReleaseEvent(self, event: QMouseEvent) -> None:
@@ -650,6 +715,12 @@ class FPPInputMixin:
             event.accept()
             return
 
+        if (
+            event.button() == Qt.MouseButton.LeftButton
+            and self._handle_fpp_precision_release()
+        ):
+            event.accept()
+            return
         if (
             event.button() == Qt.MouseButton.LeftButton
             and self._tool == FPPEditorTool.POSITION_PHOTO

@@ -15,6 +15,9 @@ class BlockEditorTool(StrEnum):
     STAMP_UNIT = "stamp_unit"
     PAINT_SLOT = "paint_slot"
     EYEDROPPER = "eyedropper"
+    EDIT_VERTICES = "edit_vertices"
+    OFFSET_SEAM = "offset_seam"
+    CONSTRUCTION = "construction"
 
 
 BLOCK_TOOL_TITLES: dict[BlockEditorTool, str] = {
@@ -24,20 +27,23 @@ BLOCK_TOOL_TITLES: dict[BlockEditorTool, str] = {
     BlockEditorTool.PAINT_SLOT: "Paint Slot",
     BlockEditorTool.EYEDROPPER: "Eyedropper",
     BlockEditorTool.ERASE_SEAM: "Erase Seam",
+    BlockEditorTool.EDIT_VERTICES: "Edit Vertices",
+    BlockEditorTool.OFFSET_SEAM: "Offset Seam",
+    BlockEditorTool.CONSTRUCTION: "Guide Line",
 }
 
 TOOL_HINTS: dict[BlockEditorTool, str] = {
     BlockEditorTool.DRAW_SEAM: (
-        "Draw Seam (S): Click & drag between snap dots to split patches with a straight seam. "
-        "Wheel zooms, Space+Drag pans."
+        "Draw Seam (S): Drag to slice patches (Shift=15° lock, Alt=suspend snap, "
+        "type digits + Enter for exact length). Wheel zooms, Space+Drag pans."
     ),
     BlockEditorTool.DRAW_CURVE: (
         "Draw Curve (C): 1) Drag start → end point, 2) Move mouse to bend the curve, "
         "3) Click to commit (Esc or Right-click cancels)."
     ),
     BlockEditorTool.STAMP_UNIT: (
-        "Stamp Unit (U): Hover a grid cell to preview straight or curved units; "
-        "Left-click to stamp, Right-click or R to rotate 90°."
+        "Stamp Unit (U): Click a cell or drag across a span (e.g. 2×1) to stamp; "
+        "Right-click or R to rotate 90°."
     ),
     BlockEditorTool.PAINT_SLOT: (
         "Paint Slot (P): Click or drag across patches to assign the active Color Slot "
@@ -48,5 +54,17 @@ TOOL_HINTS: dict[BlockEditorTool, str] = {
     ),
     BlockEditorTool.ERASE_SEAM: (
         "Erase Seam (E): Hover a straight seam or curved arc (highlighted red) and click to remove."
+    ),
+    BlockEditorTool.EDIT_VERTICES: (
+        "Edit Vertices (V): Drag shared vertices to adjust seams; click to select & nudge "
+        'with Arrow keys (1/16", Shift+Arrow=1/4").'
+    ),
+    BlockEditorTool.OFFSET_SEAM: (
+        "Offset Seam (O): Hover a seam/edge and drag (or type inches + Enter) to add a "
+        "parallel seam."
+    ),
+    BlockEditorTool.CONSTRUCTION: (
+        "Guide Line (G): Drag a non-cutting construction line (Shift+Drag = compass circle). "
+        "Seams snap to guide intersections."
     ),
 }

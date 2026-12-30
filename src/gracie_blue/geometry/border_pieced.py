@@ -187,11 +187,18 @@ def analyze_pieced_border_fit(spec: BorderSpec) -> PiecedBorderFitAnalysis:
         span = _edge_span(edge, poly)
         if span <= 1e-6:
             continue
-        whole_units = max(1, int(math.floor((span + 1e-6) / unit_len)))
-        nearest_units = max(1, round(span / unit_len))
-        remainder = max(0.0, span - whole_units * unit_len)
-        stretched = span / nearest_units
-        is_exact = abs(span - nearest_units * unit_len) <= 0.02
+        if span < unit_len - 1e-6:
+            whole_units = 0
+            nearest_units = 1
+            remainder = unit_len - span
+            stretched = span
+            is_exact = False
+        else:
+            whole_units = max(1, int(math.floor((span + 1e-6) / unit_len)))
+            nearest_units = max(1, round(span / unit_len))
+            remainder = max(0.0, span - whole_units * unit_len)
+            stretched = span / nearest_units
+            is_exact = abs(span - nearest_units * unit_len) <= 0.02
         edges[edge] = PiecedEdgeFit(
             edge=edge,
             span_in=span,
@@ -620,6 +627,7 @@ def build_pieced_edge_pieces(
                 for i in range(count)
             ]
 
+        slot_count = len(unit_slots)
         for emit_idx, u0, u1, phase_idx, is_exact_grid in unit_slots:
             if is_horizontal:
                 unit_rect = [(rx0 + u0, ry0), (rx0 + u1, ry0), (rx0 + u1, ry1), (rx0 + u0, ry1)]
@@ -627,9 +635,9 @@ def build_pieced_edge_pieces(
                 unit_rect = [(rx0, ry0 + u0), (rx1, ry0 + u0), (rx1, ry0 + u1), (rx0, ry0 + u1)]
 
             encoded_uid = encode_border_unit_index(row_idx, emit_idx)
-            edge_pos = _edge_travel_index(edge, emit_idx, count, spec.pieced_quilt_symmetry)
+            edge_pos = _edge_travel_index(edge, emit_idx, slot_count, spec.pieced_quilt_symmetry)
             if spec.pieced_edge_symmetry != "none":
-                alt_pos = min(edge_pos, (count - 1) - edge_pos)
+                alt_pos = min(edge_pos, (slot_count - 1) - edge_pos)
                 parity_idx = alt_pos + row_idx
             else:
                 alt_pos = edge_pos + whole_shift
@@ -637,8 +645,8 @@ def build_pieced_edge_pieces(
             is_center = (
                 is_exact_grid
                 and spec.pieced_edge_symmetry != "none"
-                and count % 2 == 1
-                and edge_pos == count // 2
+                and slot_count % 2 == 1
+                and edge_pos == slot_count // 2
             )
             unit_block = center_block if (is_center and center_block is not None) else pieced_block
 
@@ -669,7 +677,7 @@ def build_pieced_edge_pieces(
                         patch.points,
                         edge=edge,
                         unit_index=emit_idx,
-                        unit_count=count,
+                        unit_count=slot_count,
                         spec=spec,
                         row_index=row_idx,
                         unit_override_key=encoded_uid,
@@ -786,38 +794,72 @@ def build_corner_pieces(
             corner_block.patches if corner_block is not None else corner_style_patches
         )
         if active_corner_patches:
-            for patch in active_corner_patches:
-                pts = list(patch.points)
-                if mode in ("continuous", "dedicated_corner"):
-                    if mode == "continuous" and spec.pieced_base_rotation_deg:
-                        pts = transform_normalized_polygon(
-                            pts, rotation_deg=spec.pieced_base_rotation_deg
-                        )
-                    if spec.pieced_quilt_symmetry == "rotational":
-                        pts = transform_normalized_polygon(pts, rotation_deg=corner_rots[corner])
+            num_rows = max(1, int(spec.pieced_rows)) if mode == "continuous" else 1
+            cxs = [p[0] for p in poly]
+            cys = [p[1] for p in poly]
+            cx0, cx1 = min(cxs), max(cxs)
+            cy0, cy1 = min(cys), max(cys)
+            cw_total = cx1 - cx0
+            ch_total = cy1 - cy0
+            for r_idx in range(num_rows):
+                if num_rows == 1:
+                    target_poly = poly
+                else:
+                    # Concentric rings radiating outward from the inner quilt corner
+                    f_in = r_idx / num_rows
+                    f_out = (r_idx + 1) / num_rows
+                    dw0, dw1 = cw_total * f_in, cw_total * f_out
+                    dh0, dh1 = ch_total * f_in, ch_total * f_out
+                    if corner == "top_left":
+                        sx0, sx1 = cx1 - dw1, cx1 - dw0
+                        sy0, sy1 = cy1 - dh1, cy1 - dh0
+                    elif corner == "top_right":
+                        sx0, sx1 = cx0 + dw0, cx0 + dw1
+                        sy0, sy1 = cy1 - dh1, cy1 - dh0
+                    elif corner == "bottom_right":
+                        sx0, sx1 = cx0 + dw0, cx0 + dw1
+                        sy0, sy1 = cy0 + dh0, cy0 + dh1
                     else:
-                        if corner == "top_right":
-                            pts = [(1.0 - x, y) for x, y in pts]
-                        elif corner == "bottom_right":
-                            pts = [(1.0 - x, 1.0 - y) for x, y in pts]
-                        elif corner == "bottom_left":
-                            pts = [(x, 1.0 - y) for x, y in pts]
-                mapped = map_patch_to_cell(pts, poly)
-                ov_key = border_patch_override_key("cornerstone", corner, None, patch.patch_index)
-                fab = spec.pieced_patch_overrides.get(ov_key) or _resolve_border_slot_fabric(
-                    spec, patch.color_slot, fallback_corner
-                )
-                pieces.append(
-                    BorderPiece(
-                        region_kind="cornerstone",
-                        region_name=corner,
-                        points=mapped,
-                        fabric_id=fab,
-                        color_slot=patch.color_slot,
-                        fpp_label=patch.fpp_display_label(),
-                        patch_index=patch.patch_index,
+                        sx0, sx1 = cx1 - dw1, cx1 - dw0
+                        sy0, sy1 = cy0 + dh0, cy0 + dh1
+                    target_poly = [(sx0, sy0), (sx1, sy0), (sx1, sy1), (sx0, sy1)]
+
+                for patch in active_corner_patches:
+                    pts = list(patch.points)
+                    if mode in ("continuous", "dedicated_corner"):
+                        if mode == "continuous" and spec.pieced_base_rotation_deg:
+                            pts = transform_normalized_polygon(
+                                pts, rotation_deg=spec.pieced_base_rotation_deg
+                            )
+                        if spec.pieced_quilt_symmetry == "rotational":
+                            pts = transform_normalized_polygon(
+                                pts, rotation_deg=corner_rots[corner]
+                            )
+                        else:
+                            if corner == "top_right":
+                                pts = [(1.0 - x, y) for x, y in pts]
+                            elif corner == "bottom_right":
+                                pts = [(1.0 - x, 1.0 - y) for x, y in pts]
+                            elif corner == "bottom_left":
+                                pts = [(x, 1.0 - y) for x, y in pts]
+                    mapped = map_patch_to_cell(pts, target_poly)
+                    ov_key = border_patch_override_key(
+                        "cornerstone", corner, None, patch.patch_index
                     )
-                )
+                    fab = spec.pieced_patch_overrides.get(ov_key) or _resolve_border_slot_fabric(
+                        spec, patch.color_slot, fallback_corner
+                    )
+                    pieces.append(
+                        BorderPiece(
+                            region_kind="cornerstone",
+                            region_name=corner,
+                            points=mapped,
+                            fabric_id=fab,
+                            color_slot=patch.color_slot,
+                            fpp_label=patch.fpp_display_label(),
+                            patch_index=patch.patch_index,
+                        )
+                    )
         else:
             ov_key = border_patch_override_key("cornerstone", corner, None, 0)
             fab = spec.pieced_patch_overrides.get(ov_key) or fallback_corner

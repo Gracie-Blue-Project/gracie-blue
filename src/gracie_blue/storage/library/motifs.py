@@ -73,12 +73,22 @@ class LibraryMotifsMixin:
         raw_tags = row["tags_json"] or "[]"
         raw_pieces = row["pieces_json"] or "[]"
         try:
-            tags = [str(t) for t in json.loads(raw_tags)]
+            parsed_tags = json.loads(raw_tags)
+            tags = [str(t) for t in parsed_tags] if isinstance(parsed_tags, list) else []
         except (ValueError, TypeError):
             tags = []
         try:
-            pieces = [deserialize_motif_piece(item) for item in json.loads(raw_pieces)]
-        except (ValueError, TypeError, KeyError):
+            parsed_pieces = json.loads(raw_pieces)
+            pieces = (
+                [
+                    deserialize_motif_piece(item)
+                    for item in parsed_pieces
+                    if isinstance(item, dict)
+                ]
+                if isinstance(parsed_pieces, list)
+                else []
+            )
+        except (ValueError, TypeError, KeyError, AttributeError, IndexError):
             pieces = []
         return AppliqueMotif(
             source_library_id=int(row["id"]),
@@ -108,7 +118,11 @@ class LibraryMotifsMixin:
         rename_if_exists: bool = False,
     ) -> AppliqueMotif:
         """Insert a new AppliqueMotif into SQLite and return the hydrated record."""
-        name = self._next_unique_motif_name(motif.name) if rename_if_exists else motif.name
+        name = (
+            self._next_unique_motif_name(motif.name)
+            if rename_if_exists
+            else motif.name.strip()
+        )
         pieces_json = json.dumps([serialize_motif_piece(p) for p in motif.pieces])
         tags_json = json.dumps(list(motif.tags))
         with self._conn:  # type: ignore[attr-defined]
@@ -148,7 +162,7 @@ class LibraryMotifsMixin:
                 WHERE id = ?
                 """,
                 (
-                    motif.name,
+                    motif.name.strip(),
                     motif.default_width_in,
                     motif.default_height_in,
                     motif.symmetry_mode,
@@ -160,7 +174,7 @@ class LibraryMotifsMixin:
             )
         loaded = self.get_motif(motif_id)
         if loaded is None:
-            raise ValueError(f"Appliqué motif id {motif_id} not found.")
+            raise KeyError(f"Appliqué motif id {motif_id} not found.")
         return loaded
 
     def get_motif(self, motif_id: int) -> AppliqueMotif | None:

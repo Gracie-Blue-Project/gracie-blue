@@ -5,14 +5,18 @@ import csv
 import hashlib
 import io
 import json
+import logging
+import os
 import re
+import tempfile
 from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
-from PIL import Image, ImageFilter, ImageOps
+from PIL import Image, ImageFilter, ImageOps, UnidentifiedImageError
 
 from gracie_blue.models.assets import Fabric
+from gracie_blue.paths import default_data_dir
 from gracie_blue.storage.ruler_detect import (
     DetectedRuler as DetectedRuler,
 )
@@ -22,7 +26,39 @@ from gracie_blue.storage.ruler_detect import (
 from gracie_blue.storage.ruler_detect import (
     detect_ruler_in_image as detect_ruler_in_image,
 )
-from gracie_blue.storage.session import default_data_dir
+
+_LOGGER = logging.getLogger(__name__)
+
+
+def _normalize_to_rgb(img: Image.Image) -> Image.Image:
+    """Convert any PIL image safely to 8-bit RGB (scales 16-bit, composites alpha on white)."""
+    oriented = ImageOps.exif_transpose(img)
+    mode = oriented.mode
+    if mode in ("I;16", "I;16L", "I;16B", "I;16N"):
+        arr = oriented.convert("I")
+        extrema = arr.getextrema()
+        hi = float(extrema[1]) if isinstance(extrema, tuple) else 65535.0
+        scale = (255.0 / 65535.0) if hi > 255.0 else 1.0
+        return arr.point(lambda v: v * scale).convert("L").convert("RGB")
+    if mode == "I":
+        extrema = oriented.getextrema()
+        lo, hi = (
+            (float(extrema[0]), float(extrema[1]))
+            if isinstance(extrema, tuple)
+            else (0.0, 255.0)
+        )
+        span = max(1.0, hi - lo)
+        if hi > 255.0 or lo < 0.0:
+            scale = 255.0 / span
+            return oriented.point(lambda v: (v - lo) * scale).convert("L").convert("RGB")
+        return oriented.convert("L").convert("RGB")
+    if mode in ("RGBA", "LA", "PA") or (mode == "P" and "transparency" in oriented.info):
+        rgba = oriented.convert("RGBA")
+        bg = Image.new("RGBA", rgba.size, (255, 255, 255, 255))
+        return Image.alpha_composite(bg, rgba).convert("RGB")
+    if mode == "RGB":
+        return oriented
+    return oriented.convert("RGB")
 
 SUPPORTED_SWATCH_EXTENSIONS: frozenset[str] = frozenset(
     {".png", ".jpg", ".jpeg", ".webp", ".bmp", ".tif", ".tiff"}
@@ -97,7 +133,7 @@ def analyze_hex_color(color_hex: str) -> tuple[float, float]:
 
 def analyze_image_color(img: Image.Image) -> tuple[str, float, float]:
     """Extract representative (hex_color, hue_deg, perceptual_value) from a PIL Image."""
-    small = img.convert("RGB").resize((1, 1), Image.Resampling.BILINEAR)
+    small = _normalize_to_rgb(img).resize((1, 1), Image.Resampling.BILINEAR)
     pixel = small.getpixel((0, 0))
     assert isinstance(pixel, tuple)
     r, g, b = int(pixel[0]), int(pixel[1]), int(pixel[2])
@@ -212,7 +248,7 @@ def perspective_straighten_image(
         rhs.append(sy)
 
     coeffs = _solve_linear_8x8(matrix, rhs)
-    rgb = ImageOps.exif_transpose(img).convert("RGB")
+    rgb = _normalize_to_rgb(img)
     return rgb.transform(
         (side, side),
         Image.Transform.PERSPECTIVE,
@@ -235,7 +271,7 @@ def white_balance_by_sample(
         1.0 + s * (max(0.55, min(1.85, avg / ch)) - 1.0)
         for ch in (sr, sg, sb)
     ]
-    rgb = img.convert("RGB")
+    rgb = _normalize_to_rgb(img)
     r_band, g_band, b_band = rgb.split()
     bands = [
         band.point([max(0, min(255, round(v * gain))) for v in range(256)])
@@ -251,7 +287,7 @@ def auto_trim_swatch_borders(
     max_trim_fraction: float = 0.22,
 ) -> Image.Image:
     """Trim uniform vendor card margins or scanner edge strips from a swatch image."""
-    rgb = ImageOps.exif_transpose(img).convert("RGB")
+    rgb = _normalize_to_rgb(img)
     w, h = rgb.size
     if w < 16 or h < 16:
         return rgb
@@ -407,7 +443,7 @@ def split_multi_swatch_image(
     max_tile_px: int = 1024,
 ) -> list[Image.Image]:
     """Crop and normalize multiple swatch regions from a single flatbed scan."""
-    oriented = ImageOps.exif_transpose(img).convert("RGB")
+    oriented = _normalize_to_rgb(img)
     tiles: list[Image.Image] = []
     for nx, ny, nw, nh in regions_norm:
         w, h = oriented.size
@@ -466,7 +502,7 @@ def prepare_swatch_image(
     max_tile_px: int = 1024,
 ) -> Image.Image:
     """Normalize an uploaded fabric image (EXIF orient, crop, light-level, cap size)."""
-    oriented = ImageOps.exif_transpose(img).convert("RGB")
+    oriented = _normalize_to_rgb(img)
     w, h = oriented.size
 
     if crop_norm is not None:
@@ -560,6 +596,64 @@ class SwatchStore:
 
         return self.ingest_pil_image(normalized, thumb_px=thumb_px)
 
+    @staticmethod
+    def _atomic_save_pil(
+        image: Image.Image,
+        target: Path,
+        *,
+        fmt: str,
+        save_kwargs: dict[str, object],
+    ) -> None:
+        target.parent.mkdir(parents=True, exist_ok=True)
+        fd, tmp_name = tempfile.mkstemp(
+            dir=str(target.parent),
+            prefix=f".{target.name}.",
+            suffix=target.suffix,
+        )
+        os.close(fd)
+        try:
+            image.save(tmp_name, format=fmt, **save_kwargs)
+            os.replace(tmp_name, target)
+        except BaseException:
+            if os.path.exists(tmp_name):
+                os.unlink(tmp_name)
+            raise
+
+    @staticmethod
+    def _is_valid_image_file(path: Path) -> bool:
+        try:
+            if not path.is_file() or path.stat().st_size == 0:
+                return False
+            with Image.open(path) as probe:
+                probe.verify()
+            return True
+        except (OSError, UnidentifiedImageError, ValueError):
+            return False
+
+    def regenerate_thumbnail(
+        self,
+        tile_path: Path | str,
+        swatch_hash: str,
+        *,
+        thumb_px: int = 128,
+    ) -> Path:
+        """Regenerate a missing or corrupted thumbnail from an existing tile."""
+        src = Path(tile_path)
+        ext = src.suffix.lower()
+        use_webp = ext == ".webp"
+        fmt = "WEBP" if use_webp else "PNG"
+        thumb_path = self._thumbs_dir / f"{swatch_hash}{ext}"
+        with Image.open(src) as tile_img:
+            rgb = _normalize_to_rgb(tile_img)
+            thumb = ImageOps.fit(
+                rgb,
+                (thumb_px, thumb_px),
+                method=Image.Resampling.LANCZOS,
+            )
+        thumb_kwargs: dict[str, object] = {"quality": 85} if use_webp else {"optimize": True}
+        self._atomic_save_pil(thumb, thumb_path, fmt=fmt, save_kwargs=thumb_kwargs)
+        return thumb_path
+
     def ingest_pil_image(
         self,
         normalized_rgb: Image.Image,
@@ -567,7 +661,8 @@ class SwatchStore:
         thumb_px: int = 128,
     ) -> IngestedSwatch:
         """Store an already-normalized RGB PIL image as tile + thumbnail with SHA-256 dedupe."""
-        rgb = normalized_rgb.convert("RGB")
+        Image.init()
+        rgb = _normalize_to_rgb(normalized_rgb)
         w, h = rgb.size
         digest = hashlib.sha256(
             f"{w}x{h}:".encode("ascii") + rgb.tobytes()
@@ -584,19 +679,26 @@ class SwatchStore:
         tile_path = self._tiles_dir / f"{digest}{ext}"
         thumb_path = self._thumbs_dir / f"{digest}{ext}"
 
-        deduplicated = tile_path.is_file() and thumb_path.is_file()
-        if not tile_path.is_file():
-            save_kwargs = {"quality": 90, "method": 4} if use_webp else {"optimize": True}
-            rgb.save(tile_path, format=fmt, **save_kwargs)
+        tile_ok = self._is_valid_image_file(tile_path)
+        thumb_ok = self._is_valid_image_file(thumb_path)
+        deduplicated = tile_ok and thumb_ok
 
-        if not thumb_path.is_file():
+        if not tile_ok:
+            save_kwargs: dict[str, object] = (
+                {"quality": 90, "method": 4} if use_webp else {"optimize": True}
+            )
+            self._atomic_save_pil(rgb, tile_path, fmt=fmt, save_kwargs=save_kwargs)
+
+        if not thumb_ok:
             thumb = ImageOps.fit(
                 rgb,
                 (thumb_px, thumb_px),
                 method=Image.Resampling.LANCZOS,
             )
-            thumb_kwargs = {"quality": 85} if use_webp else {"optimize": True}
-            thumb.save(thumb_path, format=fmt, **thumb_kwargs)
+            thumb_kwargs: dict[str, object] = (
+                {"quality": 85} if use_webp else {"optimize": True}
+            )
+            self._atomic_save_pil(thumb, thumb_path, fmt=fmt, save_kwargs=thumb_kwargs)
 
         color_hex, hue_deg, value_pct = analyze_image_color(rgb)
         return IngestedSwatch(
@@ -637,24 +739,29 @@ def import_fabric_folder(
     for candidate in sorted(folder.iterdir()):
         if not candidate.is_file():
             continue
+        if candidate.name.startswith("._"):
+            continue
         if candidate.suffix.lower() not in SUPPORTED_SWATCH_EXTENSIONS:
             continue
 
         resolved_scale = swatch_scale_in
-        with Image.open(candidate) as raw_img:
-            img_for_crop = auto_trim_swatch_borders(raw_img) if auto_trim else raw_img
-            crop_side = float(min(img_for_crop.width, img_for_crop.height))
-            if auto_dpi_scale:
-                dpi_info = read_image_dpi_scale_in(raw_img, crop_width_px=crop_side)
-                if dpi_info is not None:
-                    resolved_scale = dpi_info[1]
-            normalized = prepare_swatch_image(
-                img_for_crop,
-                square_crop=True,
-                level_lighting=level_lighting,
-            )
-
-        ingested = swatch_store.ingest_pil_image(normalized)
+        try:
+            with Image.open(candidate) as raw_img:
+                img_for_crop = auto_trim_swatch_borders(raw_img) if auto_trim else raw_img
+                crop_side = float(min(img_for_crop.width, img_for_crop.height))
+                if auto_dpi_scale:
+                    dpi_info = read_image_dpi_scale_in(raw_img, crop_width_px=crop_side)
+                    if dpi_info is not None:
+                        resolved_scale = dpi_info[1]
+                normalized = prepare_swatch_image(
+                    img_for_crop,
+                    square_crop=True,
+                    level_lighting=level_lighting,
+                )
+            ingested = swatch_store.ingest_pil_image(normalized)
+        except (OSError, UnidentifiedImageError, ValueError) as exc:
+            _LOGGER.warning("Skipping unreadable swatch image %s: %s", candidate, exc)
+            continue
 
         if parse_filenames:
             parsed = parse_swatch_filename_metadata(candidate.name)

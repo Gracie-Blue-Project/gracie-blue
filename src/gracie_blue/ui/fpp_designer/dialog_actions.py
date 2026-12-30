@@ -332,9 +332,61 @@ class FPPDialogActionsMixin:
     def _on_snap_toggled(self, checked: bool) -> None:
         self.canvas.set_snap_enabled(checked)
 
+    def _on_snap_settings_changed(self, settings: object) -> None:
+        from gracie_blue.geometry.drafting_grid import SnapSettings
+
+        if isinstance(settings, SnapSettings):
+            self.canvas.set_snap_settings(settings)
+
+    def _on_grid_spec_changed(self, spec: object) -> None:
+        from gracie_blue.geometry.drafting_grid import DraftingGridSpec
+
+        if isinstance(spec, DraftingGridSpec):
+            if spec.mode == "rectangular":
+                divs = self.grid_combo.currentData()
+                d_val = int(divs) if divs is not None else 8
+                spec = DraftingGridSpec(mode="rectangular", cols=d_val, rows=d_val)
+            self.canvas.set_grid_spec(spec)
+            self._update_contextual_options(self.canvas._tool)
+
     def _on_grid_changed(self) -> None:
+        from gracie_blue.geometry.drafting_grid import DraftingGridSpec
+
         divs = self.grid_combo.currentData()
-        self.canvas.set_grid_divisions(int(divs) if divs is not None else 0)
+        d_val = int(divs) if divs is not None else 0
+        self.canvas.set_grid_divisions(d_val)
+        if self.canvas._grid_spec.mode == "rectangular":
+            self.canvas.set_grid_spec(
+                DraftingGridSpec(mode="rectangular", cols=max(2, d_val), rows=max(2, d_val))
+            )
+
+    def _on_add_ruler_guide(self, orientation: str) -> None:
+        from gracie_blue.ui.designer_common.precision_controls import prompt_add_ruler_guide
+
+        guide = prompt_add_ruler_guide(
+            self,
+            orientation,
+            width_in=self._state.width_in,
+            height_in=self._state.height_in,
+        )
+        if guide is not None:
+            self.canvas.add_ruler_guide(guide)
+
+    def _on_hud_updated(
+        self,
+        pt_norm: object,
+        snap_kind: str,
+        anchor_norm: object,
+        numeric_hint: str,
+    ) -> None:
+        self.hud_label.update_readout(
+            pt_norm,  # type: ignore[arg-type]
+            width_in=self._state.width_in,
+            height_in=self._state.height_in,
+            snap_kind=snap_kind,
+            anchor_norm=anchor_norm,  # type: ignore[arg-type]
+            numeric_hint=numeric_hint,
+        )
 
     def _on_section_combo_changed(self) -> None:
         lbl = str(self.section_combo.currentData() or "A")

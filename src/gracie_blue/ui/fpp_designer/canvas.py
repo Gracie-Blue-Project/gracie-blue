@@ -43,6 +43,7 @@ from gracie_blue.models import (
     Point,
 )
 from gracie_blue.ui.fpp_designer.canvas_input import FPPInputMixin
+from gracie_blue.ui.fpp_designer.canvas_precision import FPPPrecisionMixin
 from gracie_blue.ui.fpp_designer.canvas_reference import FPPReferenceMixin
 from gracie_blue.ui.fpp_designer.tools import (
     FPP_CANVAS_PX,
@@ -58,13 +59,14 @@ from gracie_blue.ui.textures import build_fabric_brush
 from gracie_blue.ui.theme import get_studio_palette
 
 
-class FPPEditorCanvas(FPPReferenceMixin, FPPInputMixin, QGraphicsView):
+class FPPEditorCanvas(FPPReferenceMixin, FPPInputMixin, FPPPrecisionMixin, QGraphicsView):
     """Interactive Foundation Paper Piecing vector drafting canvas with zoom/pan & drag-paint."""
 
     state_changed = Signal()
     ref_transform_changed = Signal()
     zoom_changed = Signal(float)
     piece_sampled = Signal(int, bool)  # piece_id, sample_section
+    hud_updated = Signal(object, str, object, str)  # pt_norm, snap_kind, anchor_norm, numeric_hint
 
     def __init__(
         self,
@@ -158,6 +160,8 @@ class FPPEditorCanvas(FPPReferenceMixin, FPPInputMixin, QGraphicsView):
         self.setMouseTracking(True)
         self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         self.setMinimumSize(460, 460)
+        self._dark_mode: bool = bool(dark_mode)
+        self._init_fpp_precision_state()
         self.set_dark_mode(dark_mode)
         self.rebuild()
 
@@ -174,6 +178,7 @@ class FPPEditorCanvas(FPPReferenceMixin, FPPInputMixin, QGraphicsView):
         return round(self._zoom_factor * 100.0)
 
     def set_dark_mode(self, dark_mode: bool) -> None:
+        self._dark_mode = bool(dark_mode)
         p = get_studio_palette("dark" if dark_mode else "light")
         self.setBackgroundBrush(QBrush(QColor(p.canvas_surround)))
 
@@ -208,6 +213,10 @@ class FPPEditorCanvas(FPPReferenceMixin, FPPInputMixin, QGraphicsView):
         self._merge_first_id = None
         self._hover_piece_id = None
         self._stroke_mode = None
+        self._offset_base_seg = None
+        self._cons_start = None
+        self._sequence_chosen_ids.clear()
+        self._numeric.reset()
         self.rebuild()
 
     def set_tool(self, tool: FPPEditorTool) -> None:
@@ -225,6 +234,10 @@ class FPPEditorCanvas(FPPReferenceMixin, FPPInputMixin, QGraphicsView):
         self._merge_first_id = None
         self._hover_piece_id = None
         self._stroke_mode = None
+        self._offset_base_seg = None
+        self._cons_start = None
+        self._sequence_chosen_ids.clear()
+        self._numeric.reset()
         self.rebuild()
 
     def set_mirrored_preview(self, enabled: bool) -> None:
@@ -249,6 +262,7 @@ class FPPEditorCanvas(FPPReferenceMixin, FPPInputMixin, QGraphicsView):
 
     def set_active_section(self, label: str) -> None:
         self._active_section = label.strip().upper() or "A"
+        self._sequence_chosen_ids.clear()
         self.rebuild()
 
     def set_active_paint(self, color_slot: int, fabric_name: str = "") -> None:
@@ -433,6 +447,30 @@ class FPPEditorCanvas(FPPReferenceMixin, FPPInputMixin, QGraphicsView):
                 crop_border.setBrush(Qt.BrushStyle.NoBrush)
                 crop_border.setZValue(55.0)
                 self._scene.addItem(crop_border)
+
+        # Optional Sobel edge-detection contour overlay over reference photo
+        if (
+            self._ref_visible
+            and self._ref_edge_detect_enabled
+            and self._ref_edge_pixmap is not None
+        ):
+            edge_item = QGraphicsPixmapItem(self._ref_edge_pixmap)
+            edge_item.setTransformationMode(Qt.TransformationMode.SmoothTransformation)
+            if self._ref_locked and self._ref_cropped_pixmap is not None:
+                edge_item.setPos(rect.topLeft())
+                edge_item.setScale(rect.width() / max(1.0, float(self._ref_edge_pixmap.width())))
+            elif self._ref_pixmap is not None:
+                sx = self._ref_pixmap.width() / max(1.0, float(self._ref_edge_pixmap.width()))
+                sy = self._ref_pixmap.height() / max(1.0, float(self._ref_edge_pixmap.height()))
+                edge_tx = self._reference_photo_transform(rect)
+                edge_tx.scale(sx, sy)
+                edge_item.setTransform(edge_tx)
+            edge_item.setOpacity(0.85)
+            edge_item.setZValue(51.0)
+            self._scene.addItem(edge_item)
+
+        # Advanced drafting grids (Inch/Oct/Polar/Iso), ruler guides & construction geometry
+        self._paint_fpp_precision_scene_layers()
 
         # Pieces
         label_font = QFont("Sans Serif", 9)
@@ -711,8 +749,12 @@ class FPPEditorCanvas(FPPReferenceMixin, FPPInputMixin, QGraphicsView):
             rot_ell.setZValue(86.0)
             self._scene.addItem(rot_ell)
 
-        # Subtle snap grid dots
-        if self._grid_divisions >= 2 and self._tool == FPPEditorTool.SPLIT_LINE:
+        # Subtle snap grid dots (only for rectangular grid mode)
+        if (
+            self._grid_spec.mode == "rectangular"
+            and self._grid_divisions >= 2
+            and self._tool in (FPPEditorTool.SPLIT_LINE, FPPEditorTool.CONSTRUCTION)
+        ):
             dot_pen = QPen(Qt.PenStyle.NoPen)
             dot_brush = QBrush(QColor(75, 85, 99, 105))
             for i in range(self._grid_divisions + 1):
@@ -732,20 +774,38 @@ class FPPEditorCanvas(FPPReferenceMixin, FPPInputMixin, QGraphicsView):
             and self._symmetry_mode != SymmetryMode.NONE
         ):
             axis_pen = QPen(QColor(124, 58, 237, 150), 1.4, Qt.PenStyle.DashDotLine)
-            if self._symmetry_mode in (SymmetryMode.MIRROR_H, SymmetryMode.MIRROR_4):
+            if self._symmetry_mode in (
+                SymmetryMode.MIRROR_H,
+                SymmetryMode.MIRROR_4,
+                SymmetryMode.ROTATE_4,
+                SymmetryMode.OCTAGONAL_8,
+            ):
                 ax_h = QGraphicsLineItem(
                     QLineF(self._norm_to_scene((0.5, 0.0)), self._norm_to_scene((0.5, 1.0)))
                 )
                 ax_h.setPen(axis_pen)
                 ax_h.setZValue(61.5)
                 self._scene.addItem(ax_h)
-            if self._symmetry_mode in (SymmetryMode.MIRROR_V, SymmetryMode.MIRROR_4):
+            if self._symmetry_mode in (
+                SymmetryMode.MIRROR_V,
+                SymmetryMode.MIRROR_4,
+                SymmetryMode.ROTATE_4,
+                SymmetryMode.OCTAGONAL_8,
+            ):
                 ax_v = QGraphicsLineItem(
                     QLineF(self._norm_to_scene((0.0, 0.5)), self._norm_to_scene((1.0, 0.5)))
                 )
                 ax_v.setPen(axis_pen)
                 ax_v.setZValue(61.5)
                 self._scene.addItem(ax_v)
+            if self._symmetry_mode == SymmetryMode.OCTAGONAL_8:
+                for p1, p2 in (((0.0, 0.0), (1.0, 1.0)), ((1.0, 0.0), (0.0, 1.0))):
+                    ax_d = QGraphicsLineItem(
+                        QLineF(self._norm_to_scene(p1), self._norm_to_scene(p2))
+                    )
+                    ax_d.setPen(axis_pen)
+                    ax_d.setZValue(61.5)
+                    self._scene.addItem(ax_d)
 
         # Editable vertex handles in Edit Vertices mode
         if self._tool == FPPEditorTool.EDIT_VERTICES:
