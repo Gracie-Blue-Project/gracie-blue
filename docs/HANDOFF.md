@@ -2,8 +2,9 @@
 
 ## 1. Goal & Current Status
 **Gracie Blue** is a cross-platform desktop quilt design studio built with Python 3.13, PySide6 (incl. `PySide6.QtPdf`), Pillow, NumPy, Shapely, OpenCV (`opencv-python-headless`), and SQLite (`https://github.com/Gracie-Blue-Project/gracie-blue`). **Feature freeze until `v1.0.0`** — active work is the **Road to 1.0 Refinement Track (R1–R6)** in `docs/ROADMAP.md`.
-- **Latest GitHub release:** **`v0.1.0-beta.18`** (`4f00270` on `main` — R4, R4.5 Precision Studio, `LayersPanel` grouped-tree `SIGSEGV` fix, `CanvasBackgroundSpec` replacing `BackgroundLayer`, and refreshed `README.md`; 449 tests at release).
-- **Verified uncommitted work in working tree — R4.6 Signature Quilter Suite (M38–M42) + R4.7 Appliqué Motif Precision Studio:**
+- **Latest GitHub release:** **`v0.1.0-beta.19`** (`64c1bf8`, `d0031af` on `main` — R4.6 Signature Quilter Suite, R4.7 Appliqué Motif Precision Studio, Paint-First Color Roles + SQLite v7, Motif Designer icons & toolbar, Framed Studio Cards UI/UX overhaul; `482 passed`).
+- **Previous release:** `v0.1.0-beta.18` (`4f00270` on `main`; 449 tests).
+- **Latest checks & highlights in `v0.1.0-beta.19`:**
   - **Latest checks:** **`482 passed in 75.08s`** (`QT_QPA_PLATFORM=offscreen uv run --no-sync pytest -q -x --no-header`), **`0 ruff errors`** (`uv run --no-sync ruff check -q .`).
   - **Stage 0 (Deps & Packaging):** Added `opencv-python-headless==5.1.0.95` (`pyproject.toml`, `uv.lock`), un-excluded `PySide6.QtPdf` and collected `cv2` libs in `packaging/gracie-blue.spec`, updated `THIRD_PARTY_LICENSES.md`.
   - **M38 — Smart Rotary Sub-Cuts (`operations/rotary_subcuts.py`):** Detects 2-at-a-time HSTs (+ Magic 8), 4-at-a-time No-Waste Flying Geese, Hourglass/QSTs, and WOF Strip-Sets; surfaced in `YardageDialog` (**Rotary Sub-Cuts** tab), copied text report, and `storage/export/pattern_pdf.py` (`tests/operations/test_rotary_subcuts.py`).
@@ -51,11 +52,11 @@
 - **R3 — Performance & Responsiveness Pass (Large Quilts & Libraries):** *(Done)*
 - **R4 — Accuracy, Persistence & Export QA Hardening:** *(Done)*
 - **R4.5 — Block & FPP Designer Precision Studio:** *(Done)*
-- **R4.6 — Signature Quilter Workflow Suite (Milestones 38–42):** *(Done — uncommitted in working tree)*
-- **R4.7 — Appliqué Motif Precision Studio:** *(Done — uncommitted in working tree)*
+- **R4.6 — Signature Quilter Workflow Suite (Milestones 38–42):** *(Done — released in `v0.1.0-beta.19`)*
+- **R4.7 — Appliqué Motif Precision Studio:** *(Done — released in `v0.1.0-beta.19`)*
 - **R5 — Documentation, Examples & In-App Help Sync** *(Next)*
 - **R6 — Code Health, Final Bug Bash & `v1.0.0` Release Candidate**
 - **Tier 4 (Post-1.0 / Exploratory):** Plugin / module system; Pantograph designer + I/O; remaining `docs/WISHLIST.md`.
 
 ## 5. Immediate Next Step
-Review/commit (and optionally tag/release) the verified uncommitted **R4.6 Signature Quilter Suite** changes, then proceed to **R5 — Documentation, Examples & In-App Help Sync**.
+Monitor `v0.1.0-beta.19` CI/release builds if needed, then proceed to **R5 — Documentation, Examples & In-App Help Sync**.
