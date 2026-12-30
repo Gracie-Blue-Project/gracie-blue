@@ -213,6 +213,12 @@ class SwatchImportDialog(QDialog):
         )
         self.perspective_btn.toggled.connect(self._on_perspective_toggled)
 
+        self.auto_flatten_btn = QPushButton("Auto-Flatten")
+        self.auto_flatten_btn.setToolTip(
+            "Detect a cutting-mat grid or swatch corners with OpenCV and flatten perspective"
+        )
+        self.auto_flatten_btn.clicked.connect(self.auto_flatten_perspective)
+
         self.wb_eyedropper_btn = QPushButton("White Balance")
         self.wb_eyedropper_btn.setCheckable(True)
         self.wb_eyedropper_btn.setToolTip(
@@ -256,6 +262,7 @@ class SwatchImportDialog(QDialog):
         self._auto_ruler_row = auto_ruler_row
 
         photo_tools_row = QHBoxLayout()
+        photo_tools_row.addWidget(self.auto_flatten_btn)
         photo_tools_row.addWidget(self.perspective_btn)
         photo_tools_row.addWidget(self.wb_eyedropper_btn)
         photo_tools_row.addWidget(self.reset_edits_btn)
@@ -807,6 +814,44 @@ class SwatchImportDialog(QDialog):
         self.calibrator.set_source_image(self._source_image)
         self._reset_crop_box()
         self._refresh_image_preview()
+
+    def auto_flatten_perspective(self) -> bool:
+        """Auto-detect a cutting-mat grid or 4-corner quad via OpenCV and unwarp tilt."""
+        if self._source_image is None:
+            return False
+        from gracie_blue.operations.perspective_unwarp import (
+            detect_perspective_quad_opencv,
+            unwarp_perspective_opencv,
+        )
+
+        quad = detect_perspective_quad_opencv(self._source_image, grid_step_in=1.0)
+        if quad is None:
+            self.dpi_status_label.setText(
+                "No cutting-mat grid or 4-corner quad detected — try 4-Corner Flatten."
+            )
+            return False
+        flat, px_per_in = unwarp_perspective_opencv(
+            self._source_image,
+            quad.corners_px,
+            width_in=quad.width_in,
+            height_in=quad.height_in,
+            max_px=1024,
+        )
+        self._source_image = flat
+        self._detected_ruler = None
+        self.perspective_btn.setChecked(False)
+        if px_per_in is not None and quad.width_in is not None and quad.height_in is not None:
+            self._calibrated_px_per_in = px_per_in
+            self._set_scale_spin_silently(quad.width_in)
+            self.dpi_status_label.setText(
+                f'Auto-flattened ({quad.method}) to {quad.width_in:.1f}" × {quad.height_in:.1f}"'
+            )
+        else:
+            self.dpi_status_label.setText(f"Auto-flattened ({quad.method})")
+        self.calibrator.set_source_image(self._source_image)
+        self._reset_crop_box()
+        self._refresh_image_preview()
+        return True
 
     def apply_white_balance_sample(self, sample_rgb: tuple[int, int, int]) -> None:
         self._wb_sample_rgb = sample_rgb

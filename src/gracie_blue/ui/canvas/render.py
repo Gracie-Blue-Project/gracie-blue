@@ -101,11 +101,27 @@ class CanvasRenderMixin:
             if cached is not None:
                 return cached
             fabric = doc.fabrics.get(fabric_id) if fabric_id is not None else None
-            brush = build_fabric_brush(
-                fabric,
-                units_per_inch=SCENE_UNITS_PER_INCH,
-                grayscale=self._grayscale_mode,
-            )
+            if (
+                getattr(self, "_fabric_realism", False)
+                and (fabric is None or not fabric.image_path)
+            ):
+                from gracie_blue.ui.canvas.realism import build_cotton_weave_brush
+
+                base_hex = fabric.color_hex if fabric is not None else "#E6E4DF"
+                col = QColor(base_hex)
+                if not col.isValid():
+                    col = QColor("#E6E4DF")
+                brush = build_cotton_weave_brush(
+                    col,
+                    units_per_inch=SCENE_UNITS_PER_INCH,
+                    grayscale=self._grayscale_mode,
+                )
+            else:
+                brush = build_fabric_brush(
+                    fabric,
+                    units_per_inch=SCENE_UNITS_PER_INCH,
+                    grayscale=self._grayscale_mode,
+                )
             self._brush_cache[fabric_id] = brush
             return brush
         fabric = doc.fabrics.get(fabric_id) if fabric_id is not None else None
@@ -145,6 +161,7 @@ class CanvasRenderMixin:
         self._snap_guide_items.clear()
         self._measure_overlay_items.clear()
         self._active_snap_guides.clear()
+        self._fussy_loupe_overlay_items.clear()
         self._active_geometry = None
 
         doc = self._document
@@ -213,6 +230,10 @@ class CanvasRenderMixin:
             elif isinstance(layer, FPPLayer):
                 self._render_fpp_layer(doc, layer, z_base)
 
+        # Render batched pressed-seam bevels & appliqué loft shadows when Realism is active
+        if getattr(self, "_fabric_realism", False):
+            self._render_realism_bevels()
+
         # Render non-destructive Quilting / Stitching Preview Overlay above all fabric layers
         self._render_quilting_overlay(doc)
 
@@ -230,33 +251,58 @@ class CanvasRenderMixin:
         self._rebuild_draft_polygon_preview()
         self._rebuild_measurement_overlay()
 
+    def _render_realism_bevels(self) -> None:
+        from gracie_blue.ui.canvas.realism import add_batched_seam_bevels
+
+        pieced_shadow = QPainterPath()
+        pieced_highlight = QPainterPath()
+        for item in (*self._patch_items, *self._border_items, *self._fpp_items):
+            poly = item.polygon()
+            if poly.size() >= 3:
+                pieced_shadow.addPolygon(poly.translated(0.65, 0.75))
+                pieced_highlight.addPolygon(poly.translated(-0.35, -0.35))
+        add_batched_seam_bevels(
+            self._scene,
+            pieced_shadow,
+            pieced_highlight,
+            z_value=860.0,
+            is_applique=False,
+        )
+
+        app_shadow = QPainterPath()
+        app_highlight = QPainterPath()
+        for item in self._freeform_items:
+            if isinstance(item, FreeformPolygonGraphicsItem):
+                poly = item.polygon()
+                if poly.size() >= 3:
+                    app_shadow.addPolygon(poly.translated(1.4, 1.8))
+                    app_highlight.addPolygon(poly.translated(-0.4, -0.4))
+        add_batched_seam_bevels(
+            self._scene,
+            app_shadow,
+            app_highlight,
+            z_value=870.0,
+            is_applique=True,
+        )
+
     def _render_quilting_overlay(self, doc: QuiltDocument) -> None:
+        from gracie_blue.ui.canvas.realism import render_realistic_quilting_overlay
+
         spec = doc.quilting_overlay
         paths = build_quilting_paths(doc.width_in, doc.height_in, spec)
         if not paths:
             return
-        thread_col = QColor(spec.thread_color_hex)
-        if not thread_col.isValid():
-            thread_col = QColor("#FFFFFF")
-        pen = QPen(thread_col, 1.25, Qt.PenStyle.DashLine)
-        pen.setDashPattern([4.0, 3.0])
-        pen.setCosmetic(True)
-
-        qpath = QPainterPath()
-        for poly in paths:
-            if len(poly) < 2:
-                continue
-            qpath.moveTo(self.inches_to_scene(*poly[0]))
-            for pt in poly[1:]:
-                qpath.lineTo(self.inches_to_scene(*pt))
-
-        item = QGraphicsPathItem(qpath)
-        item.setPen(pen)
-        item.setBrush(Qt.BrushStyle.NoBrush)
-        item.setOpacity(spec.opacity)
-        item.setZValue(900.0)
-        self._scene.addItem(item)
-        self._quilting_items.append(item)
+        scene_paths = [
+            [self.inches_to_scene(*pt) for pt in poly] for poly in paths if len(poly) >= 2
+        ]
+        items = render_realistic_quilting_overlay(
+            self._scene,
+            scene_paths,
+            spec,
+            realism=bool(getattr(self, "_fabric_realism", False)),
+            z_value=900.0,
+        )
+        self._quilting_items.extend(items)  # type: ignore[arg-type]
 
     def _render_fpp_patch_label(
         self,
@@ -778,6 +824,14 @@ class CanvasRenderMixin:
         col = QColor(bg.color_hex)
         if not col.isValid():
             col = QColor("#FCFCFA")
+        if getattr(self, "_fabric_realism", False):
+            from gracie_blue.ui.canvas.realism import build_cotton_weave_brush
+
+            return build_cotton_weave_brush(
+                col,
+                units_per_inch=SCENE_UNITS_PER_INCH,
+                grayscale=self._grayscale_mode,
+            )
         if self._grayscale_mode:
             lum = round(0.299 * col.red() + 0.587 * col.green() + 0.114 * col.blue())
             col = QColor(lum, lum, lum)

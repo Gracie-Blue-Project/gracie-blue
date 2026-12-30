@@ -64,7 +64,6 @@ excludes = [
     "PySide6.QtNfc",
     "PySide6.QtOpenGL",
     "PySide6.QtOpenGLWidgets",
-    "PySide6.QtPdf",
     "PySide6.QtPdfWidgets",
     "PySide6.QtPositioning",
     "PySide6.QtPrintSupport",
@@ -98,10 +97,12 @@ excludes = [
 a = Analysis(
     [str(SRC_DIR / "gracie_blue" / "main.py")],
     pathex=[str(SRC_DIR)],
-    binaries=collect_dynamic_libs("shapely"),
+    binaries=collect_dynamic_libs("shapely") + collect_dynamic_libs("cv2"),
     datas=datas,
     hiddenimports=[
         "PySide6.QtSvg",
+        "PySide6.QtPdf",
+        "cv2",
     ],
     hookspath=[],
     hooksconfig={},

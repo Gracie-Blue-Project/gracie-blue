@@ -330,6 +330,9 @@ class MainWindowExportMixin:
         dialog.spec_card_changed.connect(
             lambda: self._mark_modified("Update Project Spec Card")
         )
+        dialog.fabrics_matched.connect(
+            lambda: self._mark_modified_and_redraw("Match Sketch Colors to Fabrics")
+        )
 
         def _jump_and_close(layer_id: str) -> None:
             self._jump_to_layer_from_dialog(layer_id)
@@ -346,6 +349,7 @@ class MainWindowExportMixin:
             dpi=dpi,
             show_grid_lines=False,
             show_fpp_numbers=True,
+            fabric_realism=bool(getattr(self.canvas, "fabric_realism", False)),
         )
         self.statusBar().showMessage(
             f"Exported PNG ({dims[0]}×{dims[1]} px) to {Path(path).name}", 3500

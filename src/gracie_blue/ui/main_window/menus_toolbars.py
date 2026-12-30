@@ -201,6 +201,7 @@ class MainWindowMenusMixin:
         guides_menu.addAction(self.action_toggle_snap_guides)
         guides_menu.addSeparator()
         guides_menu.addAction(self.action_toggle_grayscale)
+        guides_menu.addAction(self.action_toggle_realism)
         guides_menu.addAction(self.action_quilting_overlay)
         view_menu.addSeparator()
 
@@ -660,6 +661,7 @@ class MainWindowMenusMixin:
             self.action_fussy_cut_mode.setChecked(active)
         finally:
             self.action_fussy_cut_mode.blockSignals(False)
+        self.canvas.set_fussy_cut_loupe_mode(active)
 
     def _on_fussy_cut_checkbox_toggled(self, _checked: bool) -> None:
         self._sync_fussy_cut_action_checked()

@@ -30,6 +30,7 @@ from gracie_blue.models import (
     RectBounds,
 )
 from gracie_blue.ui.canvas.freeform_edit import CanvasFreeformEditMixin
+from gracie_blue.ui.canvas.fussy_loupe import CanvasFussyLoupeMixin
 from gracie_blue.ui.canvas.input import CanvasInputMixin
 from gracie_blue.ui.canvas.items import (
     MAX_ZOOM,
@@ -52,6 +53,7 @@ class QuiltCanvasView(
     CanvasSnapMeasureMixin,
     CanvasSelectionMixin,
     CanvasRenderMixin,
+    CanvasFussyLoupeMixin,
     CanvasInputMixin,
     CanvasFreeformEditMixin,
     QGraphicsView,
@@ -112,6 +114,8 @@ class QuiltCanvasView(
     )  # block_key, dict[int, str] (slot -> fabric_key)
     measurement_changed = Signal(object)  # CanvasMeasurement | None
     viewport_changed = Signal()
+    fussy_loupe_updated = Signal(object, object, bool)  # target_dict, FussyCutTransform, commit
+    fussy_loupe_dialog_requested = Signal(object)  # target_dict
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -124,6 +128,7 @@ class QuiltCanvasView(
         self._active_tool: CanvasTool = CanvasTool.PLACE_BLOCK
         self._show_grid_lines: bool = True
         self._grayscale_mode: bool = False
+        self._fabric_realism: bool = False
         self._show_seam_lines: bool = True
         self._show_fpp_numbers: bool = True
 
@@ -198,6 +203,7 @@ class QuiltCanvasView(
         self._measure_end_in: Point | None = None
         self._measure_overlay_items: list[object] = []
         self._active_snap_guides: list[tuple[str, float]] = []
+        self._init_fussy_loupe()
 
         self.setRenderHints(
             QPainter.RenderHint.Antialiasing | QPainter.RenderHint.SmoothPixmapTransform
@@ -240,6 +246,10 @@ class QuiltCanvasView(
         return self._grayscale_mode
 
     @property
+    def fabric_realism(self) -> bool:
+        return self._fabric_realism
+
+    @property
     def show_seam_lines(self) -> bool:
         return self._show_seam_lines
 
@@ -250,6 +260,11 @@ class QuiltCanvasView(
     def set_grayscale_mode(self, enabled: bool) -> None:
         if self._grayscale_mode != enabled:
             self._grayscale_mode = enabled
+            self.rebuild_scene()
+
+    def set_fabric_realism(self, enabled: bool) -> None:
+        if self._fabric_realism != bool(enabled):
+            self._fabric_realism = bool(enabled)
             self.rebuild_scene()
 
     def set_show_seam_lines(self, visible: bool) -> None:

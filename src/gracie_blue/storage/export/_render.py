@@ -387,6 +387,7 @@ def _paint_quilt_groups(
     scale_px_per_in: float,
     seam_line_px: float = 1.0,
     include_quilting_overlay: bool = False,
+    fabric_realism: bool = False,
 ) -> None:
     """Paint the full quilt document onto a QPainter in inch-scaled pixel coordinates."""
     quilt_rect = QRectF(
@@ -422,14 +423,33 @@ def _paint_quilt_groups(
 
         for rpoly in group.polygons:
             qpoly = _poly_to_qpolygon(rpoly.points, scale_px_per_in)
-            painter.setBrush(
-                _safe_brush(
+            if (
+                fabric_realism
+                and has_gui
+                and (rpoly.fabric is None or not rpoly.fabric.image_path)
+            ):
+                from gracie_blue.ui.canvas.realism import build_cotton_weave_brush
+
+                col = QColor(_fabric_hex(rpoly.fabric))
+                brush = build_cotton_weave_brush(col, units_per_inch=scale_px_per_in)
+            else:
+                brush = _safe_brush(
                     rpoly.fabric,
                     units_per_inch=scale_px_per_in,
                     fussy_cut=rpoly.fussy_cut,
                     anchor_in=rpoly.anchor_in,
                 )
-            )
+            painter.setBrush(brush)
+            if fabric_realism and not is_bg_group:
+                is_app = group.layer_type == "freeform"
+                sh_dx = (0.04 if is_app else 0.015) * scale_px_per_in
+                sh_dy = (0.05 if is_app else 0.018) * scale_px_per_in
+                painter.save()
+                painter.setPen(Qt.PenStyle.NoPen)
+                painter.setBrush(QColor(15, 23, 42, 65 if is_app else 38))
+                painter.drawPolygon(qpoly.translated(sh_dx, sh_dy))
+                painter.restore()
+                painter.setBrush(brush)
             if rpoly.holes:
                 path = QPainterPath()
                 path.setFillRule(Qt.FillRule.OddEvenFill)
@@ -482,8 +502,40 @@ def _paint_quilt_groups(
             if not q_col.isValid():
                 q_col = QColor("#FFFFFF")
             q_col.setAlphaF(doc.quilting_overlay.opacity)
+            style = getattr(doc.quilting_overlay, "stitch_style", "running")
+            use_shadow = bool(
+                fabric_realism or getattr(doc.quilting_overlay, "show_stitch_shadow", True)
+            )
+            st_w = (
+                max(0.8, seam_line_px * 1.15)
+                if style == "triple_bean"
+                else max(0.6, seam_line_px * 0.8)
+            )
+            pen_style = Qt.PenStyle.SolidLine if style == "continuous" else Qt.PenStyle.DashLine
+            if use_shadow:
+                sh_col = QColor(15, 23, 42, 65)
+                sh_col.setAlphaF(doc.quilting_overlay.opacity * 0.45)
+                sh_pen = QPen(sh_col, st_w * 1.25, pen_style)
+                sh_pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+                painter.setBrush(Qt.BrushStyle.NoBrush)
+                painter.setPen(sh_pen)
+                d_px = max(0.7, seam_line_px * 0.65)
+                for poly in q_paths:
+                    for i in range(len(poly) - 1):
+                        painter.drawLine(
+                            QPointF(
+                                poly[i][0] * scale_px_per_in + d_px,
+                                poly[i][1] * scale_px_per_in + d_px,
+                            ),
+                            QPointF(
+                                poly[i + 1][0] * scale_px_per_in + d_px,
+                                poly[i + 1][1] * scale_px_per_in + d_px,
+                            ),
+                        )
+            q_pen = QPen(q_col, st_w, pen_style)
+            q_pen.setCapStyle(Qt.PenCapStyle.RoundCap)
             painter.setBrush(Qt.BrushStyle.NoBrush)
-            painter.setPen(QPen(q_col, max(0.6, seam_line_px * 0.8), Qt.PenStyle.DashLine))
+            painter.setPen(q_pen)
             for poly in q_paths:
                 for i in range(len(poly) - 1):
                     painter.drawLine(

@@ -550,22 +550,31 @@ def align_canvas_items(
     layer: Layer,
     selection: Sequence[tuple[str, str]],
     mode: AlignMode,
+    *,
+    canvas_bounds: RectBounds | None = None,
 ) -> int:
-    """Align 2+ selected Modular blocks or Freeform items along an edge or center line."""
-    if layer.locked or len(selection) < 2:
+    """Align 1 selected item to quilt canvas bounds, or 2+ items to their shared bounds."""
+    if layer.locked or not selection:
         return 0
     entries: list[tuple[str, str, RectBounds]] = []
     for kind, item_id in selection:
         r = item_bounds_in(layer, kind, item_id)
         if r is not None:
             entries.append((kind, item_id, r))
-    if len(entries) < 2:
+    if not entries:
         return 0
-
-    min_x = min(r.x for _, _, r in entries)
-    max_x = max(r.x + r.width for _, _, r in entries)
-    min_y = min(r.y for _, _, r in entries)
-    max_y = max(r.y + r.height for _, _, r in entries)
+    if len(entries) == 1:
+        if canvas_bounds is None:
+            return 0
+        min_x = canvas_bounds.x
+        max_x = canvas_bounds.x + canvas_bounds.width
+        min_y = canvas_bounds.y
+        max_y = canvas_bounds.y + canvas_bounds.height
+    else:
+        min_x = min(r.x for _, _, r in entries)
+        max_x = max(r.x + r.width for _, _, r in entries)
+        min_y = min(r.y for _, _, r in entries)
+        max_y = max(r.y + r.height for _, _, r in entries)
     mid_x = (min_x + max_x) * 0.5
     mid_y = (min_y + max_y) * 0.5
 

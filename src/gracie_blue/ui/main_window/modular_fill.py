@@ -309,9 +309,9 @@ class MainWindowModularFillMixin:
         return len(created)
 
     def align_selected_canvas_items(self, mode: str) -> int:
-        """Align or evenly distribute 2+ selected Modular blocks or Freeform items."""
+        """Align 1+ selected item(s) (1 = quilt canvas bounds) or distribute 3+ items."""
         multi = self.canvas.selected_freeform_items
-        if len(multi) < 2:
+        if not multi:
             return 0
         layer_id = multi[0][0]
         try:
@@ -329,8 +329,11 @@ class MainWindowModularFillMixin:
             moved = distribute_canvas_items(layer, pairs, "vertical")
             label = "Distribute Vertically"
         else:
+            from gracie_blue.models import RectBounds
+
             align_mode: AlignMode = mode  # type: ignore[assignment]
-            moved = align_canvas_items(layer, pairs, align_mode)
+            cb = RectBounds(0.0, 0.0, self._document.width_in, self._document.height_in)
+            moved = align_canvas_items(layer, pairs, align_mode, canvas_bounds=cb)
             label = f"Align ({mode})"
         if moved > 0:
             self._mark_modified_and_redraw(label)

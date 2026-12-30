@@ -26,6 +26,12 @@ from gracie_blue.ui.textures import average_image_hex
 IMAGE_FILE_FILTER = (
     "Fabric Swatch Images (*.png *.jpg *.jpeg *.webp *.bmp *.tif *.tiff);;All Files (*)"
 )
+REFERENCE_FILE_FILTER = (
+    "Images & PDF Patterns (*.png *.jpg *.jpeg *.webp *.bmp *.tif *.tiff *.pdf);;"
+    "PDF Files (*.pdf);;"
+    "Images (*.png *.jpg *.jpeg *.webp *.bmp *.tif *.tiff);;"
+    "All Files (*)"
+)
 
 
 class AddFabricDialog(QDialog):

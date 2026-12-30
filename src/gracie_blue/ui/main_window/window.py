@@ -273,11 +273,13 @@ class MainWindow(
         # Connect floating Design Wall overlay pill
         dw_bar = self.canvas_container.design_wall_bar
         dw_bar.grayscale_toggled.connect(self.action_toggle_grayscale.setChecked)
+        dw_bar.realism_toggled.connect(self.action_toggle_realism.setChecked)
         dw_bar.grid_toggled.connect(self.action_toggle_grid.setChecked)
         dw_bar.fit_requested.connect(self.canvas.fit_quilt_in_view)
         dw_bar.step_back_requested.connect(self._step_back_design_wall)
         dw_bar.exit_requested.connect(self.toggle_canvas_focus)
         self.action_toggle_grayscale.toggled.connect(self._sync_design_wall_bar)
+        self.action_toggle_realism.toggled.connect(self._sync_design_wall_bar)
         self.action_toggle_grid.toggled.connect(self._sync_design_wall_bar)
 
         # Connect canvas signals
@@ -316,6 +318,10 @@ class MainWindow(
             self._on_canvas_freeform_multi_selected
         )
         self.canvas.freeform_group_moved.connect(self._on_canvas_freeform_group_moved)
+        self.canvas.fussy_loupe_updated.connect(self._on_canvas_fussy_loupe_updated)
+        self.canvas.fussy_loupe_dialog_requested.connect(
+            self._on_canvas_fussy_loupe_dialog_requested
+        )
         self.canvas.freeform_multi_delete_requested.connect(self.delete_freeform_items)
         self.canvas.grid_cells_delete_requested.connect(self._clear_cells)
 

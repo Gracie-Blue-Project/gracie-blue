@@ -22,11 +22,11 @@ Gracie Blue's goals are simple:
 
 ## How It Was Built (Honest Development Notes)
 
-Gracie Blue is an independent, human-directed project developed heavily in collaboration with **AI coding agents**, using **Python 3.13**, **PySide6 (Qt)**, **Pillow**, **NumPy**, **Shapely**, and **SQLite**.
+Gracie Blue is an independent, human-directed project developed heavily in collaboration with **AI coding agents**, using **Python 3.13**, **PySide6 (Qt / QtPdf)**, **Pillow**, **NumPy**, **Shapely**, **OpenCV (`opencv-python-headless`)**, and **SQLite**.
 
 It is important to be upfront about what that means today:
 
-- **Fast breadth, active polish:** Using AI agents under human direction made it possible for a small effort to build a wide feature set quickly, backed by an automated `pytest` suite (440+ tests) and `ruff` linting.
+- **Fast breadth, active polish:** Using AI agents under human direction made it possible for a small effort to build a wide feature set quickly, backed by an automated `pytest` suite (460+ tests) and `ruff` linting.
 - **Expect rough edges:** Gracie Blue is **early beta software**, not a decades-old commercial suite. UI ergonomics, dialogs, edge-case geometry, and specialty cutting math are still being refined as real people test them.
 - **Verify before you cut:** Automated tests catch regressions in math and UI state, not every real-world quilting nuance. Always inspect printed 1:1 templates (with the ruler/calibration check) and double-check yardage/cutting counts before cutting expensive fabric.
 
@@ -42,8 +42,9 @@ Feedback, bug reports, and "this workflow feels clunky" notes from actual quilte
   - **Block Designer Studio:** Straight and Bezier curved drafting, **5 precision drafting grids** (Rectangular, Physical Inch, 45° Octagonal, Polar, 60° Isometric), **layered magnetic snaps** (vertices, intersections, midpoints/thirds, ruler guides, construction lines & compass circles, `Alt` suspend, `Shift` angle lock, numeric type-while-dragging HUD), vertex editing & parallel seam offset, sub-unit stamps (`HST`, `QST`, `FG`, Square-in-Square, Hourglass, Strip Set) with span drag, 8 symmetry modes, sewability warning overlay, SVG import, and live `2×2` / `3×3` previews.
   - **FPP Designer Workshop:** Straight-line Foundation Paper Piecing with live zero-Y-seam checks, automatic & **manual click-to-order sewing sequence**, **5 precision drafting grids**, layered snaps, construction lines/circles, parallel seam offset & zero-Y-seam parallel seam sliding, one-click section splitting, `Rotate 4` & `8-Way Oct` symmetry, reference photo tracing with **Sobel edge-detection overlay**, and mirrored 1:1 PDF templates with seam allowances.
   - **Appliqué Motif Designer:** Dedicated vector cubic-Bezier motif studio with symmetry, starter motifs, and needle-turn appliqué template export.
-  - **Fabric Library Studio & Swatch Importer:** Local library (`library.db`) with brand/tag/stash search, swatch crop box, manual scale or automatic ruler detection & cropping, zoomable thumbnails and tile repeat previews, color/value map, side-by-side 2×2 block auditioning, and **Reusable Color Palettes & Palette-to-Colorway comparisons**.
-- **Sewing-Room Tools & Exports:** Live yardage estimates, visual 42" WOF strip cutting diagrams, interactive Cutting Mat Checklists, Personal Stash tracking & Stash Planner, **Pre-Flight Quilt Check**, Photo-to-Quilt / Photo-to-FPP wizards, Colorways, History timeline with pinned named snapshots, and **PNG / SVG / Summary PDF / Tiled 1:1 Template PDF / Mirrored FPP PDF / Nested SVG & DXF Cut-Sheet** exports (for Cricut, Silhouette, and laser cutters).
+  - **Fabric Library Studio & Swatch Importer:** Local library (`library.db`) with brand/tag/stash search, swatch crop box, manual scale, automatic ruler detection & cropping, **OpenCV Auto-Flatten** (cutting-mat grid & 4-corner perspective unwarp), zoomable thumbnails and tile repeat previews, color/value map, side-by-side 2×2 block auditioning, **126-swatch Studio Solid Color Cards & CSV/JSON importer**, and **Reusable Color Palettes & Palette-to-Colorway comparisons**.
+- **Signature Quilter Workflow & Realism:** **Fabric & Seam Visual Realism** (`Ctrl+Shift+T` cotton weave texture, pressed-seam bevels, running/continuous/triple-bean stitch styles & dimple shadows), **Main-Canvas Smart Guides** with physical-inch distance callouts and single-item align-to-canvas, **Interactive On-Canvas Fussy-Cut Loupe** (hover print ring, drag pan, wheel scale / `Shift+Wheel` rotate, 4×/6×/8× kaleidoscope preview), **1-Click Sketch-to-Fabric Matcher** (OKLab ΔE ranking, stash sufficiency filter & shopping list), and **Direct Multi-Page PDF Pattern Import** (`QtPdf` at exact `1:1` physical scale into Reference Tracing Layers, FPP Designer, and Block Designer).
+- **Sewing-Room Tools & Exports:** Live yardage estimates with **Smart Rotary Sub-Cut Math** (2-at-a-time HST / Magic 8, 4-at-a-time No-Waste Flying Geese, Hourglass QST & WOF strip-sets), visual 42" WOF strip cutting diagrams, interactive Cutting Mat Checklists, Personal Stash tracking & Stash Planner, **Pre-Flight Quilt Check**, Photo-to-Quilt / Photo-to-FPP wizards, Colorways, History timeline with pinned named snapshots, and **PNG / SVG / Summary PDF / Tiled 1:1 Template PDF / Mirrored FPP PDF / Nested SVG & DXF Cut-Sheet** exports (for Cricut, Silhouette, and laser cutters).
 
 ---
 
@@ -106,7 +107,7 @@ QT_QPA_PLATFORM=offscreen uv run pytest -q
 
 - **Software License:** Gracie Blue is licensed under the **[GNU General Public License v3.0](LICENSE)** (`GPL-3.0-or-later`). You may use Gracie Blue freely for personal, educational, or commercial quilting work. Any distributed modifications or derivative software must remain open source under the same GPLv3 terms so improvements stay free for everyone.
 - **Your Quilts & Artwork Belong 100% to You:** See [NOTICE](NOTICE). Any quilts, `.gracie` project files, block designs, exported PNG/SVG artwork, and printed PDFs you create with Gracie Blue belong entirely to you — you may freely share, exhibit, teach with, or sell physical quilts and patterns you design yourself.
-- **Third-Party Libraries:** See [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md) for PySide6 (Qt / LGPLv3), Pillow, NumPy, and Shapely notices.
+- **Third-Party Libraries:** See [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md) for PySide6 (Qt / QtPdf / LGPLv3), Pillow, NumPy, Shapely, and OpenCV notices.
 
 ---
 

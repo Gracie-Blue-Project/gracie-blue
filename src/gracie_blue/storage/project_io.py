@@ -845,6 +845,8 @@ def _serialize_quilting_overlay(spec: QuiltingOverlaySpec) -> dict[str, Any]:
         "thread_color_hex": spec.thread_color_hex,
         "opacity": spec.opacity,
         "angle_deg": spec.angle_deg,
+        "stitch_style": spec.stitch_style,
+        "show_stitch_shadow": spec.show_stitch_shadow,
     }
 
 
@@ -858,6 +860,8 @@ def _deserialize_quilting_overlay(data: dict[str, Any] | None) -> QuiltingOverla
         thread_color_hex=str(data.get("thread_color_hex", "#FFFFFF")),
         opacity=float(data.get("opacity", 0.65)),
         angle_deg=float(data.get("angle_deg", 45.0)),
+        stitch_style=data.get("stitch_style", "running"),
+        show_stitch_shadow=bool(data.get("show_stitch_shadow", True)),
     )
 
 

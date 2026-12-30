@@ -171,6 +171,7 @@ class DesignWallOverlayBar(QFrame):
     """Floating bottom pill shown in Design Wall Mode for quick value & step-back checks."""
 
     grayscale_toggled = Signal(bool)
+    realism_toggled = Signal(bool)
     grid_toggled = Signal(bool)
     fit_requested = Signal()
     step_back_requested = Signal()
@@ -191,6 +192,14 @@ class DesignWallOverlayBar(QFrame):
         self.grayscale_btn.setProperty("compact", True)
         self.grayscale_btn.setToolTip("Toggle Grayscale / Value Check (Ctrl+Shift+G)")
         self.grayscale_btn.toggled.connect(self.grayscale_toggled.emit)
+
+        self.realism_btn = QPushButton("Realism")
+        self.realism_btn.setCheckable(True)
+        self.realism_btn.setProperty("compact", True)
+        self.realism_btn.setToolTip(
+            "Toggle Fabric Cotton Weave & Pressed-Seam Realism (Ctrl+Shift+T)"
+        )
+        self.realism_btn.toggled.connect(self.realism_toggled.emit)
 
         self.grid_btn = QPushButton("Grid")
         self.grid_btn.setCheckable(True)
@@ -218,6 +227,7 @@ class DesignWallOverlayBar(QFrame):
 
         layout.addWidget(self.title_label)
         layout.addWidget(self.grayscale_btn)
+        layout.addWidget(self.realism_btn)
         layout.addWidget(self.grid_btn)
         layout.addWidget(self.fit_btn)
         layout.addWidget(self.step_back_btn)
@@ -234,14 +244,19 @@ class DesignWallOverlayBar(QFrame):
             f"}}"
         )
 
-    def sync_state(self, *, grayscale: bool, grid_visible: bool) -> None:
+    def sync_state(
+        self, *, grayscale: bool, grid_visible: bool, realism: bool = False
+    ) -> None:
         self.grayscale_btn.blockSignals(True)
+        self.realism_btn.blockSignals(True)
         self.grid_btn.blockSignals(True)
         try:
             self.grayscale_btn.setChecked(bool(grayscale))
+            self.realism_btn.setChecked(bool(realism))
             self.grid_btn.setChecked(bool(grid_visible))
         finally:
             self.grayscale_btn.blockSignals(False)
+            self.realism_btn.blockSignals(False)
             self.grid_btn.blockSignals(False)
 
 

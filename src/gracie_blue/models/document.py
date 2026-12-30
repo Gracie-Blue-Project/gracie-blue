@@ -19,6 +19,12 @@ QUILTING_PATTERNS: tuple[QuiltingPattern, ...] = (
     "echo",
     "stipple",
 )
+QuiltingStitchStyle = Literal["running", "continuous", "triple_bean"]
+QUILTING_STITCH_STYLES: tuple[QuiltingStitchStyle, ...] = (
+    "running",
+    "continuous",
+    "triple_bean",
+)
 CURRENT_SCHEMA_VERSION = 1
 
 
@@ -51,13 +57,18 @@ class QuiltingOverlaySpec:
     thread_color_hex: str = "#FFFFFF"
     opacity: float = 0.65
     angle_deg: float = 45.0
+    stitch_style: QuiltingStitchStyle = "running"
+    show_stitch_shadow: bool = True
 
     def __post_init__(self) -> None:
         if self.pattern not in QUILTING_PATTERNS:
             raise ValueError(f"Unsupported quilting pattern: {self.pattern!r}.")
+        if self.stitch_style not in QUILTING_STITCH_STYLES:
+            raise ValueError(f"Unsupported quilting stitch_style: {self.stitch_style!r}.")
         self.spacing_in = max(0.25, min(12.0, float(self.spacing_in)))
         self.opacity = max(0.05, min(1.0, float(self.opacity)))
         self.angle_deg = float(self.angle_deg) % 180.0
+        self.show_stitch_shadow = bool(self.show_stitch_shadow)
 
 
 @dataclass

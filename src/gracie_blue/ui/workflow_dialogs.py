@@ -271,6 +271,21 @@ class QuiltingOverlayDialog(QDialog):
         self.pattern_combo.setCurrentIndex(p_idx if p_idx >= 0 else 0)
         self.pattern_combo.currentIndexChanged.connect(self._emit_live)
 
+        self.stitch_style_combo = QComboBox()
+        for label, st in (
+            ("Running Stitch (Dashed)", "running"),
+            ("Continuous Line", "continuous"),
+            ("Triple / Bean Stitch", "triple_bean"),
+        ):
+            self.stitch_style_combo.addItem(label, st)
+        s_idx = self.stitch_style_combo.findData(initial_spec.stitch_style)
+        self.stitch_style_combo.setCurrentIndex(s_idx if s_idx >= 0 else 0)
+        self.stitch_style_combo.currentIndexChanged.connect(self._emit_live)
+
+        self.show_shadow_check = QCheckBox("Subtle Stitch Dimple Shadow")
+        self.show_shadow_check.setChecked(initial_spec.show_stitch_shadow)
+        self.show_shadow_check.toggled.connect(self._emit_live)
+
         self.spacing_spin = QDoubleSpinBox()
         self.spacing_spin.setRange(0.25, 12.0)
         self.spacing_spin.setSingleStep(0.25)
@@ -305,10 +320,12 @@ class QuiltingOverlayDialog(QDialog):
         self._form = form
         self._op_row = op_row
         form.addRow("Stitch Pattern:", self.pattern_combo)
+        form.addRow("Stitch Style:", self.stitch_style_combo)
         form.addRow("Stitch Spacing:", self.spacing_spin)
         form.addRow("Line Angle:", self.angle_spin)
         form.addRow("Thread Color:", self.thread_color_btn)
         form.addRow("Thread Opacity:", op_row)
+        form.addRow("", self.show_shadow_check)
 
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Close)
         buttons.rejected.connect(self.accept)
@@ -341,9 +358,11 @@ class QuiltingOverlayDialog(QDialog):
         angle_on = on and pat in ("matchstick", "crosshatch")
         for field, enabled in (
             (self.pattern_combo, on),
+            (self.stitch_style_combo, on),
             (self.spacing_spin, on),
             (self.angle_spin, angle_on),
             (self.thread_color_btn, on),
+            (self.show_shadow_check, on),
         ):
             field.setEnabled(enabled)
             lbl = self._form.labelForField(field)
@@ -358,6 +377,7 @@ class QuiltingOverlayDialog(QDialog):
 
     def build_spec(self) -> QuiltingOverlaySpec:
         pat: QuiltingPattern = str(self.pattern_combo.currentData() or "crosshatch")  # type: ignore[assignment]
+        st = str(self.stitch_style_combo.currentData() or "running")
         return QuiltingOverlaySpec(
             enabled=self.enabled_check.isChecked(),
             pattern=pat,
@@ -365,6 +385,8 @@ class QuiltingOverlayDialog(QDialog):
             thread_color_hex=self._thread_color.name().upper(),
             opacity=self.opacity_slider.value() / 100.0,
             angle_deg=self.angle_spin.value(),
+            stitch_style=st,  # type: ignore[arg-type]
+            show_stitch_shadow=self.show_shadow_check.isChecked(),
         )
 
     def _emit_live(self) -> None:

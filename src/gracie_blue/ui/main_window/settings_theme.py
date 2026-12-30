@@ -293,6 +293,7 @@ class MainWindowSettingsMixin:
         self.canvas_container.design_wall_bar.sync_state(
             grayscale=self.action_toggle_grayscale.isChecked(),
             grid_visible=self.action_toggle_grid.isChecked(),
+            realism=self.action_toggle_realism.isChecked(),
         )
 
     def _step_back_design_wall(self) -> None:

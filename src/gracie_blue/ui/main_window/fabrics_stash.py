@@ -26,11 +26,11 @@ from gracie_blue.operations import (
 )
 from gracie_blue.ui.color_harmony_dialog import HeroPaletteDialog
 from gracie_blue.ui.dialogs import (
+    SketchMatcherDialog,
     create_new_quilt_document,
 )
 from gracie_blue.ui.fabric_color_picker import (
     MatchClosestFabricsDialog,
-    QuiltSketchMatchDialog,
 )
 from gracie_blue.ui.stash_dialog import StashManagerDialog
 from gracie_blue.ui.stash_planner_dialog import SmartStashPlannerDialog
@@ -346,30 +346,28 @@ class MainWindowFabricsStashMixin:
         self.statusBar().showMessage(f"Selected closest fabric: {matched.name}", 3000)
 
     def _on_match_quilt_sketch_colors(self) -> None:
-        dialog = QuiltSketchMatchDialog(
-            doc=self._document,
+        dialog = SketchMatcherDialog(
+            self._document,
             library_fabrics=self._library_repo.list_fabrics(),
-            stash_ids=self._library_repo.stash_fabric_ids(),
-            dark_mode=self.current_theme == "dark",
+            stash_yards_by_lib_id=self._library_repo.stash_summary_by_fabric(),
             parent=self,
         )
-        if dialog.exec() != QuiltSketchMatchDialog.DialogCode.Accepted:
+        if dialog.exec() != SketchMatcherDialog.DialogCode.Accepted:
             return
-        replacements = dialog.chosen_replacements()
-        if not replacements:
-            return
-        total_changed = 0
-        for old_fid, matched_fab in replacements.items():
-            new_key = self._ensure_document_fabric_key(matched_fab)
-            if new_key != old_fid:
-                total_changed += swap_fabric_in_document(
-                    self._document, old_fid, new_key
-                ).changed_count
-        if total_changed:
-            self.canvas.rebuild()
-            self._mark_modified("Match Sketch Colors to Fabrics")
+        if dialog.matched_solids_to_save:
+            existing_sigs = {
+                (f.name.lower(), (f.manufacturer or "").lower(), f.color_hex.upper())
+                for f in self._library_repo.list_fabrics()
+            }
+            for fab in dialog.matched_solids_to_save:
+                sig = (fab.name.lower(), (fab.manufacturer or "").lower(), fab.color_hex.upper())
+                if sig not in existing_sigs:
+                    self.add_fabric_to_library(fab)
+                    existing_sigs.add(sig)
+        if dialog.replacements_applied > 0:
+            self._mark_modified_and_redraw("Match Sketch Colors to Fabrics")
             self.statusBar().showMessage(
-                f"Matched {len(replacements)} sketch color(s) across {total_changed} patch(es)",
+                f"Matched {dialog.replacements_applied} sketch color(s) to real fabrics.",
                 4000,
             )
 

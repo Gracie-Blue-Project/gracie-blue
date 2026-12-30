@@ -47,6 +47,12 @@ from gracie_blue.storage.motif_io import (
     export_motif_pack,
     import_motif_pack,
 )
+from gracie_blue.storage.pdf_import import (
+    PdfPageSpec,
+    inspect_pdf_pages,
+    render_pdf_page_to_png,
+    render_pdf_page_to_qimage,
+)
 from gracie_blue.storage.project_io import (
     deserialize_document,
     document_from_json,
@@ -61,6 +67,13 @@ from gracie_blue.storage.session import (
     AutosaveManager,
     RecentFilesStore,
     default_data_dir,
+)
+from gracie_blue.storage.solid_color_cards import (
+    SolidCardSwatch,
+    builtin_solid_color_cards,
+    format_delta_e_badge,
+    load_solid_color_card_file,
+    rank_closest_fabrics_oklab,
 )
 from gracie_blue.storage.swatches import (
     SUPPORTED_SWATCH_EXTENSIONS,
@@ -101,8 +114,10 @@ __all__ = [
     "MOTIF_PACK_SCHEMA_VERSION",
     "PAGE_DIMENSIONS_IN",
     "PdfPageSizeName",
+    "PdfPageSpec",
     "RecentFilesStore",
     "SUPPORTED_SWATCH_EXTENSIONS",
+    "SolidCardSwatch",
     "SvgAppliqueShape",
     "SwatchFilenameMetadata",
     "SwatchStore",
@@ -113,6 +128,7 @@ __all__ = [
     "build_cut_sheet_svg",
     "build_fpp_assembly_instructions",
     "build_quilt_svg",
+    "builtin_solid_color_cards",
     "builtin_starter_blocks",
     "builtin_starter_fabrics",
     "builtin_starter_fpp_patterns",
@@ -141,6 +157,7 @@ __all__ = [
     "export_specialty_templates_pdf",
     "export_tiled_pdf",
     "extract_blocks_from_project",
+    "format_delta_e_badge",
     "import_applique_from_svg",
     "import_applique_from_svg_text",
     "import_block_from_svg",
@@ -150,14 +167,19 @@ __all__ = [
     "import_fpp_pack",
     "import_motif_pack",
     "import_solids_file",
+    "inspect_pdf_pages",
     "is_portable_project",
     "load_project",
+    "load_solid_color_card_file",
     "parse_solids_csv",
     "parse_solids_json",
     "parse_swatch_filename_metadata",
     "perspective_straighten_image",
     "prepare_swatch_image",
+    "rank_closest_fabrics_oklab",
     "read_image_dpi_scale_in",
+    "render_pdf_page_to_png",
+    "render_pdf_page_to_qimage",
     "save_portable_project",
     "save_project",
     "serialize_document",

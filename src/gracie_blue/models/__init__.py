@@ -25,6 +25,7 @@ from gracie_blue.models.document import (
     CURRENT_SCHEMA_VERSION,
     DEFAULT_CANVAS_COLOR_HEX,
     QUILTING_PATTERNS,
+    QUILTING_STITCH_STYLES,
     CanvasBackgroundMode,
     CanvasBackgroundSpec,
     ColorwayVariation,
@@ -33,6 +34,7 @@ from gracie_blue.models.document import (
     QuiltDocument,
     QuiltingOverlaySpec,
     QuiltingPattern,
+    QuiltingStitchStyle,
     cutting_strip_key,
 )
 from gracie_blue.models.layers import (
@@ -134,6 +136,7 @@ __all__ = [
     "PIECED_QUILT_SYMMETRIES",
     "PIECED_QUILT_SYMMETRY_LABELS",
     "QUILTING_PATTERNS",
+    "QUILTING_STITCH_STYLES",
     "STASH_CUT_KINDS",
     "STASH_CUT_LABELS",
     "STASH_CUT_PRESETS",
@@ -188,6 +191,7 @@ __all__ = [
     "QuiltDocument",
     "QuiltingOverlaySpec",
     "QuiltingPattern",
+    "QuiltingStitchStyle",
     "RectBounds",
     "ReferenceLayer",
     "StashCutKind",

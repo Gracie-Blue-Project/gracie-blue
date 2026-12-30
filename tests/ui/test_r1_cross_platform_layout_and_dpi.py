@@ -5,8 +5,8 @@ from __future__ import annotations
 from collections.abc import Callable
 from pathlib import Path
 
-from PySide6.QtCore import Qt
-from PySide6.QtGui import QFont
+from PySide6.QtCore import QSizeF, Qt
+from PySide6.QtGui import QFont, QPageSize, QPainter, QPdfWriter
 from PySide6.QtWidgets import (
     QApplication,
     QDialog,
@@ -27,6 +27,8 @@ from gracie_blue.ui.colorways_studio import ColorwaysDialog
 from gracie_blue.ui.cutter_export_dialog import ExportCutterSheetsDialog
 from gracie_blue.ui.designer_common import fit_dialog_to_screen
 from gracie_blue.ui.dialogs.export_pdf import ExportPdfDialog
+from gracie_blue.ui.dialogs.pdf_page_picker import PdfPagePickerDialog
+from gracie_blue.ui.dialogs.sketch_matcher_dialog import SketchMatcherDialog
 from gracie_blue.ui.dialogs.yardage import YardageDialog
 from gracie_blue.ui.fabric_manager.dialog import FabricManagerDialog
 from gracie_blue.ui.fpp_designer.dialog import FPPDesignerDialog
@@ -170,6 +172,13 @@ def test_all_studio_dialogs_fit_1280x720_without_inspector_cropping(
     for idx, piece in enumerate(st.pieces):
         st.assign_section(piece.piece_id, ("A", "B")[idx])
 
+    sample_pdf = tmp_path / "r1_sample.pdf"
+    writer = QPdfWriter(str(sample_pdf))
+    writer.setPageSize(QPageSize(QSizeF(8.5, 11.0), QPageSize.Unit.Inch))
+    p = QPainter(writer)
+    p.drawRect(36, 36, 200, 200)
+    p.end()
+
     factories: list[tuple[str, Callable[[], QDialog]]] = [
         (
             "FPPDesignerDialog",
@@ -191,6 +200,8 @@ def test_all_studio_dialogs_fit_1280x720_without_inspector_cropping(
         ("ColorwaysDialog", lambda: ColorwaysDialog(doc, library_repo=db)),
         ("PaletteBuilderDialog", lambda: PaletteBuilderDialog(db, document=doc)),
         ("ExportPdfDialog", lambda: ExportPdfDialog(doc)),
+        ("SketchMatcherDialog", lambda: SketchMatcherDialog(doc, library_fabrics=fabrics)),
+        ("PdfPagePickerDialog", lambda: PdfPagePickerDialog(sample_pdf)),
     ]
 
     base_sheet = build_studio_stylesheet("light")

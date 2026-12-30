@@ -21,12 +21,13 @@ from gracie_blue.models import (
     is_sketch_fabric,
     make_sketch_fabric,
 )
+from gracie_blue.storage.pdf_import import render_pdf_page_to_png
 from gracie_blue.ui.designer_common import (
     MAX_QUICK_SLOT_CHIPS,
     slot_default_color_hex,
     slot_default_name,
 )
-from gracie_blue.ui.dialogs import IMAGE_FILE_FILTER
+from gracie_blue.ui.dialogs import REFERENCE_FILE_FILTER, prompt_pdf_reference
 from gracie_blue.ui.fabric_color_picker import FabricColorPickerDialog, MatchClosestFabricsDialog
 from gracie_blue.ui.fpp_designer.tools import (
     FPPEditorTool,
@@ -457,15 +458,27 @@ class FPPDialogActionsMixin:
 
     def _on_load_ref_photo(self) -> None:
         selected, _ = QFileDialog.getOpenFileName(
-            self, "Select Reference Tracing Photo", "", IMAGE_FILE_FILTER
+            self, "Select Reference Tracing Photo or PDF", "", REFERENCE_FILE_FILTER
         )
-        if selected:
-            self.load_reference_photo(selected)
+        if not selected:
+            return
+        if Path(selected).suffix.lower() == ".pdf":
+            res = prompt_pdf_reference(selected, show_true_scale_option=False, parent=self)
+            if res is None:
+                return
+            selected = str(res[0])
+        self.load_reference_photo(selected)
 
-    def load_reference_photo(self, path: str) -> bool:
-        """Load an unmodified reference photo and enter free Adjust Photo mode before cropping."""
+    def load_reference_photo(
+        self, path: str, *, page_index: int = 0, dpi: int = 250
+    ) -> bool:
+        """Load a reference photo (or rasterized PDF page) and enter Adjust Photo mode."""
+        target_path = path
+        if Path(path).suffix.lower() == ".pdf":
+            png_path, _, _ = render_pdf_page_to_png(path, page_index=page_index, dpi=dpi)
+            target_path = str(png_path)
         ok = self.canvas.load_reference_image(
-            path, opacity=self.ref_opacity_slider.value() / 100.0
+            target_path, opacity=self.ref_opacity_slider.value() / 100.0
         )
         if ok:
             self.ref_section.set_expanded(True)

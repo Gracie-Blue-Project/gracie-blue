@@ -120,6 +120,12 @@ from gracie_blue.operations.pattern_engine import (
     fill_strip_grid_from_palette,
     sequence_block_index,
 )
+from gracie_blue.operations.perspective_unwarp import (
+    DetectedQuad,
+    detect_perspective_quad_opencv,
+    order_quad_corners,
+    unwarp_perspective_opencv,
+)
 from gracie_blue.operations.photo_quilt import (
     FocusRegion,
     FPPSectionLayout,
@@ -163,6 +169,18 @@ from gracie_blue.operations.recolor import (
     resolve_target_fabric,
     swap_fabric_in_document,
     swap_fabric_in_layer,
+)
+from gracie_blue.operations.rotary_subcuts import (
+    RotarySubcutRecommendation,
+    RotarySubcutUnitKind,
+    analyze_rotary_subcuts,
+    format_rotary_subcuts_text,
+)
+from gracie_blue.operations.sketch_matcher import (
+    SketchColorMatchRow,
+    apply_sketch_fabric_replacements,
+    build_sketch_match_plan,
+    format_fabric_shopping_list,
 )
 from gracie_blue.operations.stash import (
     STASH_STATUS_LABELS,
@@ -299,6 +317,8 @@ __all__ = [
     "SCRAPPY_CYCLE_LABELS",
     "SCRAPPY_CYCLE_MODES",
     "SKETCH_COLOR_PALETTE",
+    "RotarySubcutRecommendation",
+    "RotarySubcutUnitKind",
     "STASH_STATUS_LABELS",
     "STRIP_FILL_MODES",
     "STRIP_FILL_MODE_LABELS",
@@ -311,6 +331,7 @@ __all__ = [
     "ValueDistribution",
     "WofStripLayout",
     "add_layer_to_group",
+    "analyze_rotary_subcuts",
     "align_canvas_items",
     "apply_colorway",
     "apply_fpp_piece_override",
@@ -348,7 +369,13 @@ __all__ = [
     "deduct_quilt_from_stash",
     "delete_colorway",
     "detect_layer_overlaps",
+    "apply_sketch_fabric_replacements",
+    "build_sketch_match_plan",
+    "format_fabric_shopping_list",
+    "SketchColorMatchRow",
+    "DetectedQuad",
     "display_to_inches",
+    "detect_perspective_quad_opencv",
     "distribute_canvas_items",
     "duplicate_layer_group",
     "estimate_yardage",
@@ -365,6 +392,7 @@ __all__ = [
     "find_eligible_stash_fabrics",
     "find_sketch_fabrics_in_document",
     "format_length",
+    "format_rotary_subcuts_text",
     "format_yardage_fraction",
     "generate_photo_fpp_pattern",
     "generate_photo_mosaic_quilt",
@@ -376,6 +404,7 @@ __all__ = [
     "move_layer_group_in_stack",
     "offset_cut_geometry",
     "oklab_dist_sq",
+    "order_quad_corners",
     "parse_cell_key",
     "parse_stash_shorthand",
     "paste_canvas_items",
@@ -406,4 +435,5 @@ __all__ = [
     "ungroup_layers",
     "unit_label",
     "unit_suffix",
+    "unwarp_perspective_opencv",
 ]

@@ -71,6 +71,7 @@ class FussyCutWindowCanvas(QWidget):
         self._dark_mode = dark_mode
         self._show_seam_allowance: bool = True
         self._show_crosshair: bool = True
+        self._kaleidoscope_mode: str = "single"
 
         # Center the patch polygon around local (0, 0) in inches
         cx, cy = polygon_bounds_center(patch_points_in)
@@ -118,6 +119,67 @@ class FussyCutWindowCanvas(QWidget):
         self._show_crosshair = bool(visible)
         self.update()
 
+    def set_kaleidoscope_mode(self, mode: str) -> None:
+        """Set live repeat preview: single | mirror_4 | spin_4 | kaleid_6 | kaleid_8."""
+        self._kaleidoscope_mode = mode if mode in (
+            "single",
+            "mirror_4",
+            "spin_4",
+            "kaleid_6",
+            "kaleid_8",
+        ) else "single"
+        self.update()
+
+    def _paint_kaleidoscope_preview(
+        self, painter: QPainter, cx: float, cy: float, ppi: float, brush: QBrush
+    ) -> None:
+        from gracie_blue.ui.canvas.fussy_loupe import build_kaleidoscope_wedge_points
+
+        mode = self._kaleidoscope_mode
+        if mode == "single":
+            return
+        center = QPointF(cx, cy)
+        radius = min(self.width(), self.height()) * 0.42
+        # Dark matte backdrop behind radial block preview
+        painter.fillRect(QRectF(self.rect()), QColor(17, 24, 39, 215))
+        if mode in ("mirror_4", "spin_4"):
+            half = radius * 0.72
+            quad = QRectF(0.0, 0.0, half, half)
+            for idx in range(4):
+                painter.save()
+                painter.translate(cx, cy)
+                if mode == "spin_4":
+                    painter.rotate(idx * 90.0)
+                else:
+                    sx = -1.0 if idx in (1, 2) else 1.0
+                    sy = -1.0 if idx in (2, 3) else 1.0
+                    painter.scale(sx, sy)
+                painter.setClipRect(quad)
+                painter.translate(-cx * 0.0, -cy * 0.0)
+                painter.setBrush(brush)
+                painter.setPen(QPen(QColor(255, 255, 255, 160), 1.2))
+                painter.drawRect(quad)
+                painter.restore()
+            return
+        sides = 6 if mode == "kaleid_6" else 8
+        for i in range(sides):
+            wedge = build_kaleidoscope_wedge_points(center, radius, sides, i)
+            painter.save()
+            painter.translate(cx, cy)
+            if i % 2 == 1:
+                step_deg = 360.0 / sides
+                painter.rotate((i + 0.5) * step_deg)
+                painter.scale(-1.0, 1.0)
+                painter.rotate(-(i + 0.5) * step_deg)
+            painter.translate(-cx, -cy)
+            painter.setClipPolygon(wedge)
+            painter.setBrush(brush)
+            painter.fillRect(QRectF(self.rect()), brush)
+            painter.restore()
+            painter.setPen(QPen(QColor(255, 255, 255, 150), 1.0))
+            painter.setBrush(QColor(0, 0, 0, 0))
+            painter.drawPolygon(wedge)
+
     def _px_per_inch(self) -> float:
         span_in = max(self._patch_w_in, self._patch_h_in) + 2.0 * self._seam_allowance_in
         avail_px = min(self.width(), self.height()) * 0.56
@@ -141,6 +203,14 @@ class FussyCutWindowCanvas(QWidget):
             fussy_cut=self._transform,
             anchor_in=anchor_in,
         )
+        if self._kaleidoscope_mode != "single":
+            self._paint_kaleidoscope_preview(painter, cx, cy, ppi, brush)
+            pal = get_studio_palette("dark" if self._dark_mode else "light")
+            painter.setPen(QPen(QColor(pal.border_strong), 1.0))
+            painter.setBrush(QColor(0, 0, 0, 0))
+            painter.drawRect(rect.adjusted(0.5, 0.5, -0.5, -0.5))
+            painter.end()
+            return
         painter.fillRect(rect, brush)
 
         # If this fabric is currently a solid color (no print image), draw a subtle mockup motif
@@ -508,6 +578,28 @@ class FussyCutDialog(QDialog):
         scope_col.addWidget(scope_lbl)
         scope_col.addWidget(self.apply_scope_combo)
         right_layout.addLayout(scope_col)
+
+        # Live Kaleidoscope / Stack-n-Whack repeat preview
+        kal_col = QVBoxLayout()
+        kal_lbl = QLabel("Repeat Preview:")
+        kal_lbl.setStyleSheet("font-weight: 600;")
+        self.kaleidoscope_combo = QComboBox()
+        for lbl, mode in (
+            ("Single Patch Window", "single"),
+            ("4-Way Mirror Repeat", "mirror_4"),
+            ("4× Pinwheel Spin", "spin_4"),
+            ("6-Way Kaleidoscope (60°)", "kaleid_6"),
+            ("8-Way Kaleidoscope (45°)", "kaleid_8"),
+        ):
+            self.kaleidoscope_combo.addItem(lbl, mode)
+        self.kaleidoscope_combo.currentIndexChanged.connect(
+            lambda: self.preview.set_kaleidoscope_mode(
+                str(self.kaleidoscope_combo.currentData() or "single")
+            )
+        )
+        kal_col.addWidget(kal_lbl)
+        kal_col.addWidget(self.kaleidoscope_combo)
+        right_layout.addLayout(kal_col)
         right_layout.addStretch(1)
 
         # ---- Bottom Action Bar ----

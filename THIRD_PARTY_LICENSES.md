@@ -15,6 +15,14 @@ terms remain satisfied.
   `.dylib`, `.so`) inside the application directory rather than statically
   linked into a single monolithic binary, allowing users to inspect or replace
   those shared libraries in accordance with the LGPLv3.
+- **QtPdf / PDFium:** Built-in `PySide6.QtPdf` rendering support (backed by
+  PDFium under Apache-2.0 / BSD-3-Clause terms) is included dynamically for
+  direct PDF pattern page tracing.
+
+## OpenCV (`opencv-python-headless`)
+- **License:** Apache License 2.0 (Apache-2.0)
+- **Website:** https://opencv.org/
+- **Source Code:** https://github.com/opencv/opencv-python
 
 ## Pillow (Python Imaging Library Fork)
 - **License:** MIT-CMU (Historical Permission Notice and Disclaimer / Pillow License)

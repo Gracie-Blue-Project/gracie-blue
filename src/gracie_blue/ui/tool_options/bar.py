@@ -583,8 +583,9 @@ class ToolOptionsBar(ToolOptionsPagesMixin, QWidget):
             self.fill_row_selection_button.setVisible(is_modular_layer and count == 1)
             self.fill_col_selection_button.setVisible(is_modular_layer and count == 1)
             self.align_items_button.setVisible(
-                (is_freeform_layer or is_modular_layer) and count >= 2
+                (is_freeform_layer or is_modular_layer) and count >= 1
             )
+            self.align_items_button.setText("Align" if count >= 2 else "Align ▾")
             self.delete_freeform_button.setVisible(True)
             self.clear_selection_button.setEnabled(True)
         else:

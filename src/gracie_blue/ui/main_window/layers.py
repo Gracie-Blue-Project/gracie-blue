@@ -43,10 +43,12 @@ from gracie_blue.operations.layer_relationships import (
     detect_layer_overlaps,
     prune_empty_groups,
 )
+from gracie_blue.storage.pdf_import import render_pdf_page_to_png
 from gracie_blue.ui.dialogs import (
-    IMAGE_FILE_FILTER,
+    REFERENCE_FILE_FILTER,
     AddBorderDialog,
     AddGridLayerDialog,
+    PdfPagePickerDialog,
 )
 from gracie_blue.ui.fabric_color_picker import FabricColorPickerDialog
 from gracie_blue.ui.textures import load_swatch_pixmap
@@ -322,6 +324,48 @@ class MainWindowLayersMixin:
         self._mark_modified_and_redraw("Canvas Background Fabric")
         self._refresh_properties_panel()
 
+    def add_reference_from_pdf(
+        self,
+        pdf_path: Path | str,
+        *,
+        page_index: int = 0,
+        dpi: int = 250,
+        true_scale: bool = True,
+        name: str | None = None,
+        opacity: float = 0.45,
+        locked: bool = True,
+    ) -> ReferenceLayer:
+        """Render a PDF pattern page and add it as a ReferenceLayer (optionally 1:1 scale)."""
+        src = Path(pdf_path)
+        png_path, w_in, h_in = render_pdf_page_to_png(src, page_index=page_index, dpi=dpi)
+        layer_name = (
+            name.strip()
+            if name and name.strip()
+            else f"Reference — {src.stem} (p.{page_index + 1})"
+        )
+        if not true_scale:
+            return self.add_reference_layer(
+                png_path, name=layer_name, opacity=opacity, locked=locked
+            )
+        layer_id, _ = self._next_layer_id_and_name()
+        x_in = max(0.0, (self._document.width_in - w_in) / 2.0)
+        y_in = max(0.0, (self._document.height_in - h_in) / 2.0)
+        layer = ReferenceLayer(
+            id=layer_id,
+            name=layer_name,
+            locked=locked,
+            opacity=opacity,
+            image_path=str(png_path),
+            x_in=x_in,
+            y_in=y_in,
+            width_in=max(0.5, w_in),
+            height_in=max(0.5, h_in),
+        )
+        self._document.layers.insert(0, layer)
+        self._mark_modified_and_redraw(f"Add Reference Layer: {layer.name}")
+        self._refresh_layers_panel()
+        return layer
+
     def add_reference_layer(
         self,
         image_path: Path | str,
@@ -332,6 +376,10 @@ class MainWindowLayersMixin:
     ) -> ReferenceLayer:
         """Add a locked translucent ReferenceLayer fitted inside the quilt canvas for tracing."""
         path_obj = Path(image_path)
+        if path_obj.suffix.lower() == ".pdf":
+            return self.add_reference_from_pdf(
+                path_obj, page_index=0, name=name, opacity=opacity, locked=locked
+            )
         layer_id, _ = self._next_layer_id_and_name()
         w_in, h_in = self._document.width_in, self._document.height_in
         x_in, y_in = 0.0, 0.0
@@ -363,10 +411,21 @@ class MainWindowLayersMixin:
 
     def _on_add_reference_layer(self) -> None:
         selected, _ = QFileDialog.getOpenFileName(
-            self, "Select Reference Tracing Image", "", IMAGE_FILE_FILTER
+            self, "Select Reference Tracing Image or PDF", "", REFERENCE_FILE_FILTER
         )
-        if selected:
-            self.add_reference_layer(selected)
+        if not selected:
+            return
+        if Path(selected).suffix.lower() == ".pdf":
+            dlg = PdfPagePickerDialog(selected, show_true_scale_option=True, parent=self)
+            if dlg.exec() == PdfPagePickerDialog.DialogCode.Accepted:
+                self.add_reference_from_pdf(
+                    selected,
+                    page_index=dlg.selected_page_index,
+                    dpi=dlg.selected_dpi,
+                    true_scale=dlg.use_true_scale,
+                )
+            return
+        self.add_reference_layer(selected)
 
     def update_reference_layer(
         self,

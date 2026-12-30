@@ -494,6 +494,58 @@ def export_pattern_summary_pdf(
                     completed_cut_keys=done_cut_set,
                 )
                 cur_y += used_h + 6.0 * scale_pt
+
+        # ---- Optional Smart Rotary Sub-Cut & Speed-Piecing Shortcuts Page ----
+        from gracie_blue.operations.rotary_subcuts import analyze_rotary_subcuts
+
+        subcuts = analyze_rotary_subcuts(doc)
+        if subcuts:
+            writer.newPage()
+            total_pages += 1
+            painter.setFont(sec_font)
+            painter.setPen(QPen(QColor("#111827")))
+            painter.drawText(
+                QRectF(left_px, top_px, content_w, 18.0 * scale_pt),
+                Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
+                f"{doc.name} — Rotary Sub-Cut & Speed-Piecing Shortcuts (Page {total_pages})",
+            )
+            sy = top_px + 28.0 * scale_pt
+            sub_title_font = QFont("Sans Serif")
+            sub_title_font.setPointSizeF(9.5)
+            sub_title_font.setBold(True)
+            sub_body_font = QFont("Sans Serif")
+            sub_body_font.setPointSizeF(8.2)
+            for rec in subcuts:
+                if sy + 46.0 * scale_pt > top_px + content_h:
+                    writer.newPage()
+                    total_pages += 1
+                    sy = top_px + 12.0 * scale_pt
+                painter.setFont(sub_title_font)
+                painter.setPen(QPen(QColor("#111827")))
+                painter.drawText(
+                    QRectF(left_px, sy, content_w, 15.0 * scale_pt),
+                    Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
+                    f"{rec.title} — Need {rec.yield_count} (makes {rec.total_yield})",
+                )
+                sy += 15.5 * scale_pt
+                painter.setFont(sub_body_font)
+                painter.setPen(QPen(QColor("#374151")))
+                detail = rec.instruction
+                if rec.magic_8_note:
+                    detail = f"{detail}  |  {rec.magic_8_note}"
+                painter.drawText(
+                    QRectF(
+                        left_px + 8.0 * scale_pt,
+                        sy,
+                        content_w - 8.0 * scale_pt,
+                        28.0 * scale_pt,
+                    ),
+                    Qt.AlignmentFlag.AlignLeft
+                    | Qt.AlignmentFlag.AlignTop
+                    | Qt.TextFlag.TextWordWrap,
+                    detail,
+                )
+                sy += 34.0 * scale_pt
     finally:
         painter.end()
 

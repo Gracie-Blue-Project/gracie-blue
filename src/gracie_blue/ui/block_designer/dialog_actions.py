@@ -22,6 +22,7 @@ from gracie_blue.models import (
     make_sketch_fabric,
 )
 from gracie_blue.storage import import_block_from_svg
+from gracie_blue.storage.pdf_import import render_pdf_page_to_png
 from gracie_blue.ui.block_designer.tools import (
     SVG_FILE_FILTER,
     BlockEditorTool,
@@ -33,7 +34,7 @@ from gracie_blue.ui.designer_common import (
     slot_default_name,
     style_slot_chip_button,
 )
-from gracie_blue.ui.dialogs import IMAGE_FILE_FILTER
+from gracie_blue.ui.dialogs import REFERENCE_FILE_FILTER, prompt_pdf_reference
 from gracie_blue.ui.fabric_color_picker import FabricColorPickerDialog, MatchClosestFabricsDialog
 from gracie_blue.ui.icons import (
     render_block_icon,
@@ -499,10 +500,16 @@ class BlockDialogActionsMixin:
         self.canvas.rebuild_scene()
         self._sync_ui()
 
-    def load_reference_image(self, path: Path | str) -> bool:
+    def load_reference_image(
+        self, path: Path | str, *, page_index: int = 0, dpi: int = 250
+    ) -> bool:
         file_path = Path(path)
         if not file_path.is_file():
             return False
+        if file_path.suffix.lower() == ".pdf":
+            file_path, _, _ = render_pdf_page_to_png(
+                file_path, page_index=page_index, dpi=dpi
+            )
         self.canvas.set_reference_image(
             str(file_path), opacity=self.ref_opacity_slider.value() / 100.0
         )
@@ -518,10 +525,17 @@ class BlockDialogActionsMixin:
 
     def _on_load_reference_image(self) -> None:
         selected, _ = QFileDialog.getOpenFileName(
-            self, "Select Tracing Reference Image", "", IMAGE_FILE_FILTER
+            self, "Select Tracing Reference Image or PDF", "", REFERENCE_FILE_FILTER
         )
-        if selected:
-            self.load_reference_image(selected)
+        if not selected:
+            return
+        if Path(selected).suffix.lower() == ".pdf":
+            res = prompt_pdf_reference(selected, show_true_scale_option=False, parent=self)
+            if res is None:
+                return
+            self.load_reference_image(res[0])
+            return
+        self.load_reference_image(selected)
 
     def _on_clear_reference_image(self) -> None:
         self.canvas.set_reference_image(None)

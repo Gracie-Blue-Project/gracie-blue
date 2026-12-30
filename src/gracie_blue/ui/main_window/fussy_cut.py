@@ -330,3 +330,87 @@ class MainWindowFussyCutMixin:
             piece.fussy_cut = copy.deepcopy(res) if res is not None else None
         self._mark_modified_and_redraw("Fussy Cut Fabric")
         return True
+
+    def _on_canvas_fussy_loupe_updated(
+        self,
+        target: dict[str, object],
+        fc: FussyCutTransform,
+        final_commit: bool,
+    ) -> None:
+        """Apply live on-canvas fussy-cut loupe pan/scale/rotate directly to the model item."""
+        kind = str(target.get("kind") or "")
+        layer_id = str(target.get("layer_id") or "")
+        layer = self._document.get_layer(layer_id)
+        if layer is None or layer.locked:
+            return
+        updated = False
+        if kind == "grid" and isinstance(layer, GridLayer):
+            ck = str(target.get("cell_key") or "")
+            pidx = target.get("patch_index")
+            if ck in layer.cells and isinstance(pidx, int):
+                layer.cells[ck].fussy_cuts[pidx] = copy.deepcopy(fc)
+                updated = True
+        elif kind == "floating_block" and isinstance(layer, (FreeformLayer, GridLayer)):
+            iid = str(target.get("item_id") or "")
+            pidx = target.get("patch_index")
+            if isinstance(pidx, int):
+                try:
+                    fb = (
+                        layer.get_block(iid)
+                        if isinstance(layer, FreeformLayer)
+                        else layer.get_modular_block(iid)
+                    )
+                    fb.fussy_cuts[pidx] = copy.deepcopy(fc)
+                    updated = True
+                except KeyError:
+                    return
+        elif kind == "freeform_polygon" and isinstance(layer, FreeformLayer):
+            iid = str(target.get("item_id") or "")
+            try:
+                poly = layer.get_polygon(iid)
+                poly.fussy_cut = copy.deepcopy(fc)
+                updated = True
+            except KeyError:
+                return
+        elif kind == "fpp_piece" and isinstance(layer, FPPLayer):
+            sid = str(target.get("section_id") or "")
+            pnum = target.get("piece_number")
+            if isinstance(pnum, int):
+                try:
+                    piece = layer.get_section(sid).get_piece(pnum)
+                    piece.fussy_cut = copy.deepcopy(fc)
+                    updated = True
+                except KeyError:
+                    return
+
+        if not updated:
+            return
+        if final_commit:
+            self._mark_modified_and_redraw("Fussy Cut Loupe")
+        else:
+            self.canvas.rebuild_scene()
+
+    def _on_canvas_fussy_loupe_dialog_requested(self, target: dict[str, object]) -> None:
+        """Open the full FussyCutDialog on click-without-drag or double-click in loupe mode."""
+        kind = str(target.get("kind") or "")
+        layer_id = str(target.get("layer_id") or "")
+        if kind == "grid":
+            pidx = target.get("patch_index")
+            if isinstance(pidx, int):
+                self.open_fussy_cut_for_grid_patch(
+                    layer_id, str(target.get("cell_key") or ""), pidx
+                )
+        elif kind == "floating_block":
+            pidx = target.get("patch_index")
+            if isinstance(pidx, int):
+                self.open_fussy_cut_for_floating_patch(
+                    layer_id, str(target.get("item_id") or ""), pidx
+                )
+        elif kind == "freeform_polygon":
+            self.open_fussy_cut_for_freeform_polygon(layer_id, str(target.get("item_id") or ""))
+        elif kind == "fpp_piece":
+            pnum = target.get("piece_number")
+            if isinstance(pnum, int):
+                self.open_fussy_cut_for_fpp_piece(
+                    layer_id, str(target.get("section_id") or ""), pnum
+                )

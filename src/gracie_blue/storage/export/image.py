@@ -192,6 +192,7 @@ def export_quilt_png(
     dpi: int = 100,
     show_grid_lines: bool = False,
     show_fpp_numbers: bool = True,
+    fabric_realism: bool = False,
 ) -> tuple[int, int]:
     """Export the full quilt design to a raster PNG at the requested DPI."""
     if dpi < 10 or dpi > 600:
@@ -227,6 +228,7 @@ def export_quilt_png(
             scale_px_per_in=float(dpi),
             seam_line_px=max(1.0, dpi / 80.0),
             include_quilting_overlay=True,
+            fabric_realism=fabric_realism,
         )
     finally:
         painter.end()

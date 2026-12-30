@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from pathlib import Path
+
 from PySide6.QtCore import QSize
 from PySide6.QtWidgets import (
     QDoubleSpinBox,
@@ -12,7 +14,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from gracie_blue.ui.dialogs import IMAGE_FILE_FILTER
+from gracie_blue.ui.dialogs import REFERENCE_FILE_FILTER, prompt_pdf_reference
 from gracie_blue.ui.properties_panel.widgets import (
     CollapsibleSection,
     sync_form_row_enabled,
@@ -92,11 +94,27 @@ class ReferenceSectionMixin:
 
     def _on_browse_reference_image(self) -> None:
         selected, _ = QFileDialog.getOpenFileName(
-            self, "Select Reference Tracing Image", "", IMAGE_FILE_FILTER
+            self, "Select Reference Tracing Image or PDF", "", REFERENCE_FILE_FILTER
         )
-        if selected:
-            self.ref_image_edit.setText(selected)
+        if not selected:
+            return
+        if Path(selected).suffix.lower() == ".pdf":
+            res = prompt_pdf_reference(selected, show_true_scale_option=True, parent=self)
+            if res is None:
+                return
+            png_path, w_in, h_in, true_scale = res
+            self.ref_image_edit.setText(str(png_path))
+            if true_scale:
+                self.ref_w_spin.blockSignals(True)
+                self.ref_h_spin.blockSignals(True)
+                self.ref_w_spin.set_inches(max(0.5, w_in))
+                self.ref_h_spin.set_inches(max(0.5, h_in))
+                self.ref_w_spin.blockSignals(False)
+                self.ref_h_spin.blockSignals(False)
             self._on_reference_changed()
+            return
+        self.ref_image_edit.setText(selected)
+        self._on_reference_changed()
 
     def _on_reference_changed(self) -> None:
         if self._syncing or self._current_layer_id is None:

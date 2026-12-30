@@ -29,6 +29,12 @@ from PySide6.QtWidgets import (
 from gracie_blue.models import (
     QuiltDocument,
     cutting_strip_key,
+    is_sketch_fabric,
+)
+from gracie_blue.operations.rotary_subcuts import (
+    RotarySubcutRecommendation,
+    analyze_rotary_subcuts,
+    format_rotary_subcuts_text,
 )
 from gracie_blue.operations.stash import (
     STASH_STATUS_LABELS,
@@ -52,6 +58,7 @@ from gracie_blue.ui.designer_common import (
     fit_dialog_to_screen,
 )
 from gracie_blue.ui.dialogs.project_spec import ProjectSpecDialog
+from gracie_blue.ui.dialogs.sketch_matcher_dialog import SketchMatcherDialog
 from gracie_blue.ui.preflight_dialog import PreflightCheckDialog
 from gracie_blue.ui.theme import resolve_parent_palette
 from gracie_blue.ui.workflow_dialogs import WofCuttingDiagramWidget
@@ -63,6 +70,7 @@ class YardageDialog(QDialog):
     stash_changed = Signal()
     checklist_changed = Signal()
     spec_card_changed = Signal()
+    fabrics_matched = Signal()
     jump_to_layer_requested = Signal(str)
 
     def __init__(
@@ -159,6 +167,13 @@ class YardageDialog(QDialog):
         )
         self.project_spec_button.clicked.connect(self._on_edit_project_spec)
         btn_row_top.addWidget(self.project_spec_button)
+
+        self.match_sketch_button = QPushButton("Match Sketch Colors…")
+        self.match_sketch_button.setToolTip(
+            "Replace sketch colors with closest real stash, library, or solid cotton card fabrics"
+        )
+        self.match_sketch_button.clicked.connect(self._on_match_sketch_colors)
+        btn_row_top.addWidget(self.match_sketch_button)
         btn_row_top.addStretch(1)
 
         self.copy_shopping_button = QPushButton("Copy Shopping List")
@@ -248,12 +263,41 @@ class YardageDialog(QDialog):
         self._cutting_diagrams: dict[str, FabricCuttingDiagram] = {}
         self._syncing_checklist: bool = False
 
+        # Smart Rotary Sub-Cuts tab
+        subcut_tab = QWidget()
+        subcut_layout = QVBoxLayout(subcut_tab)
+        self.subcut_hint_label = QLabel(
+            "Detected speed-piecing rotary shortcuts (2-at-a-time HST, Magic 8, "
+            "4-at-a-time Flying Geese, Hourglass QST, and WOF Strip-Sets):"
+        )
+        configure_wrapping_label(self.subcut_hint_label)
+        self.subcut_hint_label.setStyleSheet(f"color: {pal.text_secondary};")
+        self.subcut_table = QTableWidget(0, 4)
+        self.subcut_table.setHorizontalHeaderLabels(
+            ["Unit / Method", "Need (Makes)", "Cut Squares / Strips", "Trim & Instructions"]
+        )
+        self.subcut_table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
+        self.subcut_table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
+        self.subcut_table.setWordWrap(True)
+        sh = self.subcut_table.horizontalHeader()
+        sh.setSectionResizeMode(0, QHeaderView.ResizeMode.ResizeToContents)
+        sh.setSectionResizeMode(1, QHeaderView.ResizeMode.ResizeToContents)
+        sh.setSectionResizeMode(2, QHeaderView.ResizeMode.ResizeToContents)
+        sh.setSectionResizeMode(3, QHeaderView.ResizeMode.Stretch)
+        subcut_layout.addWidget(self.subcut_hint_label)
+        subcut_layout.addWidget(self.subcut_table, 1)
+        self.tabs.addTab(subcut_tab, "Rotary Sub-Cuts")
+        self._rotary_subcuts: list[RotarySubcutRecommendation] = []
+
         layout = QVBoxLayout(self)
         layout.addLayout(controls)
         layout.addWidget(self.tabs, 1)
         layout.addLayout(btn_footer)
 
         self._populate()
+        self._populate_rotary_subcuts()
+        has_sketch = any(is_sketch_fabric(f) for f in self._document.fabrics.values())
+        self.match_sketch_button.setEnabled(has_sketch)
 
     @property
     def report(self) -> QuiltYardageReport:
@@ -280,6 +324,58 @@ class YardageDialog(QDialog):
         else:
             self._stash_report = None
         self._populate()
+        self._populate_rotary_subcuts()
+        has_sketch = any(is_sketch_fabric(f) for f in self._document.fabrics.values())
+        self.match_sketch_button.setEnabled(has_sketch)
+
+    def _on_match_sketch_colors(self) -> None:
+        lib_fabrics = self._library_repo.list_fabrics() if self._library_repo is not None else ()
+        stash_map = (
+            self._library_repo.stash_summary_by_fabric()
+            if self._library_repo is not None
+            else None
+        )
+        dlg = SketchMatcherDialog(
+            self._document,
+            library_fabrics=lib_fabrics,
+            stash_yards_by_lib_id=stash_map,
+            parent=self,
+        )
+        if dlg.exec() == SketchMatcherDialog.DialogCode.Accepted and dlg.replacements_applied > 0:
+            self._recompute()
+            self.fabrics_matched.emit()
+
+    def _populate_rotary_subcuts(self) -> None:
+        recs = analyze_rotary_subcuts(
+            self._document, include_hidden=self.include_hidden_check.isChecked()
+        )
+        self._rotary_subcuts = recs
+        self.subcut_table.setRowCount(len(recs))
+        if not recs:
+            self.subcut_hint_label.setText(
+                "No multi-unit HST, Flying Geese, Hourglass QST, or strip-set shortcuts "
+                "detected in the current quilt layout."
+            )
+            self.tabs.setTabText(2, "Rotary Sub-Cuts")
+            return
+        self.subcut_hint_label.setText(
+            f"{len(recs)} speed-piecing rotary shortcut(s) detected across your quilt:"
+        )
+        self.tabs.setTabText(2, f"Rotary Sub-Cuts ({len(recs)})")
+        for row, rec in enumerate(recs):
+            self.subcut_table.setItem(row, 0, QTableWidgetItem(rec.title))
+            self.subcut_table.setItem(
+                row, 1, QTableWidgetItem(f"{rec.yield_count} (makes {rec.total_yield})")
+            )
+            cuts_txt = "; ".join(
+                f"{cnt}× {fn} @ {sz}" for _fid, fn, _hx, cnt, sz in rec.fabric_cuts
+            )
+            self.subcut_table.setItem(row, 2, QTableWidgetItem(cuts_txt))
+            instr = rec.instruction
+            if rec.magic_8_note:
+                instr = f"{instr}\n{rec.magic_8_note}"
+            self.subcut_table.setItem(row, 3, QTableWidgetItem(instr))
+        self.subcut_table.resizeRowsToContents()
 
     def _populate(self) -> None:
         r = self._report
@@ -591,7 +687,11 @@ class YardageDialog(QDialog):
     def _on_copy_report(self) -> None:
         clipboard = QGuiApplication.clipboard()
         if clipboard is not None:
-            clipboard.setText(self._report.format_text_report())
+            txt = self._report.format_text_report()
+            sub_txt = format_rotary_subcuts_text(self._rotary_subcuts)
+            if sub_txt:
+                txt = f"{txt}\n{sub_txt}"
+            clipboard.setText(txt)
 
     def _on_copy_shopping_list(self) -> None:
         if self._stash_report is None:

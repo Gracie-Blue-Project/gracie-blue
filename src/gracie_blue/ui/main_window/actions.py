@@ -440,6 +440,17 @@ class MainWindowActionsMixin:
         )
         self.action_toggle_grayscale.toggled.connect(self.canvas.set_grayscale_mode)
 
+        self.action_toggle_realism = QAction("Fabric && Seam &Realism", self)
+        self.action_toggle_realism.setCheckable(True)
+        self.action_toggle_realism.setChecked(False)
+        self.action_toggle_realism.setShortcut(QKeySequence("Ctrl+Shift+T"))
+        self._set_action_help(
+            self.action_toggle_realism,
+            "Fabric & Seam Realism (Ctrl+Shift+T) — preview cotton weave texture, "
+            "pressed-seam bevels, and stitch dimple shadows",
+        )
+        self.action_toggle_realism.toggled.connect(self.canvas.set_fabric_realism)
+
         self.units_action_group = QActionGroup(self)
         self.units_action_group.setExclusive(True)
         self.unit_actions: dict[DisplayUnits, QAction] = {}

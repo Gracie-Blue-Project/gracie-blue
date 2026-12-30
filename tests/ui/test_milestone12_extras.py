@@ -165,9 +165,9 @@ def test_wof_cutting_diagrams_and_pattern_summary_pdf(
             for piece in strip.pieces:
                 assert piece.x_in + piece.width_in <= diag.usable_wof_in + 1e-3
 
-    # YardageDialog WOF Cutting Diagrams tab renders cleanly
+    # YardageDialog WOF Cutting Diagrams & Rotary Sub-Cuts tabs render cleanly
     yd = YardageDialog(window.document, parent=window, library_repo=window._library_repo)
-    assert yd.tabs.count() == 2
+    assert yd.tabs.count() == 3
     assert yd.diagram_fabric_combo.count() == len(report.entries)
     assert yd.strip_list_widget.count() >= 1
     yd.close()
@@ -205,7 +205,8 @@ def test_quilting_overlay_patterns_canvas_rendering_and_json_roundtrip(
             assert -1e-6 <= y <= 48.0 + 1e-6
 
     window.set_quilting_overlay(spec)
-    assert len(window.canvas.quilting_overlay_items()) == 1
+    # Thread path + subtle stitch dimple shadow path (show_stitch_shadow=True by default)
+    assert len(window.canvas.quilting_overlay_items()) == 2
 
     # Roundtrip in .gracie file
     out_file = tmp_path / f"quilt_{pattern}.gracie"

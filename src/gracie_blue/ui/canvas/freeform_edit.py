@@ -198,7 +198,10 @@ class CanvasFreeformEditMixin:
         if self._ff_drag_mode == "group_move" and self._ff_group_drag_origins:
             dx = x_in - start_x
             dy = y_in - start_y
-            bypass_snap = bool(modifiers & Qt.KeyboardModifier.ControlModifier)
+            bypass_snap = bool(
+                modifiers
+                & (Qt.KeyboardModifier.ControlModifier | Qt.KeyboardModifier.AltModifier)
+            )
             saved_guides: list[tuple[str, float]] = []
             if (
                 self._document is not None
@@ -320,7 +323,10 @@ class CanvasFreeformEditMixin:
         if self._ff_drag_mode == "move":
             new_x = orig_x + (x_in - start_x)
             new_y = orig_y + (y_in - start_y)
-            bypass_snap = bool(modifiers & Qt.KeyboardModifier.ControlModifier)
+            bypass_snap = bool(
+                modifiers
+                & (Qt.KeyboardModifier.ControlModifier | Qt.KeyboardModifier.AltModifier)
+            )
             layer_obj = (
                 self._document.get_layer(layer_id) if self._document is not None else None
             )
@@ -370,6 +376,30 @@ class CanvasFreeformEditMixin:
             )
             if saved_guides:
                 self._render_snap_guides(saved_guides)
+            elif not bypass_snap and self._document is not None and isinstance(
+                layer_obj, (GridLayer, FreeformLayer)
+            ):
+                from gracie_blue.ui.canvas.smart_guides import (
+                    compute_canvas_smart_snap,
+                    render_canvas_smart_guides,
+                )
+
+                mb = item_bounds_in(layer_obj, kind, item_id)
+                if mb is not None:
+                    match = compute_canvas_smart_snap(
+                        mb,
+                        canvas_bounds=RectBounds(
+                            0.0, 0.0, self._document.width_in, self._document.height_in
+                        ),
+                        sibling_bounds=(),
+                        tolerance_in=0.35,
+                    )
+                    items = render_canvas_smart_guides(
+                        self._scene,
+                        match,
+                        units_per_inch=SCENE_UNITS_PER_INCH,
+                    )
+                    self._snap_guide_items.extend(items)  # type: ignore[arg-type]
         elif self._ff_drag_mode == "scale":
             layer_obj = (
                 self._document.get_layer(layer_id) if self._document is not None else None

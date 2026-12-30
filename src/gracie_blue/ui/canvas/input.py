@@ -166,6 +166,8 @@ class CanvasInputMixin:
             self._draft_preview_items.append(dot)
 
     def wheelEvent(self, event: QWheelEvent) -> None:
+        if self._try_fussy_loupe_wheel(event):
+            return
         delta = event.angleDelta().y()
         if delta == 0:
             super().wheelEvent(event)
@@ -360,6 +362,7 @@ class CanvasInputMixin:
         else:
             self._hover_item.setVisible(False)
 
+        self._update_fussy_loupe_hover(scene_pos)
         return cell_key or ""
 
     def mousePressEvent(self, event: QMouseEvent) -> None:
@@ -419,6 +422,9 @@ class CanvasInputMixin:
             event.accept()
             return
 
+        if self._try_fussy_loupe_press(event):
+            return
+
         if event.button() == Qt.MouseButton.LeftButton:
             scene_pos = self.mapToScene(event.position().toPoint())
             if self._should_start_paint_stroke(scene_pos, event.button(), event.modifiers()):
@@ -450,6 +456,8 @@ class CanvasInputMixin:
 
         scene_pos = self.mapToScene(event.position().toPoint())
         x_in, y_in = self.scene_to_inches(scene_pos)
+        if self._try_fussy_loupe_move(event):
+            return
         if self._is_measuring and self._measure_start_in is not None:
             end_in = self._constrain_measure_point(
                 self._measure_start_in, (x_in, y_in), event.modifiers()
@@ -490,6 +498,8 @@ class CanvasInputMixin:
         super().mouseMoveEvent(event)
 
     def mouseReleaseEvent(self, event: QMouseEvent) -> None:
+        if self._try_fussy_loupe_release(event):
+            return
         if self._is_measuring and event.button() == Qt.MouseButton.LeftButton:
             self._is_measuring = False
             event.accept()
@@ -559,9 +569,12 @@ class CanvasInputMixin:
 
     def leaveEvent(self, event: object) -> None:
         self._clear_hover()
+        self._clear_fussy_loupe_overlay()
         super().leaveEvent(event)  # type: ignore[arg-type]
 
     def mouseDoubleClickEvent(self, event: QMouseEvent) -> None:
+        if self._try_fussy_loupe_double_click(event):
+            return
         if (
             self._active_tool == CanvasTool.DRAW_FREEFORM
             and self._polygon_draw_mode
