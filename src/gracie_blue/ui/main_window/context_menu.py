@@ -12,7 +12,6 @@ from gracie_blue.geometry import (
     is_modular_grid,
 )
 from gracie_blue.models import (
-    BackgroundLayer,
     Block,
     BorderLayer,
     FreeformLayer,
@@ -507,21 +506,6 @@ class MainWindowContextMenuMixin:
                             slot_fabrics=sf,
                         ),
                     )
-            menu.addSeparator()
-            menu.addAction("Fit Quilt in View", self.canvas.fit_quilt_in_view)
-            return menu
-
-        # 4b. Background Layer
-        if kind == "background" and isinstance(target_layer, BackgroundLayer):
-            menu.addAction(
-                f"Select Background Layer ({target_layer.name})",
-                lambda lid=layer_id: self.select_active_layer(lid),
-            )
-            pick_act = menu.addAction(
-                "Change Background Fabric / Color…",
-                lambda lid=layer_id: self._on_pick_background_fabric(lid),
-            )
-            pick_act.setEnabled(not locked)
             menu.addSeparator()
             menu.addAction("Fit Quilt in View", self.canvas.fit_quilt_in_view)
             return menu

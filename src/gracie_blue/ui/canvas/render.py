@@ -33,7 +33,6 @@ from gracie_blue.geometry import (
     world_fpp_piece_polygons,
 )
 from gracie_blue.models import (
-    BackgroundLayer,
     BorderLayer,
     FPPLayer,
     FreeformLayer,
@@ -52,7 +51,6 @@ from gracie_blue.operations import (
 )
 from gracie_blue.ui.canvas.items import (
     SCENE_UNITS_PER_INCH,
-    BackgroundGraphicsItem,
     BorderGraphicsItem,
     FloatingBlockPatchGraphicsItem,
     FPPPieceGraphicsItem,
@@ -164,6 +162,7 @@ class CanvasRenderMixin:
             (6.0, 7.0, 22, -21.0),
             (2.0, 3.0, 32, -20.0),
         )
+        bg_brush = self._canvas_background_brush(doc)
         outer_sil = document_outer_silhouette_in(doc)
         if outer_sil is not None and len(outer_sil) >= 3:
             sil_qpoly = self._polygon_from_inches(outer_sil)
@@ -176,7 +175,7 @@ class CanvasRenderMixin:
                 self._scene.addItem(shadow_poly)
 
             backing_poly = QGraphicsPolygonItem(sil_qpoly)
-            backing_poly.setBrush(QBrush(QColor("#FCFCFA")))
+            backing_poly.setBrush(bg_brush)
             backing_pen = QPen(QColor("#5C6370"), 1.5)
             backing_pen.setCosmetic(True)
             backing_poly.setPen(backing_pen)
@@ -191,7 +190,7 @@ class CanvasRenderMixin:
                 self._scene.addItem(shadow)
 
             backing = QGraphicsRectItem(QRectF(0.0, 0.0, quilt_w, quilt_h))
-            backing.setBrush(QBrush(QColor("#FCFCFA")))
+            backing.setBrush(bg_brush)
             backing_pen = QPen(QColor("#5C6370"), 1.5)
             backing_pen.setCosmetic(True)
             backing.setPen(backing_pen)
@@ -213,8 +212,6 @@ class CanvasRenderMixin:
                 self._render_reference_layer(layer, z_base)
             elif isinstance(layer, FPPLayer):
                 self._render_fpp_layer(doc, layer, z_base)
-            elif isinstance(layer, BackgroundLayer):
-                self._render_background_layer(doc, layer, z_base)
 
         # Render non-destructive Quilting / Stitching Preview Overlay above all fabric layers
         self._render_quilting_overlay(doc)
@@ -774,22 +771,17 @@ class CanvasRenderMixin:
                         z_base + 4.5,
                     )
 
-    def _render_background_layer(
-        self, doc: QuiltDocument, layer: BackgroundLayer, z_base: float
-    ) -> None:
-        pts_in = layer.polygon_points(doc.width_in, doc.height_in)
-        poly = self._polygon_from_inches(pts_in)
-        item = BackgroundGraphicsItem(poly, layer_id=layer.id)
-        item.setBrush(self._brush_for_fabric(doc, layer.fabric_id))
-        if layer.fit_to_canvas:
-            item.setPen(QPen(Qt.PenStyle.NoPen))
-        else:
-            outline = QPen(QColor("#94A3B8"), 1.0)
-            outline.setCosmetic(True)
-            item.setPen(outline)
-        item.setOpacity(layer.opacity)
-        item.setZValue(z_base)
-        self._scene.addItem(item)
+    def _canvas_background_brush(self, doc: QuiltDocument) -> QBrush:
+        bg = doc.canvas_background
+        if bg.mode == "fabric":
+            return self._brush_for_fabric(doc, bg.fabric_id)
+        col = QColor(bg.color_hex)
+        if not col.isValid():
+            col = QColor("#FCFCFA")
+        if self._grayscale_mode:
+            lum = round(0.299 * col.red() + 0.587 * col.green() + 0.114 * col.blue())
+            col = QColor(lum, lum, lum)
+        return QBrush(col)
 
     def _render_reference_layer(self, layer: ReferenceLayer, z_base: float) -> None:
         pixmap = load_swatch_pixmap(layer.image_path)

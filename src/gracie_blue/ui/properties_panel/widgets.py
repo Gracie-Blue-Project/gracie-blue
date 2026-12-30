@@ -32,7 +32,6 @@ PAGE_BORDER = 2
 PAGE_FREEFORM = 3
 PAGE_REFERENCE = 4
 PAGE_FPP = 5
-PAGE_BACKGROUND = 6
 
 
 class AutoHeightStackedWidget(QStackedWidget):

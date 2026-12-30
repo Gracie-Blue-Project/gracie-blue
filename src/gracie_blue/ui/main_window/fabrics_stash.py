@@ -9,7 +9,6 @@ from PySide6.QtWidgets import (
 )
 
 from gracie_blue.models import (
-    BackgroundLayer,
     Block,
     Fabric,
     FPPPattern,
@@ -509,9 +508,9 @@ class MainWindowFabricsStashMixin:
     def _document_used_fabric_keys(self) -> set[str]:
         report = estimate_yardage(self._document, waste_factor=1.0, include_hidden=True)
         used = {entry.fabric_id for entry in report.entries if entry.piece_count > 0}
-        for layer in self._document.layers:
-            if isinstance(layer, BackgroundLayer) and layer.fabric_id:
-                used.add(layer.fabric_id)
+        cb = self._document.canvas_background
+        if cb.mode == "fabric" and cb.fabric_id:
+            used.add(cb.fabric_id)
         return used
 
     def _detach_or_prune_deleted_document_fabrics(self, deleted_ids: Sequence[int]) -> None:

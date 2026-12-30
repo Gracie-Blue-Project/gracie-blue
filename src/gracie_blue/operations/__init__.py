@@ -146,7 +146,6 @@ from gracie_blue.operations.preflight import (
     run_quilt_preflight,
 )
 from gracie_blue.operations.recolor import (
-    BackgroundTarget,
     BorderCornerstoneTarget,
     BorderEdgeTarget,
     BorderPiecedPatchTarget,
@@ -222,7 +221,6 @@ from gracie_blue.operations.yardage import (
 __all__ = [
     "AlignMode",
     "BackingStashCandidate",
-    "BackgroundTarget",
     "BorderCornerstoneTarget",
     "BorderEdgeTarget",
     "BorderPiecedPatchTarget",

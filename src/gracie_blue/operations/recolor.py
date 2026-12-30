@@ -10,7 +10,6 @@ from gracie_blue.models.document import QuiltDocument
 from gracie_blue.models.layers import (
     BORDER_CORNERS,
     BORDER_EDGES,
-    BackgroundLayer,
     BorderCorner,
     BorderEdge,
     BorderLayer,
@@ -106,11 +105,6 @@ class GridSashingTarget:
             raise ValueError(f"Invalid sashing part: {self.part!r}.")
 
 
-@dataclass(frozen=True)
-class BackgroundTarget:
-    layer_id: str
-
-
 RecolorTarget = (
     GridPatchTarget
     | GridSashingTarget
@@ -120,7 +114,6 @@ RecolorTarget = (
     | FreeformPolygonTarget
     | FloatingBlockPatchTarget
     | FPPPieceTarget
-    | BackgroundTarget
 )
 
 
@@ -266,11 +259,6 @@ def resolve_target_fabric(
         piece = section.get_piece(target.piece_number)
         return piece.fabric_id if piece.fabric_id is not None else fallback_fabric_id
 
-    if isinstance(target, BackgroundTarget):
-        if not isinstance(layer, BackgroundLayer):
-            raise TypeError(f"Layer '{layer.id}' is not a BackgroundLayer.")
-        return layer.fabric_id if layer.fabric_id is not None else fallback_fabric_id
-
     raise TypeError(f"Unsupported recolor target: {type(target).__name__}.")
 
 
@@ -354,10 +342,6 @@ def swap_fabric_in_layer(
                 if piece.fabric_id == old_fabric_id:
                     piece.fabric_id = new_fabric_id
                     changed += 1
-    elif isinstance(layer, BackgroundLayer):
-        if layer.fabric_id == old_fabric_id:
-            layer.fabric_id = new_fabric_id
-            changed += 1
 
     if changed > 0:
         result.changed_count = changed
@@ -390,6 +374,12 @@ def swap_fabric_in_document(
         combined.changed_count += layer_result.changed_count
         combined.affected_layer_ids.extend(layer_result.affected_layer_ids)
         combined.skipped_locked_layer_ids.extend(layer_result.skipped_locked_layer_ids)
+    if (
+        doc.canvas_background.mode == "fabric"
+        and doc.canvas_background.fabric_id == old_fabric_id
+    ):
+        doc.canvas_background.fabric_id = new_fabric_id
+        combined.changed_count += 1
     return combined
 
 
@@ -411,10 +401,6 @@ def recolor(
 
     if scope == RecolorScope.ALL_LAYERS:
         if old_fabric_id is None:
-            if isinstance(target, BackgroundTarget):
-                if respect_locks and layer.locked:
-                    return RecolorResult(skipped_locked_layer_ids=[layer.id])
-                return _recolor_patch(layer, target, new_fabric_id)
             return RecolorResult()
         return swap_fabric_in_document(
             doc,
@@ -428,8 +414,6 @@ def recolor(
 
     if scope == RecolorScope.LAYER:
         if old_fabric_id is None:
-            if isinstance(target, BackgroundTarget):
-                return _recolor_patch(layer, target, new_fabric_id)
             return RecolorResult()
         return swap_fabric_in_layer(
             layer,
@@ -527,13 +511,6 @@ def _recolor_patch(
         if piece.fabric_id == new_fabric_id:
             return RecolorResult()
         piece.fabric_id = new_fabric_id
-        return RecolorResult(changed_count=1, affected_layer_ids=[layer.id])
-
-    if isinstance(target, BackgroundTarget):
-        assert isinstance(layer, BackgroundLayer)
-        if layer.fabric_id == new_fabric_id:
-            return RecolorResult()
-        layer.fabric_id = new_fabric_id
         return RecolorResult(changed_count=1, affected_layer_ids=[layer.id])
 
     raise TypeError(f"Unsupported recolor target: {type(target).__name__}.")
@@ -703,8 +680,5 @@ def _recolor_block(
         if changed > 0:
             return RecolorResult(changed_count=changed, affected_layer_ids=[layer.id])
         return RecolorResult()
-
-    if isinstance(target, BackgroundTarget):
-        return _recolor_patch(layer, target, new_fabric_id)
 
     raise TypeError(f"Unsupported recolor target: {type(target).__name__}.")

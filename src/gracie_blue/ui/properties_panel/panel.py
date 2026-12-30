@@ -1,8 +1,10 @@
 from __future__ import annotations
 
-from PySide6.QtCore import Qt, Signal
+from PySide6.QtCore import QSize, Qt, Signal
+from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (
     QCheckBox,
+    QColorDialog,
     QComboBox,
     QFormLayout,
     QFrame,
@@ -20,10 +22,11 @@ from PySide6.QtWidgets import (
 
 from gracie_blue.geometry import block_from_fpp_pattern
 from gracie_blue.models import (
+    DEFAULT_CANVAS_COLOR_HEX,
     DEFAULT_SINGLE_GRID_LINE_COLOR,
-    BackgroundLayer,
     Block,
     BorderLayer,
+    CanvasBackgroundSpec,
     DisplayUnits,
     Fabric,
     FPPLayer,
@@ -41,7 +44,6 @@ from gracie_blue.ui.designer_common import (
     configure_wrapping_label,
 )
 from gracie_blue.ui.icons import render_fabric_icon, render_fpp_pattern_icon, render_ui_icon
-from gracie_blue.ui.properties_panel.background_section import BackgroundSectionMixin
 from gracie_blue.ui.properties_panel.block_fpp_section import BlockFppPropertiesMixin
 from gracie_blue.ui.properties_panel.border_section import BorderSectionMixin
 from gracie_blue.ui.properties_panel.fpp_section import FPPSectionMixin
@@ -49,7 +51,6 @@ from gracie_blue.ui.properties_panel.freeform_section import FreeformSectionMixi
 from gracie_blue.ui.properties_panel.grid_section import GridSectionMixin
 from gracie_blue.ui.properties_panel.reference_section import ReferenceSectionMixin
 from gracie_blue.ui.properties_panel.widgets import (
-    PAGE_BACKGROUND,
     PAGE_BORDER,
     PAGE_EMPTY,
     PAGE_FPP,
@@ -70,7 +71,6 @@ class PropertiesPanelWidget(
     FreeformSectionMixin,
     ReferenceSectionMixin,
     FPPSectionMixin,
-    BackgroundSectionMixin,
     BlockFppPropertiesMixin,
     QWidget,
 ):
@@ -120,10 +120,8 @@ class PropertiesPanelWidget(
     )  # layer_id, section_id, label, x_in, y_in, width_in, height_in, rotation_deg
     fpp_piece_order_swapped = Signal(str, str, int, int)  # layer_id, section_id, num_a, num_b
     fpp_export_pdf_requested = Signal(str, str)  # layer_id, section_id
-    background_fabric_pick_requested = Signal(str)  # layer_id
-    background_properties_changed = Signal(
-        str, bool, float, float, float, float, str
-    )  # layer_id, fit_to_canvas, x_in, y_in, width_in, height_in, yardage_mode
+    canvas_background_changed = Signal(object)  # CanvasBackgroundSpec
+    canvas_background_fabric_pick_requested = Signal()
     block_edit_requested = Signal(object)  # Block
     block_place_tool_requested = Signal()
     fpp_pattern_edit_requested = Signal(object)  # FPPPattern
@@ -191,6 +189,60 @@ class PropertiesPanelWidget(
         quilt_dim_row.addWidget(self.quilt_height_spin, 1)
         quilt_form.addRow("Units:", self.display_units_combo)
         quilt_form.addRow("Size:", quilt_dim_row)
+
+        self.canvas_bg_mode_combo = QComboBox()
+        configure_compact_combo(self.canvas_bg_mode_combo, min_chars=6)
+        self.canvas_bg_mode_combo.addItem("Color (Backdrop)", "color")
+        self.canvas_bg_mode_combo.addItem("Fabric (Wholecloth)", "fabric")
+        self.canvas_bg_mode_combo.setToolTip(
+            "Choose a display canvas color (zero yardage) or optional wholecloth fabric"
+        )
+        self.canvas_bg_mode_combo.currentIndexChanged.connect(
+            self._on_canvas_bg_mode_changed
+        )
+        quilt_form.addRow("Backdrop:", self.canvas_bg_mode_combo)
+
+        self._canvas_bg_color_row_widget = QWidget()
+        c_row = QHBoxLayout(self._canvas_bg_color_row_widget)
+        c_row.setContentsMargins(0, 0, 0, 0)
+        c_row.setSpacing(4)
+        self.canvas_bg_color_btn = QPushButton(DEFAULT_CANVAS_COLOR_HEX)
+        self.canvas_bg_color_btn.setToolTip("Pick the quilt canvas backdrop color")
+        self.canvas_bg_color_btn.clicked.connect(self._on_pick_canvas_bg_color)
+        self.canvas_bg_reset_btn = QPushButton("↺")
+        self.canvas_bg_reset_btn.setFixedWidth(26)
+        self.canvas_bg_reset_btn.setToolTip(
+            f"Reset canvas color to default ({DEFAULT_CANVAS_COLOR_HEX})"
+        )
+        self.canvas_bg_reset_btn.clicked.connect(self._on_reset_canvas_bg_color)
+        c_row.addWidget(self.canvas_bg_color_btn, 1)
+        c_row.addWidget(self.canvas_bg_reset_btn)
+        self._canvas_bg_color_label = QLabel("Color:")
+        quilt_form.addRow(self._canvas_bg_color_label, self._canvas_bg_color_row_widget)
+
+        self._canvas_bg_fabric_row_widget = QWidget()
+        f_row = QVBoxLayout(self._canvas_bg_fabric_row_widget)
+        f_row.setContentsMargins(0, 0, 0, 0)
+        f_row.setSpacing(3)
+        self.canvas_bg_fabric_btn = QPushButton("Choose Fabric…")
+        self.canvas_bg_fabric_btn.setIconSize(QSize(16, 16))
+        self.canvas_bg_fabric_btn.setStyleSheet("text-align: left; padding: 3px 6px;")
+        self.canvas_bg_fabric_btn.setToolTip(
+            "Choose a library fabric or sketch color for the wholecloth background"
+        )
+        self.canvas_bg_fabric_btn.clicked.connect(
+            self.canvas_background_fabric_pick_requested.emit
+        )
+        self.canvas_bg_yardage_check = QCheckBox("Include Wholecloth Yardage")
+        self.canvas_bg_yardage_check.setToolTip(
+            "Count this wholecloth fabric in yardage estimates (excluded from cutter nesting)"
+        )
+        self.canvas_bg_yardage_check.toggled.connect(self._on_canvas_bg_yardage_toggled)
+        f_row.addWidget(self.canvas_bg_fabric_btn)
+        f_row.addWidget(self.canvas_bg_yardage_check)
+        self._canvas_bg_fabric_label = QLabel("Fabric:")
+        quilt_form.addRow(self._canvas_bg_fabric_label, self._canvas_bg_fabric_row_widget)
+        self._sync_canvas_bg_visibility("color")
 
         self.quilt_fit_layers_btn = QPushButton("Fit Quilt Size to Layers")
         self.quilt_fit_layers_btn.setToolTip(
@@ -278,7 +330,6 @@ class PropertiesPanelWidget(
         self._build_freeform_page()
         self._build_reference_page()
         self._build_fpp_page()
-        self._build_background_page()
         root.addWidget(self.type_stack)
 
         self.quilt_panel: QWidget | None = None
@@ -452,6 +503,7 @@ class PropertiesPanelWidget(
                         spin.set_display_units(document.display_units)
                 self.quilt_width_spin.set_inches(document.width_in)
                 self.quilt_height_spin.set_inches(document.height_in)
+                self._sync_canvas_background_ui(document)
                 self._refresh_quilt_summary()
             else:
                 self.quilt_group.setEnabled(False)
@@ -477,7 +529,6 @@ class PropertiesPanelWidget(
                 "freeform": "Freeform",
                 "reference": "Reference",
                 "fpp": "FPP",
-                "background": "Background",
             }
             type_lbl = type_names.get(layer.type, layer.type.title())
             self.common_section.set_summary(type_lbl)
@@ -642,28 +693,6 @@ class PropertiesPanelWidget(
                 self.type_stack.setCurrentIndex(PAGE_FPP)
                 self.fpp_show_numbers_check.setChecked(layer.show_numbers)
                 self._populate_fpp_sections(layer)
-            elif isinstance(layer, BackgroundLayer):
-                self.type_stack.setCurrentIndex(PAGE_BACKGROUND)
-                fab = (
-                    document.fabrics.get(layer.fabric_id)
-                    if layer.fabric_id is not None
-                    else None
-                )
-                if fab is not None:
-                    self.bg_fabric_btn.setIcon(render_fabric_icon(fab, 18))
-                    suffix = " (sketch)" if is_sketch_fabric(fab) else ""
-                    self.bg_fabric_btn.setText(f"{fab.name}{suffix} ▾")
-                else:
-                    self.bg_fabric_btn.setText("Choose Fabric / Color…")
-                self.bg_fit_canvas_check.setChecked(layer.fit_to_canvas)
-                bounds = layer.effective_bounds_in(document.width_in, document.height_in)
-                self.bg_x_spin.set_inches(bounds.x)
-                self.bg_y_spin.set_inches(bounds.y)
-                self.bg_w_spin.set_inches(bounds.width)
-                self.bg_h_spin.set_inches(bounds.height)
-                ym_idx = self.bg_yardage_mode_combo.findData(layer.yardage_mode)
-                self.bg_yardage_mode_combo.setCurrentIndex(ym_idx if ym_idx >= 0 else 0)
-                self._sync_background_enabled_fields()
             else:
                 self.type_stack.setCurrentIndex(PAGE_EMPTY)
             self._sync_locked_layer_state(layer.locked)
@@ -704,7 +733,6 @@ class PropertiesPanelWidget(
             self.freeform_section.body,
             self.fpp_section.body,
             self.fpp_order_section.body,
-            self.background_section.body,
         ):
             body.setEnabled(editable)
 
@@ -724,6 +752,97 @@ class PropertiesPanelWidget(
             )
         else:
             self.quilt_summary_label.clear()
+
+    def _sync_canvas_bg_visibility(self, mode: str) -> None:
+        is_color = mode == "color"
+        self._canvas_bg_color_label.setVisible(is_color)
+        self._canvas_bg_color_row_widget.setVisible(is_color)
+        self._canvas_bg_fabric_label.setVisible(not is_color)
+        self._canvas_bg_fabric_row_widget.setVisible(not is_color)
+
+    def _sync_canvas_background_ui(self, document: QuiltDocument) -> None:
+        bg = document.canvas_background
+        m_idx = self.canvas_bg_mode_combo.findData(bg.mode)
+        self.canvas_bg_mode_combo.setCurrentIndex(m_idx if m_idx >= 0 else 0)
+        hex_c = bg.color_hex.upper()
+        self.canvas_bg_color_btn.setText(hex_c)
+        col = QColor(hex_c)
+        lum = 0.299 * col.red() + 0.587 * col.green() + 0.114 * col.blue()
+        fg = "#111827" if (col.isValid() and lum > 140) else "#FFFFFF"
+        self.canvas_bg_color_btn.setStyleSheet(
+            f"background-color: {hex_c}; color: {fg}; border: 1px solid #94A3B8; "
+            "border-radius: 3px; padding: 2px 6px; font-family: monospace;"
+        )
+        fab = document.fabrics.get(bg.fabric_id) if bg.fabric_id is not None else None
+        if fab is not None:
+            self.canvas_bg_fabric_btn.setIcon(render_fabric_icon(fab, 16))
+            suffix = " (sketch)" if is_sketch_fabric(fab) else ""
+            self.canvas_bg_fabric_btn.setText(f"{fab.name}{suffix} ▾")
+        else:
+            self.canvas_bg_fabric_btn.setText("Choose Fabric…")
+        self.canvas_bg_yardage_check.setChecked(bg.include_in_yardage)
+        self._sync_canvas_bg_visibility(bg.mode)
+
+    def _on_canvas_bg_mode_changed(self) -> None:
+        mode = str(self.canvas_bg_mode_combo.currentData() or "color")
+        self._sync_canvas_bg_visibility(mode)
+        if self._syncing or self._current_document is None:
+            return
+        cur = self._current_document.canvas_background
+        self.canvas_background_changed.emit(
+            CanvasBackgroundSpec(
+                mode="fabric" if mode == "fabric" else "color",
+                color_hex=cur.color_hex,
+                fabric_id=cur.fabric_id,
+                include_in_yardage=self.canvas_bg_yardage_check.isChecked(),
+            )
+        )
+
+    def _on_pick_canvas_bg_color(self) -> None:
+        if self._current_document is None:
+            return
+        cur = self._current_document.canvas_background
+        chosen = QColorDialog.getColor(
+            QColor(cur.color_hex),
+            self,
+            "Choose Quilt Canvas Color",
+        )
+        if not chosen.isValid():
+            return
+        self.canvas_background_changed.emit(
+            CanvasBackgroundSpec(
+                mode="color",
+                color_hex=chosen.name().upper(),
+                fabric_id=cur.fabric_id,
+                include_in_yardage=cur.include_in_yardage,
+            )
+        )
+
+    def _on_reset_canvas_bg_color(self) -> None:
+        if self._current_document is None:
+            return
+        cur = self._current_document.canvas_background
+        self.canvas_background_changed.emit(
+            CanvasBackgroundSpec(
+                mode="color",
+                color_hex=DEFAULT_CANVAS_COLOR_HEX,
+                fabric_id=cur.fabric_id,
+                include_in_yardage=cur.include_in_yardage,
+            )
+        )
+
+    def _on_canvas_bg_yardage_toggled(self, checked: bool) -> None:
+        if self._syncing or self._current_document is None:
+            return
+        cur = self._current_document.canvas_background
+        self.canvas_background_changed.emit(
+            CanvasBackgroundSpec(
+                mode=cur.mode,
+                color_hex=cur.color_hex,
+                fabric_id=cur.fabric_id,
+                include_in_yardage=checked,
+            )
+        )
 
     def _on_quilt_size_changed(self) -> None:
         self._refresh_quilt_summary()
@@ -787,7 +906,6 @@ class PropertiesPanelWidget(
             self.reference_section,
             self.fpp_section,
             self.fpp_order_section,
-            self.background_section,
             self.block_props_section,
             self.fpp_pattern_props_section,
         ):

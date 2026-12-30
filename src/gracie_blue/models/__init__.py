@@ -21,8 +21,12 @@ from gracie_blue.models.assets import (
     normalize_hex_color,
 )
 from gracie_blue.models.document import (
+    CANVAS_BACKGROUND_MODES,
     CURRENT_SCHEMA_VERSION,
+    DEFAULT_CANVAS_COLOR_HEX,
     QUILTING_PATTERNS,
+    CanvasBackgroundMode,
+    CanvasBackgroundSpec,
     ColorwayVariation,
     DisplayUnits,
     ProjectSpecCard,
@@ -32,8 +36,6 @@ from gracie_blue.models.document import (
     cutting_strip_key,
 )
 from gracie_blue.models.layers import (
-    BACKGROUND_YARDAGE_MODE_LABELS,
-    BACKGROUND_YARDAGE_MODES,
     BORDER_CORNERS,
     BORDER_EDGE_SHAPE_LABELS,
     BORDER_EDGE_SHAPES,
@@ -59,8 +61,6 @@ from gracie_blue.models.layers import (
     STRIP_SYMMETRY_LABELS,
     STRIP_SYMMETRY_MODES,
     STRIP_WIDTH_PRESETS_IN,
-    BackgroundLayer,
-    BackgroundYardageMode,
     BorderCorner,
     BorderEdge,
     BorderEdgeShape,
@@ -106,8 +106,6 @@ from gracie_blue.models.stash import (
 )
 
 __all__ = [
-    "BACKGROUND_YARDAGE_MODE_LABELS",
-    "BACKGROUND_YARDAGE_MODES",
     "BLOCK_GEOMETRY_ASPECT_RATIOS",
     "BLOCK_GEOMETRY_BADGES",
     "BLOCK_GEOMETRY_FAMILIES",
@@ -119,8 +117,10 @@ __all__ = [
     "BORDER_FILL_MODES",
     "BORDER_STRIP_ORIENTATIONS",
     "BORDER_STRIP_ORIENTATION_LABELS",
+    "CANVAS_BACKGROUND_MODES",
     "CORNER_STYLES",
     "CURRENT_SCHEMA_VERSION",
+    "DEFAULT_CANVAS_COLOR_HEX",
     "DEFAULT_SINGLE_GRID_LINE_COLOR",
     "FABRIC_TYPES",
     "LAYER_GRID_LINE_PALETTE",
@@ -144,8 +144,6 @@ __all__ = [
     "STRIP_SYMMETRY_LABELS",
     "STRIP_SYMMETRY_MODES",
     "STRIP_WIDTH_PRESETS_IN",
-    "BackgroundLayer",
-    "BackgroundYardageMode",
     "Block",
     "BorderCorner",
     "BorderEdge",
@@ -155,6 +153,8 @@ __all__ = [
     "BorderSpec",
     "BorderStripOrientation",
     "BorderWidths",
+    "CanvasBackgroundMode",
+    "CanvasBackgroundSpec",
     "CellPlacement",
     "ColorPalette",
     "AppliqueMotif",

@@ -40,7 +40,6 @@ COL_TYPE = 3
 ROLE_ITEM_KIND = Qt.ItemDataRole.UserRole + 1
 
 LAYER_TYPE_LABELS: dict[str, str] = {
-    "background": "Background",
     "grid": "Grid",
     "border": "Border",
     "freeform": "Freeform",
@@ -78,8 +77,6 @@ def layer_type_icon(layer_type: str, *, dark_mode: bool = False) -> QIcon:
         return render_tool_icon("draw_freeform", size=14, dark_mode=dark_mode)
     if layer_type == "fpp":
         return render_tool_icon("fpp_designer", size=14, dark_mode=dark_mode)
-    if layer_type == "background":
-        return render_ui_icon("color_map", size=14, dark_mode=dark_mode)
     if layer_type == "reference":
         return render_ui_icon("folder", size=14, dark_mode=dark_mode)
     return QIcon()
@@ -104,6 +101,40 @@ def make_layer_tree_item(
     return item
 
 
+def configure_group_tree_item(
+    g_item: QTreeWidgetItem,
+    group: LayerGroup,
+    members: list[Layer],
+    *,
+    dark_mode: bool = False,
+) -> None:
+    """Update a group folder row in-place so Qt never tears down active editors."""
+    all_vis = all(m.visible for m in members) if members else True
+    all_lock = all(m.locked for m in members) if members else False
+    vis_state = Qt.CheckState.Checked if all_vis else Qt.CheckState.Unchecked
+    if (
+        g_item.data(COL_VISIBLE, Qt.ItemDataRole.CheckStateRole) is None
+        or g_item.checkState(COL_VISIBLE) != vis_state
+    ):
+        g_item.setCheckState(COL_VISIBLE, vis_state)
+    lock_state = Qt.CheckState.Checked if all_lock else Qt.CheckState.Unchecked
+    if (
+        g_item.data(COL_LOCKED, Qt.ItemDataRole.CheckStateRole) is None
+        or g_item.checkState(COL_LOCKED) != lock_state
+    ):
+        g_item.setCheckState(COL_LOCKED, lock_state)
+    if g_item.text(COL_NAME) != group.name:
+        g_item.setText(COL_NAME, group.name)
+    if g_item.text(COL_TYPE) != "Group":
+        g_item.setText(COL_TYPE, "Group")
+    g_item.setIcon(COL_NAME, render_ui_icon("folder", size=14, dark_mode=dark_mode))
+    g_item.setSizeHint(COL_NAME, QSize(0, 26))
+    g_item.setToolTip(COL_NAME, f"{group.name} ({len(members)} layers)")
+    should_expand = not group.collapsed
+    if g_item.isExpanded() != should_expand:
+        g_item.setExpanded(should_expand)
+
+
 def make_group_tree_item(
     parent_tree: QTreeWidget,
     group: LayerGroup,
@@ -122,20 +153,7 @@ def make_group_tree_item(
         | Qt.ItemFlag.ItemIsDropEnabled
         | Qt.ItemFlag.ItemIsEditable
     )
-    all_vis = all(m.visible for m in members) if members else True
-    all_lock = all(m.locked for m in members) if members else False
-    g_item.setCheckState(
-        COL_VISIBLE, Qt.CheckState.Checked if all_vis else Qt.CheckState.Unchecked
-    )
-    g_item.setCheckState(
-        COL_LOCKED, Qt.CheckState.Checked if all_lock else Qt.CheckState.Unchecked
-    )
-    g_item.setText(COL_NAME, group.name)
-    g_item.setText(COL_TYPE, "Group")
-    g_item.setIcon(COL_NAME, render_ui_icon("folder", size=14, dark_mode=dark_mode))
-    g_item.setSizeHint(COL_NAME, QSize(0, 26))
-    g_item.setToolTip(COL_NAME, f"{group.name} ({len(members)} layers)")
-    g_item.setExpanded(not group.collapsed)
+    configure_group_tree_item(g_item, group, members, dark_mode=dark_mode)
     return g_item
 
 
@@ -325,12 +343,59 @@ def collect_displayed_layer_ids(tree: QTreeWidget) -> list[str]:
     return ids
 
 
+def tree_structure_signature(
+    tree: QTreeWidget,
+) -> list[tuple[str, str, tuple[str, ...]]]:
+    """Return the current tree hierarchy signature for safe in-place updates."""
+    sig: list[tuple[str, str, tuple[str, ...]]] = []
+    for i in range(tree.topLevelItemCount()):
+        item = tree.topLevelItem(i)
+        if item is None:
+            continue
+        kind = str(item.data(COL_NAME, ROLE_ITEM_KIND) or "layer")
+        item_id = str(item.data(COL_NAME, Qt.ItemDataRole.UserRole) or "")
+        if kind == "group":
+            children: list[str] = []
+            for c in range(item.childCount()):
+                ch = item.child(c)
+                if ch is not None:
+                    children.append(str(ch.data(COL_NAME, Qt.ItemDataRole.UserRole) or ""))
+            sig.append(("group", item_id, tuple(children)))
+        else:
+            sig.append(("layer", item_id, ()))
+    return sig
+
+
+def target_structure_signature(
+    ordered: list[Layer],
+    groups_by_id: dict[str, LayerGroup],
+) -> list[tuple[str, str, tuple[str, ...]]]:
+    """Return the expected tree hierarchy signature for ``ordered`` layers and groups."""
+    sig: list[tuple[str, str, tuple[str, ...]]] = []
+    group_pos: dict[str, int] = {}
+    group_children: dict[str, list[str]] = {}
+    for layer in ordered:
+        gid = layer.group_id if layer.group_id in groups_by_id else None
+        if gid is None:
+            sig.append(("layer", layer.id, ()))
+        else:
+            if gid not in group_pos:
+                group_pos[gid] = len(sig)
+                group_children[gid] = []
+                sig.append(("group", gid, ()))
+            group_children[gid].append(layer.id)
+    for gid, pos in group_pos.items():
+        sig[pos] = ("group", gid, tuple(group_children[gid]))
+    return sig
+
+
 def populate_layer_tree(
     tree: QTreeWidget,
     layers: list[Layer],
     *,
     ordered: list[Layer],
-    same_flat_structure: bool,
+    same_flat_structure: bool = False,
+    same_structure: bool | None = None,
     has_active_groups: bool,
     active_layer_id: str | None,
     layers_by_id: dict[str, Layer],
@@ -338,55 +403,96 @@ def populate_layer_tree(
     overlapping_layer_ids: set[str],
     dark_mode: bool,
 ) -> QTreeWidgetItem | None:
-    """Populate flat or grouped tree items and return the item that should become current."""
+    """Populate flat or grouped tree items in-place when structure matches."""
     tree.setRootIsDecorated(has_active_groups)
     tree.setIndentation(14 if has_active_groups else 0)
 
+    reuse_existing = same_structure if same_structure is not None else same_flat_structure
     selected_item: QTreeWidgetItem | None = None
-    if not same_flat_structure:
-        tree.clear()
 
-    if not has_active_groups:
-        for idx, layer in enumerate(ordered):
-            if same_flat_structure:
-                item = tree.topLevelItem(idx)
-                assert item is not None
-            else:
-                item = make_layer_tree_item(tree, layer)
-            configure_layer_tree_item(
-                item,
-                layer,
-                layers,
-                layers_by_id=layers_by_id,
-                overlapping_layer_ids=overlapping_layer_ids,
-                dark_mode=dark_mode,
-            )
-            if active_layer_id is not None and layer.id == active_layer_id:
-                selected_item = item
-    else:
-        group_items: dict[str, QTreeWidgetItem] = {}
-        for layer in ordered:
-            gid = layer.group_id if layer.group_id in groups_by_id else None
-            if gid is None:
-                item = make_layer_tree_item(tree, layer)
-            else:
-                if gid not in group_items:
-                    grp = groups_by_id[gid]
-                    members = [ly for ly in layers if ly.group_id == gid]
-                    group_items[gid] = make_group_tree_item(
-                        tree, grp, members, dark_mode=dark_mode
+    if reuse_existing:
+        for i in range(tree.topLevelItemCount()):
+            top = tree.topLevelItem(i)
+            if top is None:
+                continue
+            kind = top.data(COL_NAME, ROLE_ITEM_KIND)
+            item_id = str(top.data(COL_NAME, Qt.ItemDataRole.UserRole) or "")
+            if kind == "group":
+                grp = groups_by_id.get(item_id)
+                if grp is not None:
+                    members = [ly for ly in layers if ly.group_id == item_id]
+                    configure_group_tree_item(top, grp, members, dark_mode=dark_mode)
+                for c in range(top.childCount()):
+                    ch = top.child(c)
+                    if ch is None:
+                        continue
+                    cid = str(ch.data(COL_NAME, Qt.ItemDataRole.UserRole) or "")
+                    layer = layers_by_id.get(cid)
+                    if layer is None:
+                        continue
+                    configure_layer_tree_item(
+                        ch,
+                        layer,
+                        layers,
+                        layers_by_id=layers_by_id,
+                        overlapping_layer_ids=overlapping_layer_ids,
+                        dark_mode=dark_mode,
                     )
-                item = make_layer_tree_item(group_items[gid], layer)
-            configure_layer_tree_item(
-                item,
-                layer,
-                layers,
-                layers_by_id=layers_by_id,
-                overlapping_layer_ids=overlapping_layer_ids,
-                dark_mode=dark_mode,
-            )
-            if active_layer_id is not None and layer.id == active_layer_id:
-                selected_item = item
+                    if active_layer_id is not None and layer.id == active_layer_id:
+                        selected_item = ch
+            else:
+                layer = layers_by_id.get(item_id)
+                if layer is None:
+                    continue
+                configure_layer_tree_item(
+                    top,
+                    layer,
+                    layers,
+                    layers_by_id=layers_by_id,
+                    overlapping_layer_ids=overlapping_layer_ids,
+                    dark_mode=dark_mode,
+                )
+                if active_layer_id is not None and layer.id == active_layer_id:
+                    selected_item = top
+    else:
+        tree.clear()
+        if not has_active_groups:
+            for layer in ordered:
+                item = make_layer_tree_item(tree, layer)
+                configure_layer_tree_item(
+                    item,
+                    layer,
+                    layers,
+                    layers_by_id=layers_by_id,
+                    overlapping_layer_ids=overlapping_layer_ids,
+                    dark_mode=dark_mode,
+                )
+                if active_layer_id is not None and layer.id == active_layer_id:
+                    selected_item = item
+        else:
+            group_items: dict[str, QTreeWidgetItem] = {}
+            for layer in ordered:
+                gid = layer.group_id if layer.group_id in groups_by_id else None
+                if gid is None:
+                    item = make_layer_tree_item(tree, layer)
+                else:
+                    if gid not in group_items:
+                        grp = groups_by_id[gid]
+                        members = [ly for ly in layers if ly.group_id == gid]
+                        group_items[gid] = make_group_tree_item(
+                            tree, grp, members, dark_mode=dark_mode
+                        )
+                    item = make_layer_tree_item(group_items[gid], layer)
+                configure_layer_tree_item(
+                    item,
+                    layer,
+                    layers,
+                    layers_by_id=layers_by_id,
+                    overlapping_layer_ids=overlapping_layer_ids,
+                    dark_mode=dark_mode,
+                )
+                if active_layer_id is not None and layer.id == active_layer_id:
+                    selected_item = item
 
     if selected_item is None and tree.topLevelItemCount() > 0:
         first_top = tree.topLevelItem(0)

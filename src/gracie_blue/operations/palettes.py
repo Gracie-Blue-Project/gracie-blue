@@ -11,7 +11,6 @@ from typing import Literal
 from PIL import Image
 
 from gracie_blue.models import (
-    BackgroundLayer,
     BorderLayer,
     ColorPalette,
     ColorPaletteEntry,
@@ -263,8 +262,12 @@ def _walk_scope_fabric_keys(
             for sec in layer.sections:
                 for piece in sec.pieces:
                     piece.fabric_id = _visit(piece.fabric_id)
-        elif isinstance(layer, BackgroundLayer) and scope == "quilt":
-            layer.fabric_id = _visit(layer.fabric_id)
+    if (
+        scope == "quilt"
+        and doc.canvas_background.mode == "fabric"
+        and doc.canvas_background.fabric_id
+    ):
+        doc.canvas_background.fabric_id = _visit(doc.canvas_background.fabric_id)
 
     return counts, order, changed
 

@@ -11,10 +11,10 @@ from PySide6.QtWidgets import QApplication
 
 from gracie_blue.geometry.grid import create_grid_geometry
 from gracie_blue.models import (
-    BackgroundLayer,
     BorderLayer,
     BorderSpec,
     BorderWidths,
+    CanvasBackgroundSpec,
     CellPlacement,
     Fabric,
     FPPLayer,
@@ -143,20 +143,18 @@ def test_unified_cut_piece_collector_across_all_layer_types() -> None:
             )
         ],
     )
-    bg_layer = BackgroundLayer(
-        id="bg_1",
-        name="Wholecloth",
-        fabric_id="snow",
-        yardage_mode="whole_piece",
-    )
-
     doc = QuiltDocument(
         name="All Layers Bundle",
         width_in=16.0,
         height_in=16.0,
         fabrics={"navy": fab_a, "snow": fab_b, "gold": fab_c},
         blocks={"hst": hst, "solid": solid_blk},
-        layers=[bg_layer, grid_layer, strip_layer, border_layer, ff_layer, fpp_layer],
+        canvas_background=CanvasBackgroundSpec(
+            mode="fabric",
+            fabric_id="snow",
+            include_in_yardage=True,
+        ),
+        layers=[grid_layer, strip_layer, border_layer, ff_layer, fpp_layer],
     )
 
     bundle_poly = collect_quilt_cut_pieces(doc, need_polygons=True)

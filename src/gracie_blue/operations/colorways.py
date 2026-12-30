@@ -4,7 +4,6 @@ import copy
 from typing import Any
 
 from gracie_blue.models import (
-    BackgroundLayer,
     BorderLayer,
     ColorwayVariation,
     FPPLayer,
@@ -76,8 +75,12 @@ def capture_colorway(
                     for sec in layer.sections
                 }
             }
-        elif isinstance(layer, BackgroundLayer):
-            layer_state[layer.id] = {"fabric_id": layer.fabric_id}
+    layer_state["__canvas_background__"] = {
+        "mode": doc.canvas_background.mode,
+        "color_hex": doc.canvas_background.color_hex,
+        "fabric_id": doc.canvas_background.fabric_id,
+        "include_in_yardage": doc.canvas_background.include_in_yardage,
+    }
 
     return ColorwayVariation(
         id=colorway_id or _next_colorway_id(doc),
@@ -199,9 +202,16 @@ def apply_colorway(doc: QuiltDocument, colorway_id: str) -> ColorwayVariation:
                         for piece in sec.pieces:
                             if piece.piece_number in sdata:
                                 piece.fabric_id = sdata[piece.piece_number]
-        elif isinstance(layer, BackgroundLayer):
-            if "fabric_id" in state:
-                layer.fabric_id = state["fabric_id"]
+    saved_cb = target.layer_fabric_state.get("__canvas_background__")
+    if isinstance(saved_cb, dict):
+        if "mode" in saved_cb and saved_cb["mode"] in ("color", "fabric"):
+            doc.canvas_background.mode = saved_cb["mode"]
+        if "color_hex" in saved_cb and saved_cb["color_hex"]:
+            doc.canvas_background.color_hex = str(saved_cb["color_hex"]).upper()
+        if "fabric_id" in saved_cb:
+            doc.canvas_background.fabric_id = saved_cb["fabric_id"]
+        if "include_in_yardage" in saved_cb:
+            doc.canvas_background.include_in_yardage = bool(saved_cb["include_in_yardage"])
 
     doc.active_colorway_id = target.id
     return target

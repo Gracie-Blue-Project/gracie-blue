@@ -13,13 +13,13 @@ from typing import Any
 from gracie_blue.models.assets import Block, Fabric, Patch
 from gracie_blue.models.document import (
     CURRENT_SCHEMA_VERSION,
+    CanvasBackgroundSpec,
     ColorwayVariation,
     ProjectSpecCard,
     QuiltDocument,
     QuiltingOverlaySpec,
 )
 from gracie_blue.models.layers import (
-    BackgroundLayer,
     BorderLayer,
     BorderSpec,
     BorderWidths,
@@ -520,18 +520,6 @@ def _serialize_layer(layer: Layer) -> dict[str, Any]:
         }
         return base
 
-    if isinstance(layer, BackgroundLayer):
-        base["background_spec"] = {
-            "fabric_id": layer.fabric_id,
-            "fit_to_canvas": layer.fit_to_canvas,
-            "x_in": layer.x_in,
-            "y_in": layer.y_in,
-            "width_in": layer.width_in,
-            "height_in": layer.height_in,
-            "yardage_mode": layer.yardage_mode,
-        }
-        return base
-
     if isinstance(layer, FPPLayer):
         base["show_numbers"] = layer.show_numbers
         base["sections"] = [
@@ -723,19 +711,6 @@ def _deserialize_layer(data: dict[str, Any]) -> Layer:
             width_in=float(ref_spec.get("width_in", 48.0)),
             height_in=float(ref_spec.get("height_in", 48.0)),
             rotation_deg=float(ref_spec.get("rotation_deg", 0.0)),
-        )
-
-    if layer_type == "background":
-        bg_spec = data.get("background_spec", {})
-        return BackgroundLayer(
-            **common,
-            fabric_id=bg_spec.get("fabric_id"),
-            fit_to_canvas=bool(bg_spec.get("fit_to_canvas", True)),
-            x_in=float(bg_spec.get("x_in", 0.0)),
-            y_in=float(bg_spec.get("y_in", 0.0)),
-            width_in=float(bg_spec.get("width_in", 48.0)),
-            height_in=float(bg_spec.get("height_in", 48.0)),
-            yardage_mode=bg_spec.get("yardage_mode", "whole_piece"),
         )
 
     if layer_type == "fpp":
@@ -942,6 +917,13 @@ def serialize_document(doc: QuiltDocument) -> dict[str, Any]:
         out["colorways"] = [_serialize_colorway(cw) for cw in doc.colorways]
     if doc.active_colorway_id is not None:
         out["active_colorway_id"] = doc.active_colorway_id
+    if doc.canvas_background != CanvasBackgroundSpec():
+        out["canvas_background"] = {
+            "mode": doc.canvas_background.mode,
+            "color_hex": doc.canvas_background.color_hex,
+            "fabric_id": doc.canvas_background.fabric_id,
+            "include_in_yardage": doc.canvas_background.include_in_yardage,
+        }
     if doc.quilting_overlay.enabled or doc.quilting_overlay != QuiltingOverlaySpec():
         out["quilting_overlay"] = _serialize_quilting_overlay(doc.quilting_overlay)
     if doc.project_spec.has_content():
@@ -1003,7 +985,39 @@ def deserialize_document(data: dict[str, Any]) -> QuiltDocument:
             str(key): _deserialize_block(raw_blk)
             for key, raw_blk in raw_blocks.items()
         }
-        layers = [_deserialize_layer(raw_layer) for raw_layer in raw_layers]
+        legacy_bg_entries = [
+            rl
+            for rl in raw_layers
+            if isinstance(rl, dict) and rl.get("type") == "background"
+        ]
+        layers = [
+            _deserialize_layer(raw_layer)
+            for raw_layer in raw_layers
+            if not (isinstance(raw_layer, dict) and raw_layer.get("type") == "background")
+        ]
+        raw_canvas_bg = data.get("canvas_background")
+        if isinstance(raw_canvas_bg, dict):
+            canvas_background = CanvasBackgroundSpec(
+                mode=raw_canvas_bg.get("mode", "color"),
+                color_hex=str(raw_canvas_bg.get("color_hex", "#FCFCFA")),
+                fabric_id=raw_canvas_bg.get("fabric_id"),
+                include_in_yardage=bool(raw_canvas_bg.get("include_in_yardage", True)),
+            )
+        else:
+            # Migrate legacy BackgroundLayer entries cleanly on load
+            canvas_background = CanvasBackgroundSpec()
+            for raw_bg in legacy_bg_entries:
+                if not raw_bg.get("visible", True):
+                    continue
+                bg_spec = raw_bg.get("background_spec", {}) or {}
+                fab_id = bg_spec.get("fabric_id")
+                ym = bg_spec.get("yardage_mode", "whole_piece")
+                canvas_background = CanvasBackgroundSpec(
+                    mode="fabric" if fab_id else "color",
+                    fabric_id=fab_id,
+                    include_in_yardage=(ym == "whole_piece"),
+                )
+                break
         colorways = [
             _deserialize_colorway(raw_cw)
             for raw_cw in raw_colorways
@@ -1045,6 +1059,7 @@ def deserialize_document(data: dict[str, Any]) -> QuiltDocument:
             layers=layers,
             colorways=colorways,
             active_colorway_id=str(active_cw) if active_cw is not None else None,
+            canvas_background=canvas_background,
             quilting_overlay=quilting_overlay,
             project_spec=project_spec,
             completed_cut_keys=completed_cut_keys,

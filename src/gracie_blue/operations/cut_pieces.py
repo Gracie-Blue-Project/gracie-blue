@@ -15,7 +15,6 @@ from gracie_blue.geometry.grid import (
     map_patch_to_cell,
 )
 from gracie_blue.models import (
-    BackgroundLayer,
     BorderLayer,
     FPPLayer,
     FreeformLayer,
@@ -571,25 +570,27 @@ def collect_quilt_cut_pieces(
                         label=f"{section.label}{piece.piece_number}",
                     )
 
-        elif isinstance(layer, BackgroundLayer):
-            if layer.yardage_mode == "whole_piece":
-                b = layer.effective_bounds_in(doc.width_in, doc.height_in)
-                pts = [
-                    (b.x, b.y),
-                    (b.x + b.width, b.y),
-                    (b.x + b.width, b.y + b.height),
-                    (b.x, b.y + b.height),
-                ]
-                _emit_polygon(
-                    layer_id=layer.id,
-                    layer_name=layer.name,
-                    kind="background",
-                    source_label="Background",
-                    fabric_id=layer.fabric_id,
-                    pts=pts,
-                    cut_mode="pieced_wof",
-                    label=layer.name,
-                )
+    if (
+        doc.canvas_background.mode == "fabric"
+        and doc.canvas_background.include_in_yardage
+        and doc.canvas_background.fabric_id
+    ):
+        pts = [
+            (0.0, 0.0),
+            (doc.width_in, 0.0),
+            (doc.width_in, doc.height_in),
+            (0.0, doc.height_in),
+        ]
+        _emit_polygon(
+            layer_id="canvas_background",
+            layer_name="Canvas Background",
+            kind="background",
+            source_label="Background",
+            fabric_id=doc.canvas_background.fabric_id,
+            pts=pts,
+            cut_mode="pieced_wof",
+            label="Canvas Background",
+        )
 
     return CollectedQuiltPieces(
         pieces=pieces,

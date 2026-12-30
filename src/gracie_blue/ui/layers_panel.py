@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from PySide6.QtCore import QPoint, QSize, Qt, Signal
+from PySide6.QtCore import QPoint, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QAction
 from PySide6.QtWidgets import (
     QFrame,
@@ -47,6 +47,8 @@ from gracie_blue.ui.layers_panel_tree import (
     populate_layer_tree,
     style_active_badge,
     style_overlap_banner,
+    target_structure_signature,
+    tree_structure_signature,
 )
 from gracie_blue.ui.layers_panel_tree import (
     _make_grid_color_icon as _make_grid_color_icon,
@@ -69,7 +71,6 @@ class LayersPanelWidget(QWidget):
     layer_duplicated = Signal(str)  # layer_id
     border_layer_added = Signal()
     freeform_layer_added = Signal()
-    background_layer_added = Signal()
     reference_layer_added = Signal()
     fpp_layer_added = Signal()
     layer_deleted = Signal(str)  # layer_id
@@ -102,6 +103,16 @@ class LayersPanelWidget(QWidget):
         self._overlap_warnings: list[LayerOverlapWarning] = []
         self._overlapping_layer_ids: set[str] = set()
         self._syncing: bool = False
+        self._in_item_changed: bool = False
+        self._deferred_set_layers_args: (
+            tuple[
+                list[Layer],
+                str | None,
+                list[LayerGroup] | None,
+                list[LayerOverlapWarning] | None,
+            ]
+            | None
+        ) = None
         self._dark_mode: bool = False
 
         # Active-layer status strip + Opacity row
@@ -174,10 +185,6 @@ class LayersPanelWidget(QWidget):
         )
         self.action_add_freeform = QAction("Freeform / Appliqué Layer", self)
         self.action_add_freeform.setToolTip("Add a layer for free-positioned shapes and blocks")
-        self.action_add_background = QAction("Background Layer (Solid / Fabric)", self)
-        self.action_add_background.setToolTip(
-            "Add a solid color or fabric background layer that sits beneath other layers"
-        )
         self.action_add_reference = QAction("Reference Tracing Image…", self)
         self.action_add_reference.setToolTip("Import a translucent image to trace over")
         self.action_add_fpp = QAction("FPP Template Layer…", self)
@@ -186,14 +193,12 @@ class LayersPanelWidget(QWidget):
         self.action_add_grid.triggered.connect(self.layer_added.emit)
         self.action_add_border.triggered.connect(self.border_layer_added.emit)
         self.action_add_freeform.triggered.connect(self.freeform_layer_added.emit)
-        self.action_add_background.triggered.connect(self.background_layer_added.emit)
         self.action_add_reference.triggered.connect(self.reference_layer_added.emit)
         self.action_add_fpp.triggered.connect(self.fpp_layer_added.emit)
 
         self.add_layer_menu.addAction(self.action_add_grid)
         self.add_layer_menu.addAction(self.action_add_border)
         self.add_layer_menu.addAction(self.action_add_freeform)
-        self.add_layer_menu.addAction(self.action_add_background)
         self.add_layer_menu.addSeparator()
         self.add_layer_menu.addAction(self.action_add_reference)
         self.add_layer_menu.addAction(self.action_add_fpp)
@@ -201,7 +206,7 @@ class LayersPanelWidget(QWidget):
         self.add_layer_button = QToolButton(self)
         self.add_layer_button.setToolTip(
             "Add Layer (Ctrl+Shift+N) — click to add a Grid layer, or open the dropdown "
-            "for Background, Border, Freeform, Reference, or FPP layers"
+            "for Border, Freeform, Reference, or FPP layers"
         )
         self.add_layer_button.setPopupMode(QToolButton.ToolButtonPopupMode.MenuButtonPopup)
         self.add_layer_button.setMenu(self.add_layer_menu)
@@ -333,13 +338,32 @@ class LayersPanelWidget(QWidget):
         overlap_warnings: list[LayerOverlapWarning] | None = None,
     ) -> None:
         """Sync the panel with the document's bottom-to-top layers, groups, and overlaps."""
+        ordered = list(reversed(layers))
+        groups_list = list(layer_groups or ())
+        groups_by_id = {grp.id: grp for grp in groups_list}
+        has_active_groups = any(ly.group_id in groups_by_id for ly in ordered)
+        same_structure = tree_structure_signature(self.tree) == target_structure_signature(
+            ordered, groups_by_id
+        )
+        # Never call tree.clear() synchronously inside QTreeWidget.itemChanged (C++ UAF crash)
+        if self._in_item_changed and not same_structure:
+            already_queued = self._deferred_set_layers_args is not None
+            self._deferred_set_layers_args = (
+                list(layers),
+                active_layer_id,
+                list(groups_list),
+                list(overlap_warnings or ()),
+            )
+            if not already_queued:
+                QTimer.singleShot(0, self._flush_deferred_set_layers)
+            return
+
         prev_sync = self._syncing
         self._syncing = True
         try:
             self._layers_by_id = {layer.id: layer for layer in layers}
-            groups_list = list(layer_groups or ())
             self._groups_order = groups_list
-            self._groups_by_id = {grp.id: grp for grp in groups_list}
+            self._groups_by_id = groups_by_id
             self._overlap_warnings = list(overlap_warnings or ())
             self._overlapping_layer_ids = {
                 lid
@@ -348,27 +372,11 @@ class LayersPanelWidget(QWidget):
             }
             self._update_overlap_banner()
 
-            ordered = list(reversed(layers))
-            target_ids = [layer.id for layer in ordered]
-            has_active_groups = any(
-                ly.group_id in self._groups_by_id for ly in ordered
-            )
-            has_tree_groups = any(
-                self.tree.topLevelItem(i) is not None
-                and self.tree.topLevelItem(i).data(COL_NAME, ROLE_ITEM_KIND) == "group"
-                for i in range(self.tree.topLevelItemCount())
-            )
-            same_flat_structure = (
-                (not has_active_groups)
-                and (not has_tree_groups)
-                and (self.displayed_layer_ids() == target_ids)
-            )
-
             selected_item = populate_layer_tree(
                 self.tree,
                 layers,
                 ordered=ordered,
-                same_flat_structure=same_flat_structure,
+                same_structure=same_structure,
                 has_active_groups=has_active_groups,
                 active_layer_id=active_layer_id,
                 layers_by_id=self._layers_by_id,
@@ -382,6 +390,19 @@ class LayersPanelWidget(QWidget):
             self._syncing = prev_sync
 
         self._sync_controls_for_selection()
+
+    def _flush_deferred_set_layers(self) -> None:
+        args = self._deferred_set_layers_args
+        self._deferred_set_layers_args = None
+        if args is None:
+            return
+        layers, active_layer_id, layer_groups, overlap_warnings = args
+        self.set_layers(
+            layers,
+            active_layer_id=active_layer_id,
+            layer_groups=layer_groups,
+            overlap_warnings=overlap_warnings,
+        )
 
     def _update_overlap_banner(self) -> None:
         count = len(self._overlap_warnings)
@@ -725,55 +746,60 @@ class LayersPanelWidget(QWidget):
             return
         item_id_str = str(item_id)
 
-        if item.data(COL_NAME, ROLE_ITEM_KIND) == "group":
-            grp = self._groups_by_id.get(item_id_str)
-            if grp is None:
+        prev_in = self._in_item_changed
+        self._in_item_changed = True
+        try:
+            if item.data(COL_NAME, ROLE_ITEM_KIND) == "group":
+                grp = self._groups_by_id.get(item_id_str)
+                if grp is None:
+                    return
+                if column == COL_VISIBLE:
+                    self.group_visibility_changed.emit(
+                        item_id_str, item.checkState(COL_VISIBLE) == Qt.CheckState.Checked
+                    )
+                elif column == COL_LOCKED:
+                    self.group_lock_changed.emit(
+                        item_id_str, item.checkState(COL_LOCKED) == Qt.CheckState.Checked
+                    )
+                elif column == COL_NAME:
+                    new_name = item.text(COL_NAME).strip()
+                    if not new_name:
+                        prev = self._syncing
+                        self._syncing = True
+                        try:
+                            item.setText(COL_NAME, grp.name)
+                        finally:
+                            self._syncing = prev
+                        return
+                    if new_name != grp.name:
+                        self.group_renamed.emit(item_id_str, new_name)
+                return
+
+            layer = self._layers_by_id.get(item_id_str)
+            if layer is None:
                 return
             if column == COL_VISIBLE:
-                self.group_visibility_changed.emit(
-                    item_id_str, item.checkState(COL_VISIBLE) == Qt.CheckState.Checked
-                )
+                visible = item.checkState(COL_VISIBLE) == Qt.CheckState.Checked
+                if visible != layer.visible:
+                    self.layer_visibility_changed.emit(item_id_str, visible)
             elif column == COL_LOCKED:
-                self.group_lock_changed.emit(
-                    item_id_str, item.checkState(COL_LOCKED) == Qt.CheckState.Checked
-                )
+                locked = item.checkState(COL_LOCKED) == Qt.CheckState.Checked
+                if locked != layer.locked:
+                    self.layer_lock_changed.emit(item_id_str, locked)
             elif column == COL_NAME:
                 new_name = item.text(COL_NAME).strip()
                 if not new_name:
                     prev = self._syncing
                     self._syncing = True
                     try:
-                        item.setText(COL_NAME, grp.name)
+                        item.setText(COL_NAME, layer.name)
                     finally:
                         self._syncing = prev
                     return
-                if new_name != grp.name:
-                    self.group_renamed.emit(item_id_str, new_name)
-            return
-
-        layer = self._layers_by_id.get(item_id_str)
-        if layer is None:
-            return
-        if column == COL_VISIBLE:
-            visible = item.checkState(COL_VISIBLE) == Qt.CheckState.Checked
-            if visible != layer.visible:
-                self.layer_visibility_changed.emit(item_id_str, visible)
-        elif column == COL_LOCKED:
-            locked = item.checkState(COL_LOCKED) == Qt.CheckState.Checked
-            if locked != layer.locked:
-                self.layer_lock_changed.emit(item_id_str, locked)
-        elif column == COL_NAME:
-            new_name = item.text(COL_NAME).strip()
-            if not new_name:
-                prev = self._syncing
-                self._syncing = True
-                try:
-                    item.setText(COL_NAME, layer.name)
-                finally:
-                    self._syncing = prev
-                return
-            if new_name != layer.name:
-                self.layer_renamed.emit(item_id_str, new_name)
+                if new_name != layer.name:
+                    self.layer_renamed.emit(item_id_str, new_name)
+        finally:
+            self._in_item_changed = prev_in
 
     def _on_item_double_clicked(self, item: QTreeWidgetItem, column: int) -> None:
         if column == COL_NAME:

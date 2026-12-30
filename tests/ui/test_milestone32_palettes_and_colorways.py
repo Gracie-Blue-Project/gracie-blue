@@ -10,8 +10,8 @@ from PIL import Image, ImageDraw
 from PySide6.QtWidgets import QApplication
 
 from gracie_blue.models import (
-    BackgroundLayer,
     BorderWidths,
+    CanvasBackgroundSpec,
     ColorPalette,
     ColorPaletteEntry,
     Fabric,
@@ -153,7 +153,10 @@ def test_all_five_palette_builders_and_mapping_modes(tmp_path: Path) -> None:
         border = win.add_border_layer(name="Frame", widths_in=BorderWidths.uniform(3.0))
         grid = win.document.layers[0]
         assert isinstance(grid, GridLayer)
-        bg = BackgroundLayer(id="bg_1", name="Back", fabric_id=next(iter(win.document.fabrics)))
+        win.document.canvas_background = CanvasBackgroundSpec(
+            mode="fabric",
+            fabric_id=next(iter(win.document.fabrics)),
+        )
         ff = FreeformLayer(
             id="ff_1",
             name="Applique",
@@ -165,7 +168,6 @@ def test_all_five_palette_builders_and_mapping_modes(tmp_path: Path) -> None:
                 )
             ],
         )
-        win.document.layers.insert(0, bg)
         win.document.layers.append(ff)
 
         # 1. from_fabrics
@@ -226,7 +228,7 @@ def test_all_five_palette_builders_and_mapping_modes(tmp_path: Path) -> None:
         # Ensure background & border were mapped to new_fabs keys
         new_keys = {k for k, f in win.document.fabrics.items() if f.name.startswith("Test ")}
         assert border.border_spec.edge_fabrics["top"] in new_keys
-        assert bg.fabric_id in new_keys
+        assert win.document.canvas_background.fabric_id in new_keys
 
         # Selection-only apply touches only selected cells on the active grid layer
         win.layers_panel.select_layer(grid.id)

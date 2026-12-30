@@ -10,7 +10,6 @@ from gracie_blue.geometry import (
     snap_modular_block_position,
 )
 from gracie_blue.models import (
-    BackgroundLayer,
     Block,
     BorderLayer,
     CellPlacement,
@@ -21,7 +20,6 @@ from gracie_blue.models import (
     RectBounds,
 )
 from gracie_blue.operations import (
-    BackgroundTarget,
     BorderCornerstoneTarget,
     BorderEdgeTarget,
     BorderPiecedPatchTarget,
@@ -774,36 +772,6 @@ class MainWindowCellsMixin:
         result = recolor(self._document, target, fabric_key, self._recolor_scope)
         if result.changed_count > 0:
             self._mark_modified_and_redraw()
-        elif result.skipped_locked_layer_ids:
-            self.statusBar().showMessage("Target layer is locked.", 2000)
-
-    def _on_background_clicked(
-        self,
-        layer_id: str,
-        button: Qt.MouseButton,
-        _modifiers: Qt.KeyboardModifiers,
-    ) -> None:
-        if not self._is_recolor_click(self.canvas.active_tool, button):
-            return
-        try:
-            layer = self._document.get_layer(layer_id)
-        except KeyError:
-            return
-        if not isinstance(layer, BackgroundLayer):
-            return
-        fabric = self.palette.selected_fabric()
-        if fabric is None:
-            return
-        fabric_key = self._ensure_document_fabric_key(fabric)
-        result = recolor(
-            self._document,
-            BackgroundTarget(layer_id=layer_id),
-            fabric_key,
-            self._recolor_scope,
-        )
-        if result.changed_count > 0:
-            self._mark_modified_and_redraw("Recolor Background")
-            self._refresh_properties_panel()
         elif result.skipped_locked_layer_ids:
             self.statusBar().showMessage("Target layer is locked.", 2000)
 

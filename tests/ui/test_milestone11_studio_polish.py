@@ -22,7 +22,7 @@ from gracie_blue.ui import (
     StartScreenDialog,
 )
 from gracie_blue.ui.layers_panel import COL_NAME
-from gracie_blue.ui.properties_panel.widgets import PAGE_BACKGROUND, PAGE_BORDER, PAGE_GRID
+from gracie_blue.ui.properties_panel.widgets import PAGE_BORDER, PAGE_FREEFORM, PAGE_GRID
 
 
 @pytest.fixture(scope="session")
@@ -82,13 +82,12 @@ def test_consolidated_layers_menu_active_cues_and_collapsible_properties(
     window: MainWindow,
 ) -> None:
     lp = window.layers_panel
-    # Consolidated + Add Layer menu exposes all 6 layer types
+    # Consolidated + Add Layer menu exposes all 5 layer types
     menu_texts = [act.text() for act in lp.add_layer_menu.actions() if not act.isSeparator()]
-    assert len(menu_texts) == 6
+    assert len(menu_texts) == 5
     assert any("Grid" in t for t in menu_texts)
     assert any("Border" in t for t in menu_texts)
     assert any("Freeform" in t for t in menu_texts)
-    assert any("Background" in t for t in menu_texts)
     assert any("Reference" in t for t in menu_texts)
     assert any("FPP" in t for t in menu_texts)
 
@@ -304,16 +303,15 @@ def test_properties_panel_type_stack_tracks_active_page_height(window: MainWindo
     gap = props.block_props_section.y() - (props.type_stack.y() + props.type_stack.height())
     assert gap < 24
 
-    # Switching to shorter Background page shrinks type_stack further
-    window.add_background_layer("Ground")
+    # Switching to shorter Freeform page shrinks type_stack further
+    window.add_freeform_layer("Applique")
     app.processEvents()
-    assert props.type_stack.currentIndex() == PAGE_BACKGROUND
-    bg_page = props.type_stack.widget(PAGE_BACKGROUND)
-    assert props.type_stack.sizeHint().height() <= bg_page.sizeHint().height() + 4
-    assert props.type_stack.sizeHint().height() < grid_page.sizeHint().height()
+    assert props.type_stack.currentIndex() == PAGE_FREEFORM
+    ff_page = props.type_stack.widget(PAGE_FREEFORM)
+    assert props.type_stack.sizeHint().height() <= ff_page.sizeHint().height() + 4
 
     # Collapsing grid_section while on PAGE_GRID shrinks type_stack immediately
-    window.select_active_layer(window._document.layers[1].id)
+    window.select_active_layer(window._document.layers[0].id)
     app.processEvents()
     before_collapse_h = props.type_stack.sizeHint().height()
     props.grid_section.set_expanded(False)

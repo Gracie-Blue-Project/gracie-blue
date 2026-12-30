@@ -79,9 +79,6 @@ class QuiltCanvasView(
     sashing_clicked = Signal(
         str, str, object, object
     )  # layer_id, part ("strip"|"cornerstone"), button, modifiers
-    background_clicked = Signal(
-        str, object, object
-    )  # layer_id, button, modifiers
     freeform_item_selected = Signal(str, str, str)  # layer_id, item_kind, item_id (empty = none)
     freeform_multi_selection_changed = Signal(list)  # list[tuple[str, str, str]]
     freeform_item_transformed = Signal(

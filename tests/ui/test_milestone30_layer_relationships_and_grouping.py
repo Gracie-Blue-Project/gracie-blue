@@ -10,7 +10,6 @@ from PySide6.QtWidgets import QApplication
 
 from gracie_blue.geometry import create_grid_geometry
 from gracie_blue.models import (
-    BackgroundLayer,
     BorderLayer,
     BorderSpec,
     BorderWidths,
@@ -402,16 +401,14 @@ def test_overlap_detection_and_non_blocking_banner_ui(tmp_path: Path) -> None:
             ),
         )
 
-        # Clean quilt with Background, Reference, framing Border, and Freeform appliqué on top
-        bg = BackgroundLayer(id="bg_clean", name="Back")
+        # Clean quilt with Reference, framing Border, and Freeform appliqué on top
         ref = ReferenceLayer(id="ref_clean", name="Ref", width_in=40.0, height_in=40.0)
         ff = FreeformLayer(
             id="ff_clean",
             name="Applique",
             polygons=[FreeformPolygon(id="p1", points=[(12.0, 12.0), (18.0, 12.0), (15.0, 18.0)])],
         )
-        win._document.layers.insert(0, bg)
-        win._document.layers.insert(1, ref)
+        win._document.layers.insert(0, ref)
         win._document.layers.append(ff)
         b_frame = win.add_border_layer(
             name="Framing Border",

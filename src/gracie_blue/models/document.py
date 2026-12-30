@@ -8,6 +8,9 @@ from gracie_blue.models.assets import Block, Fabric
 from gracie_blue.models.layers import Layer, LayerGroup
 
 DisplayUnits = Literal["in", "mm", "cm"]
+CanvasBackgroundMode = Literal["color", "fabric"]
+CANVAS_BACKGROUND_MODES: tuple[CanvasBackgroundMode, ...] = ("color", "fabric")
+DEFAULT_CANVAS_COLOR_HEX = "#FCFCFA"
 QuiltingPattern = Literal["none", "matchstick", "crosshatch", "echo", "stipple"]
 QUILTING_PATTERNS: tuple[QuiltingPattern, ...] = (
     "none",
@@ -17,6 +20,25 @@ QUILTING_PATTERNS: tuple[QuiltingPattern, ...] = (
     "stipple",
 )
 CURRENT_SCHEMA_VERSION = 1
+
+
+@dataclass
+class CanvasBackgroundSpec:
+    """Document-level quilt canvas backdrop: solid display color or optional wholecloth fabric."""
+
+    mode: CanvasBackgroundMode = "color"
+    color_hex: str = DEFAULT_CANVAS_COLOR_HEX
+    fabric_id: str | None = None
+    include_in_yardage: bool = True
+
+    def __post_init__(self) -> None:
+        if self.mode not in CANVAS_BACKGROUND_MODES:
+            raise ValueError(f"Unsupported canvas background mode: {self.mode!r}.")
+        raw = (self.color_hex or "").strip()
+        if not raw.startswith("#") or len(raw) not in (4, 7):
+            raw = DEFAULT_CANVAS_COLOR_HEX
+        self.color_hex = raw.upper()
+        self.include_in_yardage = bool(self.include_in_yardage)
 
 
 @dataclass
@@ -146,6 +168,7 @@ class QuiltDocument:
     layers: list[Layer] = field(default_factory=list)
     colorways: list[ColorwayVariation] = field(default_factory=list)
     active_colorway_id: str | None = None
+    canvas_background: CanvasBackgroundSpec = field(default_factory=CanvasBackgroundSpec)
     quilting_overlay: QuiltingOverlaySpec = field(default_factory=QuiltingOverlaySpec)
     project_spec: ProjectSpecCard = field(default_factory=ProjectSpecCard)
     completed_cut_keys: list[str] = field(default_factory=list)

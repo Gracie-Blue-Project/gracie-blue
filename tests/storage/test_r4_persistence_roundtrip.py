@@ -16,13 +16,13 @@ from gracie_blue.models.assets import (
     Patch,
 )
 from gracie_blue.models.document import (
+    CanvasBackgroundSpec,
     ColorwayVariation,
     ProjectSpecCard,
     QuiltDocument,
     QuiltingOverlaySpec,
 )
 from gracie_blue.models.layers import (
-    BackgroundLayer,
     BorderLayer,
     BorderSpec,
     BorderWidths,
@@ -314,18 +314,6 @@ def _make_kitchen_sink_document(tmp_path: Path) -> QuiltDocument:
         ],
     )
 
-    bg_layer = BackgroundLayer(
-        id="bg_1",
-        name="Back Drop",
-        fabric_id="fab_wide",
-        fit_to_canvas=False,
-        x_in=1.0,
-        y_in=2.0,
-        width_in=30.0,
-        height_in=30.0,
-        yardage_mode="visual_only",
-    )
-
     ref_layer = ReferenceLayer(
         id="ref_1",
         name="Reference",
@@ -386,7 +374,12 @@ def _make_kitchen_sink_document(tmp_path: Path) -> QuiltDocument:
         seam_allowance_in=0.25,
         fabrics={"fab_sketch": fab_sketch, "fab_print": fab_print, "fab_wide": fab_wide},
         blocks={"blk_fpp": fpp_block},
-        layers=[bg_layer, ref_layer, grid_layer, border_layer, free_layer, fpp_layer],
+        canvas_background=CanvasBackgroundSpec(
+            mode="fabric",
+            fabric_id="fab_wide",
+            include_in_yardage=False,
+        ),
+        layers=[ref_layer, grid_layer, border_layer, free_layer, fpp_layer],
         colorways=[cw],
         active_colorway_id="cw_alt",
         quilting_overlay=QuiltingOverlaySpec(

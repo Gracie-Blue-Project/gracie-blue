@@ -31,8 +31,8 @@ from gracie_blue.geometry.grid import (
     map_patch_to_cell,
 )
 from gracie_blue.models import (
+    DEFAULT_CANVAS_COLOR_HEX,
     DEFAULT_SINGLE_GRID_LINE_COLOR,
-    BackgroundLayer,
     BorderLayer,
     Fabric,
     FPPLayer,
@@ -98,6 +98,40 @@ def _collect_render_groups(
     """Collect all visible renderable polygons across every layer in z-order."""
     canvas_bounds = RectBounds(0.0, 0.0, doc.width_in, doc.height_in)
     groups: list[_RenderLayerGroup] = []
+
+    cb = doc.canvas_background
+    bg_fab: Fabric | None = None
+    emit_bg = False
+    if cb.mode == "fabric":
+        bg_fab = doc.fabrics.get(cb.fabric_id) if cb.fabric_id is not None else None
+        emit_bg = bg_fab is not None
+    elif cb.mode == "color" and cb.color_hex.upper() != DEFAULT_CANVAS_COLOR_HEX:
+        bg_fab = Fabric(name="Canvas Background", color_hex=cb.color_hex)
+        emit_bg = True
+    if emit_bg:
+        from gracie_blue.geometry.borders import document_outer_silhouette_in
+
+        outer_sil = document_outer_silhouette_in(doc)
+        bg_pts = (
+            outer_sil
+            if outer_sil is not None and len(outer_sil) >= 3
+            else [
+                (0.0, 0.0),
+                (doc.width_in, 0.0),
+                (doc.width_in, doc.height_in),
+                (0.0, doc.height_in),
+            ]
+        )
+        groups.append(
+            _RenderLayerGroup(
+                layer_id="canvas_background",
+                layer_name="Canvas Background",
+                layer_type="background",
+                opacity=1.0,
+                polygons=[_RenderPolygon(points=bg_pts, fabric=bg_fab)],
+                grid_outlines=[],
+            )
+        )
 
     for layer in doc.layers:
         if not layer.visible:
@@ -284,11 +318,6 @@ def _collect_render_groups(
                             anchor_in=_bounds_center(pts) if fc is not None else None,
                         )
                     )
-
-        elif isinstance(layer, BackgroundLayer):
-            fab = doc.fabrics.get(layer.fabric_id) if layer.fabric_id is not None else None
-            pts = layer.polygon_points(doc.width_in, doc.height_in)
-            polys.append(_RenderPolygon(points=pts, fabric=fab))
 
         else:
             # Reference layers are design-aid underlays, skipped in pattern/quilt exports

@@ -14,9 +14,8 @@ from gracie_blue.geometry.applique_motif import stamp_motif_to_freeform_polygons
 from gracie_blue.geometry.fpp import build_fpp_template
 from gracie_blue.geometry.grid.templates import _offset_simple_polygon
 from gracie_blue.models.assets import Block, Fabric, Patch
-from gracie_blue.models.document import QuiltDocument, QuiltingOverlaySpec
+from gracie_blue.models.document import CanvasBackgroundSpec, QuiltDocument, QuiltingOverlaySpec
 from gracie_blue.models.layers import (
-    BackgroundLayer,
     BorderLayer,
     BorderSpec,
     BorderWidths,
@@ -72,7 +71,7 @@ def test_png_exports_exact_dpi_and_pixel_dimensions(tmp_path: Path) -> None:
         width_in=6.0,
         height_in=4.0,
         fabrics={"f": Fabric(name="Indigo", color_hex="#2B5B9E")},
-        layers=[BackgroundLayer(id="bg", name="BG", fabric_id="f")],
+        canvas_background=CanvasBackgroundSpec(mode="fabric", fabric_id="f"),
     )
     out = tmp_path / "dpi_300.png"
     px_w, px_h = export_quilt_png(doc, out, dpi=300)
@@ -90,8 +89,8 @@ def test_svg_physical_inches_holes_background_and_quilting_overlay() -> None:
         height_in=10.0,
         fabrics={"f": Fabric(name="Teal", color_hex="#0F766E")},
         quilting_overlay=QuiltingOverlaySpec(enabled=True, pattern="crosshatch", spacing_in=2.0),
+        canvas_background=CanvasBackgroundSpec(mode="fabric", fabric_id="f"),
         layers=[
-            BackgroundLayer(id="bg", name="BG", fabric_id="f"),
             FreeformLayer(
                 id="ff",
                 name="Donut",
@@ -125,7 +124,7 @@ def test_pdf_mediabox_scale_and_calibration_paint_order(tmp_path: Path) -> None:
         width_in=10.0,
         height_in=10.0,
         fabrics={"f": Fabric(name="Navy", color_hex="#1E3A8A")},
-        layers=[BackgroundLayer(id="bg", name="BG", fabric_id="f")],
+        canvas_background=CanvasBackgroundSpec(mode="fabric", fabric_id="f"),
     )
     letter_pdf = tmp_path / "letter.pdf"
     export_tiled_pdf(doc, letter_pdf, page_size="letter")
@@ -393,8 +392,8 @@ def test_cross_exporter_layer_parity_smoke(tmp_path: Path) -> None:
         height_in=16.0,
         fabrics={"f": Fabric(name="Sage", color_hex="#6B8E23")},
         quilting_overlay=QuiltingOverlaySpec(enabled=True, pattern="crosshatch", spacing_in=4.0),
+        canvas_background=CanvasBackgroundSpec(mode="fabric", fabric_id="f"),
         layers=[
-            BackgroundLayer(id="bg", name="BG", fabric_id="f"),
             GridLayer(
                 id="hidden_g",
                 name="Hidden",

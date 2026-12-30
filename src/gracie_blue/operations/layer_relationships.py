@@ -9,7 +9,6 @@ from dataclasses import dataclass
 from gracie_blue.geometry.borders import sync_document_layout
 from gracie_blue.geometry.grid import grid_bounds_in
 from gracie_blue.models import (
-    BackgroundLayer,
     BorderLayer,
     BorderSpec,
     FPPLayer,
@@ -63,7 +62,7 @@ def _layer_occupied_rects(layer: Layer, canvas_bounds: RectBounds) -> list[RectB
     """Return occupied rectangles (in quilt inches) for pieced layers."""
     if not layer.visible:
         return []
-    if isinstance(layer, (BackgroundLayer, ReferenceLayer, FreeformLayer)):
+    if isinstance(layer, (ReferenceLayer, FreeformLayer)):
         return []
     if isinstance(layer, GridLayer):
         if layer.grid_spec.grid_type == "modular" and layer.modular_blocks:
@@ -383,13 +382,6 @@ def translate_layer_group(
                 fb.x_in += dx_in
                 fb.y_in += dy_in
         elif isinstance(layer, ReferenceLayer):
-            layer.x_in += dx_in
-            layer.y_in += dy_in
-        elif isinstance(layer, BackgroundLayer):
-            if layer.fit_to_canvas:
-                layer.width_in = doc.width_in
-                layer.height_in = doc.height_in
-                layer.fit_to_canvas = False
             layer.x_in += dx_in
             layer.y_in += dy_in
 

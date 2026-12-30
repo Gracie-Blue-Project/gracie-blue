@@ -10,9 +10,8 @@ from gracie_blue.geometry.borders import (
     outermost_shaped_border_layer,
 )
 from gracie_blue.models.assets import Block, Fabric, Patch
-from gracie_blue.models.document import QuiltDocument
+from gracie_blue.models.document import CanvasBackgroundSpec, QuiltDocument
 from gracie_blue.models.layers import (
-    BackgroundLayer,
     BorderLayer,
     BorderSpec,
     BorderWidths,
@@ -186,8 +185,10 @@ def test_cutter_nesting_zero_drop_and_skips_wholecloth_background() -> None:
         height_in=10.0,
         fabrics={"f": fab},
         blocks={"sq": sq_blk},
+        canvas_background=CanvasBackgroundSpec(
+            mode="fabric", fabric_id="f", include_in_yardage=True
+        ),
         layers=[
-            BackgroundLayer(id="bg", name="Wholecloth", fabric_id="f", yardage_mode="whole_piece"),
             GridLayer(
                 id="g",
                 name="Grid",
@@ -243,9 +244,9 @@ def test_wof_diagram_continuous_batch_and_wholecloth_orientation() -> None:
         width_in=30.0,
         height_in=50.0,
         fabrics={"f": fab},
-        layers=[
-            BackgroundLayer(id="bg", name="BG", fabric_id="f", yardage_mode="whole_piece"),
-        ],
+        canvas_background=CanvasBackgroundSpec(
+            mode="fabric", fabric_id="f", include_in_yardage=True
+        ),
     )
     report = estimate_yardage(doc, waste_factor=1.0)
     # 30.5" x 50.5" fits in 1 single lengthwise panel (50.5" <= 40" usable width) -> 1.5 yd

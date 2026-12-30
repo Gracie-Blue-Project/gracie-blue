@@ -8,11 +8,11 @@ from gracie_blue.geometry.applique_motif import stamp_motif_to_freeform_polygons
 from gracie_blue.geometry.borders import add_stacked_border_layer, sync_document_layout
 from gracie_blue.geometry.grid import create_grid_geometry
 from gracie_blue.models import (
-    BackgroundLayer,
     Block,
     BorderLayer,
     BorderSpec,
     BorderWidths,
+    CanvasBackgroundSpec,
     CellPlacement,
     DisplayUnits,
     Fabric,
@@ -236,12 +236,6 @@ def _build_modern_applique(sa: float, units: DisplayUnits) -> QuiltDocument:
             slot_fabrics={1: "teal", 4: "sage"},
         )
     )
-    bg_layer = BackgroundLayer(
-        id="bg_modern",
-        name="Negative-Space Background",
-        fabric_id="linen",
-        yardage_mode="whole_piece",
-    )
     ff_layer = FreeformLayer(id="ff_motifs", name="Botanical Appliqué", polygons=polys)
     return QuiltDocument(
         name="Modern Negative-Space + Appliqué",
@@ -250,7 +244,12 @@ def _build_modern_applique(sa: float, units: DisplayUnits) -> QuiltDocument:
         seam_allowance_in=sa,
         display_units=units,
         fabrics=fabrics,
-        layers=[bg_layer, ff_layer],
+        canvas_background=CanvasBackgroundSpec(
+            mode="fabric",
+            fabric_id="linen",
+            include_in_yardage=True,
+        ),
+        layers=[ff_layer],
     )
 
 
